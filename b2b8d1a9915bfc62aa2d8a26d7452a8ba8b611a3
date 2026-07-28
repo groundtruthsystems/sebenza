@@ -1,0 +1,121 @@
+Tasks: phase-0-task-5 (tests) + phase-0-task-6 (implementation) — loopback-default bind
+
+Committed together deliberately: workflow.md gives each task its own commit, but
+committing a failing test alone would leave the tree red at that commit. Both tasks
+share this SHA.
+
+Why
+---
+main.rs:112 hardcoded SocketAddr::from(([0,0,0,0], port)). server.rs has exactly one
+authenticated route (/api/runtime/events, Bearer control-token); worktree creation,
+terminal PTY, chat, interrupt and the agents WebSocket are unauthenticated. The old
+default therefore exposed full local-user capability to any reachable host.
+
+Change
+------
+- New --host flag and $SEBENZA_HOST env on `sebenza-server serve`.
+- resolve_bind_addr(flag, env, port): precedence flag > env > 127.0.0.1; an
+  unparseable host warns and falls back to loopback rather than binding something
+  unintended.
+- Non-loopback binds log a warning naming what is exposed.
+
+TDD
+---
+RED: 5 tests added; compile error at the `Command::Serve { port }` match (pattern
+did not mention `host`).
+GREEN: wired host through serve(); 5/5 pass. Suite: 71 Rust, 139 frontend.
+
+Empirical verification (not just unit tests)
+--------------------------------------------
+  default             -> LISTEN 127.0.0.1:5137
+  --host 0.0.0.0      -> LISTEN 0.0.0.0:5141  + "NOT loopback" warning
+  SEBENZA_HOST=0.0.0.0 -> LISTEN 0.0.0.0:5142 + warning
+The env path matters because `sebenza-cli serve` spawns the daemon without
+env_clear(), so SEBENZA_HOST is inherited.
+
+Behaviour change
+----------------
+Users who reach the dashboard from another machine must set SEBENZA_HOST=0.0.0.0 or
+pass --host after upgrading. Documented in README ("Network exposure", with a
+changed-behaviour callout) and tech-stack.md.
+
+Known gap (deliberate)
+----------------------
+`sebenza-cli serve` has no --host flag. Its root argument parser is hand-rolled
+rather than clap-derived, so adding one touches shared parsing logic - more invasive
+than this Phase 0 prerequisite justifies. $SEBENZA_HOST covers the need today; the
+flag is recorded as a follow-up.
+
+Files changed
+-------------
+- crates/sebenza-server/src/main.rs  (--host, resolve_bind_addr, warning, 5 tests)
+- README.md                          (Network exposure section, env table)
+- .ai/sebenza/tech-stack.md          (default bind documented)
+
+═══════════════════════════════════════════════════════════════════
+PHASE 0 VERIFICATION REPORT — "Verification & prerequisites"
+═══════════════════════════════════════════════════════════════════
+
+Automated verification
+----------------------
+Command: cargo test && cd frontend && CI=true npm test
+Result:  71 Rust tests passed (8 new), 139 frontend tests passed, 0 failures.
+
+Test coverage for phase changes
+-------------------------------
+  crates/common/src/services/conversation_router.rs  3 tests (new module)
+  crates/sebenza-server/src/main.rs                  5 tests (new module)
+  crates/sebenza-server/src/server.rs                no test module (pre-existing);
+      its dispatch logic was extracted into conversation_router and is covered there
+  crates/common/src/services/mod.rs                  registration only, no logic
+  crates/common/src/adapters/testdata/opencode_export.json
+      fixture; consumed by phase-2 parser tests
+
+Tasks completed
+---------------
+  phase-0-task-1  1e9e580  opencode worktree->project resolution
+  phase-0-task-2  f055c7f  permission.ask under --auto (partial; residue -> phase-3-task-1)
+  phase-0-task-3  015aae9  export fixture + --sanitize correction
+  phase-0-task-4  686e253  latent dispatch bug (was real; fixed)
+  phase-0-task-5  afa558a  loopback bind tests
+  phase-0-task-6  afa558a  loopback bind implementation
+
+Three findings overturned design assertions
+-------------------------------------------
+1. opencode project_id is per-REPOSITORY, not per-worktree. The design claimed each
+   Sebenza worktree becomes its own opencode project and that commingling "does not
+   occur". Two linked worktrees shared one project_id. Correlation redesigned onto
+   session.directory / export->info.directory (FR-3.6).
+2. `--sanitize` must NOT be used for history. It redacts message text, tool input,
+   output and metadata. The design had called it better redaction than Sebenza could
+   implement; in fact it destroys the payload the chat UI needs (FR-3.5).
+3. Codex interrupt and live streaming were genuinely broken - agents_interrupt and
+   the agents WebSocket resolved a claude-derived conversation id that never matched
+   the key a Codex run registers under. AgentCapabilities.interrupt=true was
+   inaccurate for codex. Fixed via conversation_router.
+
+Manual verification (proposed and confirmed by the user)
+--------------------------------------------------------
+1. Default bind is loopback:      ss -ltn | grep 5111 -> LISTEN 127.0.0.1:5111
+2. Opt-in works and warns:        --host 0.0.0.0 -> LISTEN 0.0.0.0:5111 + "NOT loopback"
+3. Dashboard still loads normally via `sebenza-cli serve`
+4. Codex interrupt now succeeds instead of "No active Claude response to interrupt"
+
+User confirmation: "yes" (2026-07-28)
+
+Behaviour change shipped
+------------------------
+The server now binds 127.0.0.1 by default. Anyone reaching the dashboard from
+another machine must set SEBENZA_HOST=0.0.0.0 or pass --host. Documented in README
+("Network exposure") and tech-stack.md.
+
+Residual items recorded, deliberately not fixed
+-----------------------------------------------
+- claude_cli::latest_session falls back to the newest session across ALL project
+  dirs, so a fresh claude worktree can display another worktree's transcript.
+  Possibly intentional "continue last session" behaviour; needs its own decision.
+- `sebenza-cli serve` has no --host flag (hand-rolled root arg parser);
+  $SEBENZA_HOST works via env inheritance.
+- cargo fmt --check reports 406 pre-existing diffs on the unmodified tree and
+  clippy 31 pre-existing warnings, so neither can gate this repo without a
+  dedicated reformatting chore. No new warnings were introduced.
