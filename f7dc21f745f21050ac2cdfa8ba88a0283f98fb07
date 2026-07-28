@@ -1,0 +1,70 @@
+═══════════════════════════════════════════════════════════════════
+PHASE 1 VERIFICATION REPORT — "Agent abstraction & capability model"
+═══════════════════════════════════════════════════════════════════
+
+Automated verification
+----------------------
+Command: cargo test && cd frontend && CI=true npm test
+Result:  80 Rust passed, 142 frontend passed, tsc clean, 0 build warnings.
+
+Acceptance criterion: this phase is a PURE REFACTOR. No new agents; claude and
+codex behaviour unchanged. Held.
+
+Tasks completed
+---------------
+  1+2   4984db4  BuiltinAgentId enum + per-agent invocation split
+  3+4   db25c52  fork / pinnableSessionId / permissionInterception (Rust + Zod)
+  5+6   5c7f8b0  registry unification
+  7+8   83ccd3d  registry-resolved dispatch across server.rs
+  9+10  f7dc21f  capability-driven frontend affordances
+
+Test coverage for phase changes
+-------------------------------
+  agent_registry.rs      3 tests (capability matrix, custom-false, wire camelCase)
+  agent_service.rs       6 tests (incl. the 12-case GOLDEN argv table)
+  config_view.rs         2 tests (cross-endpoint agreement, derived builtins)
+  agent_stream.rs        1 test  (exhaustive StreamProvider mapping)
+  conversation_router.rs 3 tests (from phase 0, cover the routing this phase reuses)
+  frontend               WorktreeConversationPanel 17 cases (3 new capability-gating)
+
+Two findings worth recording
+----------------------------
+1. REAL DRIFT CAUGHT. The unification test failed on first run:
+   "capability drift for codex". db25c52 had added the three capabilities to both
+   structs and got codex's pinnable_session_id wrong in config_view's copy (true
+   there, false in the registry). config_view serves /api/config, so the picker was
+   being told codex supports session-id pinning when it does not. The duplicate
+   drifted within minutes of the field existing.
+2. FRONTEND BUG FIXED INCIDENTALLY. WorktreeConversationPanel's label fallback was
+   `agentName === "claude" ? "Claude" : "Codex"`, so ANY unknown agent was labelled
+   "Codex". Now falls back to the agent's own id.
+
+The enum paid for itself
+------------------------
+Changing Builtin(String) -> Builtin(BuiltinAgentId) broke exactly the three sites
+that hardcoded agent identity (agent_service.rs:173, lifecycle_service.rs:137,
+server.rs:931). server.rs now contains ZERO Some("claude")/Some("codex") matches.
+
+Manual verification (proposed and confirmed by the user)
+--------------------------------------------------------
+1. claude and codex behave as before: picker lists both, chat opens, fork button present
+2. Fork button follows capabilities.fork (present for both builtins, absent for custom)
+3. Chat fails closed for a custom agent, with a stated reason
+4. /api/config and /api/agents report identical capabilities; codex shows
+   pinnableSessionId: false
+
+User confirmation: "continue" (2026-07-28)
+
+Deliberate exceptions, commented in code
+----------------------------------------
+oneshot.rs:564 and MobileChatSurface.tsx:326 still test for claude specifically.
+Both compensate for gaps in Claude's LIVE STREAM rather than expressing a declared
+capability, and whether another agent needs the same compensation can only be judged
+by watching that agent's stream. Revisit when opencode streaming lands. Inventing a
+capability flag for an uncharacterised quirk would have been speculative.
+
+Effect on opencode
+------------------
+The config_view unification removed the FIRST of the two gates on opencode appearing
+in the Create Worktree picker. The second is the BuiltinAgentId::Opencode variant,
+next up in phase-2. No further frontend or config_view change is required.
