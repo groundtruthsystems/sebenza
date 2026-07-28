@@ -51,3 +51,71 @@ Files changed
 - crates/sebenza-server/src/main.rs  (--host, resolve_bind_addr, warning, 5 tests)
 - README.md                          (Network exposure section, env table)
 - .ai/sebenza/tech-stack.md          (default bind documented)
+
+═══════════════════════════════════════════════════════════════════
+PHASE 0 VERIFICATION REPORT — "Verification & prerequisites"
+═══════════════════════════════════════════════════════════════════
+
+Automated verification
+----------------------
+Command: cargo test && cd frontend && CI=true npm test
+Result:  71 Rust tests passed (8 new), 139 frontend tests passed, 0 failures.
+
+Test coverage for phase changes
+-------------------------------
+  crates/common/src/services/conversation_router.rs  3 tests (new module)
+  crates/sebenza-server/src/main.rs                  5 tests (new module)
+  crates/sebenza-server/src/server.rs                no test module (pre-existing);
+      its dispatch logic was extracted into conversation_router and is covered there
+  crates/common/src/services/mod.rs                  registration only, no logic
+  crates/common/src/adapters/testdata/opencode_export.json
+      fixture; consumed by phase-2 parser tests
+
+Tasks completed
+---------------
+  phase-0-task-1  1e9e580  opencode worktree->project resolution
+  phase-0-task-2  f055c7f  permission.ask under --auto (partial; residue -> phase-3-task-1)
+  phase-0-task-3  015aae9  export fixture + --sanitize correction
+  phase-0-task-4  686e253  latent dispatch bug (was real; fixed)
+  phase-0-task-5  afa558a  loopback bind tests
+  phase-0-task-6  afa558a  loopback bind implementation
+
+Three findings overturned design assertions
+-------------------------------------------
+1. opencode project_id is per-REPOSITORY, not per-worktree. The design claimed each
+   Sebenza worktree becomes its own opencode project and that commingling "does not
+   occur". Two linked worktrees shared one project_id. Correlation redesigned onto
+   session.directory / export->info.directory (FR-3.6).
+2. `--sanitize` must NOT be used for history. It redacts message text, tool input,
+   output and metadata. The design had called it better redaction than Sebenza could
+   implement; in fact it destroys the payload the chat UI needs (FR-3.5).
+3. Codex interrupt and live streaming were genuinely broken - agents_interrupt and
+   the agents WebSocket resolved a claude-derived conversation id that never matched
+   the key a Codex run registers under. AgentCapabilities.interrupt=true was
+   inaccurate for codex. Fixed via conversation_router.
+
+Manual verification (proposed and confirmed by the user)
+--------------------------------------------------------
+1. Default bind is loopback:      ss -ltn | grep 5111 -> LISTEN 127.0.0.1:5111
+2. Opt-in works and warns:        --host 0.0.0.0 -> LISTEN 0.0.0.0:5111 + "NOT loopback"
+3. Dashboard still loads normally via `sebenza-cli serve`
+4. Codex interrupt now succeeds instead of "No active Claude response to interrupt"
+
+User confirmation: "yes" (2026-07-28)
+
+Behaviour change shipped
+------------------------
+The server now binds 127.0.0.1 by default. Anyone reaching the dashboard from
+another machine must set SEBENZA_HOST=0.0.0.0 or pass --host. Documented in README
+("Network exposure") and tech-stack.md.
+
+Residual items recorded, deliberately not fixed
+-----------------------------------------------
+- claude_cli::latest_session falls back to the newest session across ALL project
+  dirs, so a fresh claude worktree can display another worktree's transcript.
+  Possibly intentional "continue last session" behaviour; needs its own decision.
+- `sebenza-cli serve` has no --host flag (hand-rolled root arg parser);
+  $SEBENZA_HOST works via env inheritance.
+- cargo fmt --check reports 406 pre-existing diffs on the unmodified tree and
+  clippy 31 pre-existing warnings, so neither can gate this repo without a
+  dedicated reformatting chore. No new warnings were introduced.
