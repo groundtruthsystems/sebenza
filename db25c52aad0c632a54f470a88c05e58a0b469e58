@@ -1,0 +1,59 @@
+Tasks: phase-1-task-3 (tests) + phase-1-task-4 (capability fields)
+
+Committed together: this change spans Rust and the Zod contract, which must move
+in lockstep or /api/config stops parsing. A test-only commit would also leave the
+tree red.
+
+Capability matrix (verified, not assumed)
+----------------------------------------
+                          claude  codex  custom
+  fork                    true    true   false
+  pinnable_session_id     true    false  false
+  permission_interception false   false  false
+
+pinnable_session_id is the interesting one: the phase-1 golden argv table showed
+claude passes --session-id on fork while codex ignores pin_session_id entirely
+(it assigns its own id, hence capture_new_session_id's 20x150ms poll). That
+asymmetry is now data rather than a hardcoded branch at lifecycle_service.rs:791.
+
+permission_interception is false everywhere today. It exists so the UI can be
+honest about which agents Sebenza can actually gate - and so the phase-3 spike has
+a flag to set if permission.ask proves drivable.
+
+TDD
+---
+RED: three tests in a new agent_registry test module ->
+     "no field `fork` on type AgentCapabilities" (x6).
+GREEN: fields added to the domain struct, both constructors, and the wire type.
+     77 Rust tests pass. The serialization test asserts camelCase on the wire
+     (fork / pinnableSessionId / permissionInterception), since the Rust field
+     names differ from the contract's.
+
+Coordinated contract change
+---------------------------
+AgentCapabilitiesSchema fields are non-optional z.boolean(), so every producer
+must set them explicitly. tsc immediately flagged 6 fixture sites in
+App.test.tsx and SettingsDialog.test.tsx.
+
+Rather than paste three fields into each, added
+frontend/src/lib/api-contract/test-fixtures.ts exposing agentCapabilities() and
+builtinAgentCapabilities(). Fixtures now declare only what the test cares about,
+e.g. agentCapabilities({ resume: true }). The next capability addition edits one
+file instead of six.
+
+Also had to update
+-------------------
+config_view.rs's duplicate AgentCapabilities struct (its own 5-field copy). It is
+what actually feeds /api/config and therefore the agent picker, so leaving it
+alone would have broken schema parse. phase-1-task-6 deletes the duplicate; until
+then the fields exist in two places, which is precisely the drift hazard that task
+exists to remove.
+
+Files changed
+-------------
+- crates/common/src/services/agent_registry.rs   (fields, matrix, 3 tests)
+- crates/common/src/services/agent_service.rs    (test helper)
+- crates/common/src/services/config_view.rs      (duplicate struct)
+- frontend/src/lib/api-contract/schemas.ts       (AgentCapabilitiesSchema)
+- frontend/src/lib/api-contract/test-fixtures.ts (new factories)
+- frontend/src/App.test.tsx, src/lib/SettingsDialog.test.tsx (use factories)
