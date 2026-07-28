@@ -1,0 +1,40 @@
+Task: phase-0-task-3 — Capture an opencode export fixture
+
+Method
+------
+Exported a real session that exercised a bash tool call, both with and without
+--sanitize, and diffed the payloads. Committed the plain export as a fixture with
+absolute paths neutralised.
+
+Key finding (reverses a design claim)
+-------------------------------------
+--sanitize redacts message text, tool input, tool output AND tool metadata:
+
+  sanitized: text='[redacted:text:prt_...]'
+             tool.output='[redacted:tool-output:prt_...]'
+  plain:     text='hello-from-tool'
+             tool.output='hello-from-tool\n'
+             tool.metadata={'output': ..., 'exit': 0, 'truncated': False}
+
+So --sanitize is for sharing transcripts, not reading them. Sebenza must use the
+plain export. The design's claim that --sanitize provided better secret redaction
+than Sebenza could implement was wrong for this use case, and the
+secrets-adjacency risk is therefore unmitigated - level with claude and codex.
+
+Part -> AgentsUiMessage map (recorded as FR-3.5a)
+------------------------------------------------
+  text        -> kind=text, text
+  reasoning   -> kind=thinking
+  tool        -> kind=toolUse (state.input) + kind=toolResult (state.output);
+                 tool_name=part.tool; command=state.input.command;
+                 exit_code=state.metadata.exit; status=state.status
+  step-start/step-finish -> turn boundaries, not rendered
+
+state.metadata.truncated should suppress any "complete output" affordance.
+
+Files changed
+-------------
+- crates/common/src/adapters/testdata/opencode_export.json  (new fixture)
+- .ai/sebenza/tracks/.../spec.md   FR-0.3 findings; FR-3.5 rewritten; FR-3.5a added
+- .ai/sebenza/tracks/.../design.md 7 --sanitize corrections; gating capability
+                                   softened to type-level-yes/runtime-unconfirmed
