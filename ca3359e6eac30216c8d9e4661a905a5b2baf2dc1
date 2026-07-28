@@ -1,0 +1,48 @@
+═══════════════════════════════════════════════════════════════════
+PHASE 2 VERIFICATION REPORT — "opencode at full parity (+ shared controls)"
+═══════════════════════════════════════════════════════════════════
+
+Automated: cargo test 99 passed, frontend 142 passed, tsc clean, 0 build warnings.
+Live on the wire: opencode = conversationHistory, fork, pinnableSessionId, resume, terminal
+
+Tasks completed
+---------------
+  1+2     812ba79  BuiltinAgentId::Opencode; appears in the picker (user confirmed launch)
+  3+4+8+9 1ea4152  generated plugin, agentctl event mapping, git-exclusion path list
+  5+6     58f4395  `opencode export` parser + conversation service
+  7       f7270a7  session-id round trip; conversation_history -> true
+  12-15   8d4ca75  docker mounts, shadow notice, auto-naming, version reporting
+  10+11   ca3359e  untrusted-plugin DETECTION (partial)
+
+Not complete, deliberately
+--------------------------
+FR-5.3 (block auto-launch pending a remembered per-repo confirmation) is NOT done.
+Task 11 delivers detection only; it warns at launch. Blocking needs a confirmation UI
+and a persisted decision store. The two subtle parts of detection ARE done and tested:
+comparison against a STORED hash of the bytes actually written (a recomputed
+expectation would flag every worktree on the next Sebenza upgrade, training
+click-through), and the record living under the git dir so an agent in the worktree
+cannot forge its own approval.
+
+in_app_chat remains false for opencode: live chat needs a StreamProvider, left as None.
+opencode has terminal + history + resume + fork.
+
+Findings during the phase
+-------------------------
+1. opencode moved 1.18.7 -> 1.18.9 DURING this work, visible via init's new version
+   reporting. Everything was verified against 1.18.7 - the churn risk the design
+   flagged, demonstrating itself within a day.
+2. opencode needs TWO docker mounts where claude/codex need one each. Those two keep
+   config AND session data under one directory, which is the only reason docker history
+   works for them today. opencode separates them, so both are required.
+3. opencode has no system-prompt flag. Dropped for interactive launches (recorded as a
+   limitation); folded into the message for one-shot auto-naming, where it is harmless.
+
+Manual verification (proposed and confirmed by the user)
+--------------------------------------------------------
+1. opencode history populates after a terminal prompt, with tool cards and exit codes
+2. Shadow notice fires for a re-added `opencode:` custom entry
+3. Untrusted-plugin warning names a repo-supplied plugin and not sebenza.js
+4. claude and codex unaffected
+
+User confirmation: "lets continue" (2026-07-28)
