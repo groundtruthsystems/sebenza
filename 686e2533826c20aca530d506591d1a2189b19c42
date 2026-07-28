@@ -1,0 +1,49 @@
+Task: phase-0-task-4 — Investigate unconditional claude_conversation_service dispatch
+
+Verdict: it WAS a latent bug. Codex interrupt and live streaming were inoperable.
+
+Root cause
+----------
+agent_stream keys in-flight runs by conversation_id (HashMap<String, Run>).
+- prepare_agent_send DOES dispatch per agent (server.rs 1309/1314), registering a
+  Codex run under a Codex-derived id (<session-uuid> or codex-pending:<path>).
+- agents_interrupt (1382) and the agents-streaming WebSocket (~1522) called
+  claude_conversation_service unconditionally. For a Codex worktree that resolves
+  claude-pending:<path>, which never matches the registered key.
+Result: interrupt() always returned None -> 409 "No active Claude response to
+interrupt"; the streaming socket resolved the wrong conversation.
+AgentCapabilities.interrupt = true for codex was therefore inaccurate.
+
+TDD
+---
+RED: new common::services::conversation_router with a stub returning None; the two
+routing tests failed on assertion (1 passed trivially).
+GREEN: implemented the per-agent dispatch; 3/3 pass. Full suite 66 passed.
+
+Note the tests assert on ConversationState.provider, not conversation_id. First
+attempt asserted claude-pending:/wt and got 991dce80-... instead, which exposed a
+second bug (below) and showed claude ids are not deterministic under test.
+
+Incidental finding — NOT fixed
+------------------------------
+claude_cli::latest_session (claude_cli.rs ~460-467) falls back to scanning ALL
+project dirs for the newest .jsonl when the requested cwd has none. So a freshly
+created claude worktree can display another worktree's or project's transcript.
+Same-user so not a confidentiality breach, but a correctness bug and misleading.
+Left alone deliberately: out of scope, and the fallback may be intentional
+"continue last session" behaviour, so changing it needs its own decision. The new
+opencode adapter must not copy the pattern - FR-3.6's record-what-we-started
+design already avoids it.
+
+Toolchain note
+--------------
+cargo fmt --check reports 406 pre-existing diffs on the unmodified tree, so it
+cannot serve as a gate without a dedicated reformatting chore. Clippy has 31
+pre-existing warnings; none in the code added here.
+
+Files changed
+-------------
+- crates/common/src/services/conversation_router.rs  (new, with tests)
+- crates/common/src/services/mod.rs                  (register module)
+- crates/sebenza-server/src/server.rs                (both call sites + 409 text)
+- .ai/sebenza/tracks/.../spec.md                     (FR-0.4 + 2 further findings)
