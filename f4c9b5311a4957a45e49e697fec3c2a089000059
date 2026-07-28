@@ -1,0 +1,64 @@
+Task: phase-3-task-1 — Spike: can permission.ask fire and be honoured?
+
+VERDICT: NO. The phase-3 hard gate has tripped.
+
+Method
+------
+Earlier attempts (phase-0-task-2) only exercised `opencode run`, which ruled out the
+non-interactive paths but could not answer the question. This spike used the mode Sebenza
+actually launches: an interactive TUI in a real tmux session.
+
+  tmux new-session -d -s ocspike -c <worktree>
+  send-keys "opencode"                       # interactive TUI, not `run`
+  worktree config: permission { bash: "ask" }
+  probe plugin logging every hook, setting output.status = "allow"
+  send-keys "Run the shell command: echo spike-ok"
+
+opencode displayed its own dialog: "Permission required - Allow once / Allow always /
+Reject". The probe log across the whole exchange:
+
+  plugin-loaded
+  tool.before bash          <- tool.execute.before fires BEFORE the permission decision
+  event permission.asked    <- generic `event` hook; observational only
+  event permission.replied  <- after pressing Enter in the TUI
+  tool.after bash
+
+permission.ask NEVER fired.
+
+Version note: the binary is 1.18.9; the installed @opencode-ai/plugin types are 1.18.7 and
+still declare "permission.ask"?: (input, output: { status: "ask"|"deny"|"allow" }). So this
+is either a binary/types skew or a path the hook no longer serves. Either way it cannot be
+relied on.
+
+Consequence for phase 3
+-----------------------
+The design's gating feature is a synchronous, authenticated decision channel: the plugin
+awaits a verdict and writes it into output.status. With permission.ask never called there
+is nothing to write into. Tasks 2-11 of phase 3 are NOT buildable as designed.
+
+This is a scope decision (redesign vs descope), so I stopped rather than improvise a
+substitute - e.g. driving opencode's TUI by injecting keystrokes, which would be
+fragile, invisible to the user, and a poor foundation for a security control.
+
+permission_interception remains false for opencode. No agent of the four can gate a tool
+call, which removes the asymmetry the design was built around and was the original
+justification for pulling gating into this track.
+
+What was salvaged (implemented in this commit)
+---------------------------------------------
+The observational events are genuinely useful, so they are now wired:
+  permission.asked   -> report the worktree IDLE
+  permission.replied -> back to running
+
+This also FIXES A BUG shipped in phase 2: tool.execute.before fires before the permission
+decision, so a worktree blocked on a human was reporting "running". For a product built to
+supervise many parallel worktrees, "which one is waiting for me" is arguably the most
+valuable signal available here, and it needs no gating.
+
+Also corrected comments in the generated plugin that implied permission.ask might work.
+
+Files changed
+-------------
+- crates/common/src/adapters/agent_runtime.rs        (plugin: permission.asked/replied)
+- crates/common/src/adapters/testdata/sebenza-agentctl.py (two new subcommands)
+- .ai/sebenza/tracks/.../spec.md                     (FR-0.2 resolved, negative)
