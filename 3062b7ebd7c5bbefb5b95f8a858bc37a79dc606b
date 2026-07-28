@@ -1,0 +1,43 @@
+Task: phase-0-task-1 — Verify opencode worktree-to-project resolution
+
+Method
+------
+Created a throwaway git repo in the scratchpad with two linked worktrees
+(linkedwt, linkedwt2) plus the main checkout. Ran a minimal `opencode run
+--format json "Reply with exactly: OK"` in each worktree (opencode 1.18.7,
+Google provider). Inspected ~/.local/share/opencode/opencode.db read-only via
+python sqlite3 (mode=ro), plus `opencode session list` and `opencode export`.
+
+Findings
+--------
+1. project_id is PER-REPOSITORY, not per-worktree. Sessions from linkedwt and
+   linkedwt2 both landed under project_id f6521a77d0a7…
+2. project.worktree held only "linkedwt" — the first-seen directory.
+3. project_directory had three rows for that one project: linkedwt, linkedwt2,
+   mainrepo.
+4. session.directory IS the exact worktree path for each session.
+5. `opencode session list` returned BOTH sessions from either worktree and has
+   no directory column — project-scoped, cannot correlate.
+6. `opencode export <id>` returns {info, messages}; info.directory is the exact
+   worktree path. info also carries projectID, version ("1.18.7"), slug, title,
+   agent, model, permission, time, cost, tokens.
+7. `run --format json` echoes sessionID on every event (step_start, text,
+   step_finish) — synchronous id capture, no polling needed.
+
+Why it matters
+--------------
+The design asserted per-worktree projects and "no repo-level commingling". That
+was wrong and would have produced cross-worktree session bleed for any repo with
+more than one Sebenza worktree — the common case for this product.
+
+Files changed
+-------------
+- .ai/sebenza/tracks/goose_opencode_agents_20260727/spec.md
+    Added a "Verified findings" section; revised FR-3.5 and FR-3.6.
+- .ai/sebenza/tracks/goose_opencode_agents_20260727/design.md
+    Correction banner on the Data-architecture correlation paragraph; fixed the
+    overview comparison table row, the resolved-questions list, and the open
+    questions (opencode OQ1 and OQ2 now resolved).
+
+Outcome: Phase 2 is not blocked. Correlation mechanism changes from
+discover-by-directory to record-what-we-started.
