@@ -1,0 +1,49 @@
+Tasks: phase-1-task-5 (tests) + phase-1-task-6 (registry unification)
+
+The finding that justifies the task
+-----------------------------------
+The unification test failed on its first run with "capability drift for codex".
+
+db25c52 (the previous commit) added fork / pinnable_session_id /
+permission_interception to BOTH capability structs. In agent_registry, codex
+correctly gets pinnable_session_id = false — it assigns its own session id. In
+config_view's copy, the shared `full()` closure gave BOTH builtins true.
+
+Since config_view is what serves /api/config, the picker was being told codex
+supports session-id pinning when it does not — a wrong capability on the wire,
+introduced one commit after the field existed. The duplicate drifted essentially
+immediately, which is a better argument for this task than the design's prose was.
+
+What changed
+------------
+- Deleted config_view::AgentCapabilities.
+- AgentSummary.capabilities is now agent_registry::AgentCapabilitiesWire
+  (+Debug +Clone added to it).
+- list_agent_summaries maps list_agent_details, so builtin set, ordering, the
+  custom-agent shadow filter and capability values all come from one place.
+- config_view.rs now has zero hardcoded agent ids.
+- Promoted the ProjectConfig builder into agent_registry::tests_support
+  (minimal_config / custom_agent) so other modules' tests need not hand-roll a
+  30-field struct.
+
+Two endpoints, one source
+-------------------------
+  /api/config  -> build_app_config -> list_agent_summaries  ┐
+                                                            ├─ list_agent_definitions
+  /api/agents  -> list_agent_details                        ┘
+
+Tests assert they agree on ids, order, labels, kind and serialized capabilities,
+and that builtin summaries derive from BuiltinAgentId::ALL rather than a local list.
+
+Effect on opencode visibility
+-----------------------------
+This removes the first of the two gates. The picker will list opencode as soon as
+BuiltinAgentId gains an Opencode variant (phase-2-task-2) — no frontend change and
+no further config_view change required.
+
+cargo test: 79 passed. Frontend: 139 passed, tsc clean.
+
+Files changed
+-------------
+- crates/common/src/services/config_view.rs    (duplicate deleted, derived instead)
+- crates/common/src/services/agent_registry.rs (+Debug/+Clone, tests_support module)
