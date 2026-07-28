@@ -1,0 +1,51 @@
+PHASE 3 VERIFICATION REPORT — "Permission visibility for opencode (redesigned)"
+═══════════════════════════════════════════════════════════════════
+
+Automated: cargo test 160 passed, frontend 186 passed, tsc clean, 0 build warnings.
+
+This phase was REDESIGNED mid-flight. Its hard gate (phase-3-task-1) returned a negative
+result, so permission ENFORCEMENT was replaced by permission VISIBILITY. 11 tasks -> 5.
+
+Tasks
+-----
+  1    f4c9b53  Spike: permission.ask never fires on opencode 1.18.9
+  2+3  d990faa  AwaitingPermission lifecycle end to end (+2 safety tests)
+  4    a5755aa  Corrected every gating claim in design.md/spec.md; TODO added
+
+The spike
+---------
+Drove an interactive opencode TUI in a real tmux session - the mode Sebenza actually
+launches - with `permission: {bash: "ask"}` and a probe plugin attempting
+`output.status = "allow"`. opencode displayed its own Allow/Reject dialog and emitted
+`permission.asked` then `permission.replied` on the GENERIC `event` hook. The named
+`permission.ask` hook never fired, though @opencode-ai/plugin 1.18.7 still declares it
+with a mutable status. Binary/types skew, or a path the hook no longer serves.
+
+Two findings worth keeping
+--------------------------
+1. tool.execute.before fires BEFORE the permission decision, so a worktree blocked on a
+   human was reporting "running". Now AwaitingPermission -> "needs approval", distinct
+   from plain "waiting". For a product built to supervise many parallel worktrees, "which
+   one wants me, and why" is the signal that matters - and it needed no gating.
+2. The oneshot watcher would have AUTO-CLOSED a worktree blocked on a permission prompt,
+   killing the agent mid-task. AwaitingPermission is deliberately neither terminal nor
+   grace-eligible, pinned by a test.
+
+Not built, deliberately
+-----------------------
+permission_interception is false for ALL FOUR agents. No synchronous decision channel, no
+authenticated verdict, no pending-decision store. design.md retains that design as the
+record of what was attempted and why it was abandoned - including the credential trap
+(the gated agent holds SEBENZA_CONTROL_TOKEN, so submit and resolve need asymmetric
+credentials) which is the part worth not re-deriving.
+
+Manual verification (proposed and confirmed by the user)
+--------------------------------------------------------
+1. While opencode shows its Allow/Reject dialog the dashboard reads "needs approval",
+   not "running" and not plain "waiting"; it clears after answering
+2. No approve/deny control exists anywhere in the UI
+3. /api/config and /api/agents agree; all three agents listed; permissionInterception
+   false for every one
+4. claude and codex unaffected
+
+User confirmation: "works" (2026-07-28)
