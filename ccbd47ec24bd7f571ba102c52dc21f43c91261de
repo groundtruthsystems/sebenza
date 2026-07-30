@@ -1,0 +1,16 @@
+Task: phase-1-task-1 (Write tests for feedback_state transitions in apply_event) and phase-1-task-2 (Implement feedback_state and the apply_event arms), track running_worktree_ticker_20260729.
+
+Committed together deliberately. The plan split red and green across two tasks, but Rust cannot compile a test referencing a field that does not exist, so honouring the split literally would have meant committing a non-compiling or failing tree — violating the workflow's own quality gate that all tests pass before a task is marked done. Red was demonstrated before implementing: 6 of the 8 new tests failed against the unmodified apply_event (142 pre-existing tests still passing). Two of the eight passed vacuously at red (feedback_state defaulting to None) and became meaningful regression guards once the field was written.
+
+Changes:
+- crates/common/src/domain/model.rs: new AgentFeedbackState enum (serde snake_case, matching the existing status wire convention produced by lifecycle_status); new feedback_state field on AgentRuntimeState with #[serde(default)] for backward compatibility.
+- crates/common/src/services/project_runtime.rs: apply_event now decides lifecycle and feedback_state in a single match arm for AgentStatusChanged, adds the missing awaiting_permission arm, and resets feedback_state on AgentStopped and RuntimeError. New #[cfg(test)] mod tests (8 tests) — the module had none before.
+- crates/common/src/services/snapshot.rs: existing test fixture updated for the new field.
+
+Why: a ticker that highlights worktrees needing a human response needs a signal the lifecycle enum cannot express. An agent asking a free-text question is still Running, so a separate field is required rather than deriving from status alone.
+
+Verified: cargo test (148 + 3 + 17 passing), cargo fmt --check clean, cargo clippy introduces no new warnings for these files (the result_unit_err warning on apply_event's signature is unchanged from HEAD).
+
+Notable: this activates the previously dead AwaitingPermission branch in sebenza-server's oneshot_watcher_service. Its existing test 'awaiting_permission_never_fires_and_resets_the_idle_timer' was verified to still pass rather than assumed — it does, so the watcher correctly treats the state as non-terminal.
+
+Not yet done in this phase: phase-1-task-3 (content-free tracing on feedback_state transitions).
