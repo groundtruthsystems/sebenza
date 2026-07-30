@@ -1,0 +1,14 @@
+Tasks: phase-2-task-1 (Write tests for snapshot serialization of feedbackState) and phase-2-task-2 (Implement snapshot serialization), track running_worktree_ticker_20260729. Paired into one commit for the same reason as phase 1: Rust cannot compile a test against a field that does not exist, so the red/green split cannot straddle two commits without committing a non-building tree.
+
+Red demonstrated: both new field-dependent tests failed to compile against the unmodified WorktreeSnapshot (E0609, no field feedback_state) before the field was added.
+
+Changes:
+- crates/common/src/domain/model.rs: feedback_state on WorktreeSnapshot with #[serde(default)].
+- crates/common/src/services/snapshot.rs: map_worktree_snapshot carries state.agent.feedback_state; three new tests (reaches the snapshot alongside status; snake_case wire literals for all three variants; a payload with the field removed reparses as none).
+- crates/common/src/services/conversation_router.rs: existing test fixture updated for the new field.
+
+Backward compatibility checked in both directions: newer reader against older payload is covered by the reparse test; older reader against newer payload holds because crates/sebenza-cli/src/http.rs does not set deny_unknown_fields, so the unknown field is ignored rather than fatal.
+
+Verified: cargo test (158 + 3 + 17 passing), cargo fmt --check clean.
+
+Still to come in this phase: the frontend half (Zod contract, mapWorktree, WorktreeInfo), which is where the field would otherwise be silently dropped.
