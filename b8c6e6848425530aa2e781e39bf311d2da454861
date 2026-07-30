@@ -1,0 +1,16 @@
+Tasks: phase-5-task-1 (Write tests for worktree list rendering status and feedback) and phase-5-task-2 (Implement status and feedback marker), track running_worktree_ticker_20260729.
+
+Red demonstrated: the six new tests failed to compile against a missing list_lines (E0425).
+
+Changes:
+- crates/sebenza-cli/src/http.rs: feedback_state on WorktreeSnapshot, #[serde(default)], plain String.
+- crates/sebenza-cli/src/worktree.rs: new feedback_marker(); print_list refactored into list_lines returning Vec<String> with print_list as the println loop; Row gains agent_status and feedback; the row format gains a fourth column carrying 'marker (status)' or the bare status.
+- Six tests in a module that did not exist: status shown per worktree, blocked worktree marked, question distinguished from permission request, nothing marked when nothing waits, unknown state not announced, and the empty message unchanged as a refactor guard.
+
+The refactor was necessary rather than incidental: print_list printed directly to stdout, so its output could not be asserted without capturing a process's stdout. Extracting the line building is the smallest change that makes the requirement testable.
+
+Design choice worth noting: the marker leads the column and the raw status follows in parentheses, because the marker is the actionable part. A CLI user scanning the column sees demands first.
+
+Verified: cargo test (158 + 9 + 17 passing), cargo fmt --check clean, no new clippy warnings in worktree.rs (the sebenza-cli warnings are pre-existing in oneshot.rs).
+
+All five phases are now code-complete; every phase checkpoint is pending the user's manual verification.
