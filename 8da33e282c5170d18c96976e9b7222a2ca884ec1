@@ -1,0 +1,11 @@
+Tasks: phase-3-task-1 (Write tests for deriveTickerItems) and phase-3-task-2 (Implement deriveTickerItems), track running_worktree_ticker_20260729. Paired into one commit as in earlier phases.
+
+Red demonstrated: ticker.test.ts failed to resolve './ticker' before the module existed.
+
+15 tests across three groups: eligibility (executing statuses; blocked-but-idle staying visible; idle/stopped/error/closed excluded; archived, main and creating excluded; creating winning over a feedback state; empty input), ordering (feedback-first, snapshot order preserved within group, stable across repeated derivation), and item shape (label-else-branch including a blank-label fallback, selected flag, status/feedbackState/needsFeedback carried, and an exact key-set assertion so no extra field can leak into the object that reaches the DOM).
+
+Caught by tsc, not vitest: the tests originally used creationPhase 'startingSession' but WorktreeCreationPhase is snake_case ('starting_session'). Vitest does not typecheck, so all 15 passed while npm run check failed — worth remembering that a green frontend suite is not evidence of correct types in this repo.
+
+Verified: npm run check clean, CI=true npm test 204 passing across 24 files.
+
+Note on the item-shape key-set test: it is deliberately exact rather than a subset check, so adding a field to TickerItem forces a decision about whether it belongs in the DOM.
