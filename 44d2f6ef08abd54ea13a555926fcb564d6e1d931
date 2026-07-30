@@ -1,0 +1,14 @@
+Tasks: phase-2-task-3 (Write tests for contract and mapWorktree carrying feedbackState) and phase-2-task-4 (Implement the contract, mapWorktree, and WorktreeInfo changes), track running_worktree_ticker_20260729.
+
+Red demonstrated before implementing: all 3 new tests in api.test.ts failed, and the mapping test failed with 'expected undefined to be permission_request' — the precise silent-drop symptom the application-architecture review predicted, reproduced rather than argued about.
+
+Changes:
+- frontend/src/lib/api-contract/schemas.ts: new WorktreeFeedbackStateSchema (z.enum of the three states) and WorktreeFeedbackState type; feedbackState on ProjectWorktreeSnapshotSchema with .default('none'). ProjectWorktreeSnapshot is z.infer'd from the schema, so the type flowed through automatically.
+- frontend/src/lib/types.ts: feedbackState on WorktreeInfo, plus the type in both the import block and the re-export block (the first attempt only added the re-export, which compiles as a re-export but leaves the name out of scope in the file itself).
+- frontend/src/lib/api.ts: mapWorktree carries the field.
+- frontend/src/lib/api.test.ts: three tests — enum accepted/unknown rejected, default when omitted, and the field surviving mapWorktree via a spy on the exported api client.
+- Six test fixtures (App, MobileChatSurface, TopBar, WorktreeConversationPanel, WorktreeList, worktree-list) gained feedbackState: 'none'.
+
+Verified: cd frontend && npm run check (clean) && CI=true npm test (189 passing, 23 files). Rust side unaffected and still green.
+
+Phase 2 is now code-complete on both sides of the contract; the phase checkpoint task remains.
