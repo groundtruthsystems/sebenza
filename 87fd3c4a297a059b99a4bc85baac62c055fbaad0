@@ -1,0 +1,15 @@
+Tasks: phase-4-task-1 through phase-4-task-4, track running_worktree_ticker_20260729.
+
+Red demonstrated twice: ActiveWorktreeTicker.test.tsx failed to resolve the component module, then both App-level tests failed before the shell was rewired.
+
+Changes:
+- frontend/src/lib/ActiveWorktreeTicker.tsx: presentation-only component, returns null on an empty list (no reserved height), labelled nav landmark, aria-current on the selected item, horizontal overflow with no animation.
+- frontend/src/lib/ActiveWorktreeTicker.test.tsx: 9 tests including a colour-independence assertion, a distinct label per feedback kind, an XSS-shaped branch name rendering as text, and an overflow-not-marquee check.
+- frontend/src/App.tsx: flex-col wrapper around the former root row; tickerItems useMemo over the full snapshot; ticker wired to handleSelectWorktree.
+- frontend/src/App.test.tsx: two tests — ticker selection reaching the terminal view via the selectedBranch effect (with feedback-first order asserted end to end), and no ticker rendering when nothing qualifies.
+
+Two mistakes worth recording. First, my no-ticker test initially waited on findByTitle('main') as a readiness anchor, which never appears for a main-kind worktree with no open session; it failed for that reason rather than the assertion, and now waits on a sidebar row instead. An absence assertion needs a positive anchor or it passes vacuously. Second, I ran vitest from the repo root at one point and got 'document is not defined' from every test — the jsdom environment comes from frontend/, so the suite must be run from there.
+
+Verified: npm run check clean, CI=true npm test 215 passing across 25 files. Rust side untouched and still green.
+
+Ticker is now visible end to end, so the deferred manual verification for phases 1-4 is unblocked.
