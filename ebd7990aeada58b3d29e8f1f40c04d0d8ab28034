@@ -1,0 +1,17 @@
+Tasks: phase-6-task-1 (Write tests for the cross-project aggregate) and phase-6-task-2 (Implement the hub endpoint and contract), track running_worktree_ticker_20260729.
+
+Red demonstrated: the five aggregate tests failed to compile against a missing module before build_active_worktrees existed.
+
+Changes:
+- crates/sebenza-server/src/services/active_worktrees.rs: new module with ActiveWorktreeProject/ActiveWorktreesResponse and the pure build_active_worktrees, plus 5 tests (per-project fields, empty project retained, order preserved, empty input, camelCase serialization including feedbackState).
+- crates/sebenza-server/src/services/mod.rs: module registered.
+- crates/sebenza-server/src/server.rs: get_active_worktrees handler reusing reconcile_and_snapshot per project inside one spawn_blocking; route registered in the hub tier beside /api/registry.
+- frontend/src/lib/api-contract/schemas.ts + contract.ts: ActiveWorktreeProjectSchema/ActiveWorktreesResponseSchema, apiPaths entry, route entry.
+- frontend/src/lib/api.ts: fetchActiveWorktrees wrapper on hubApi, mapping each snapshot through the existing mapWorktree.
+- frontend/src/lib/types.ts: ActiveProjectWorktrees (mapped WorktreeInfo), distinct from the contract's raw-snapshot type.
+
+Correction made while implementing: the design addendum originally cited ProjectManager::list_all; the method is list(). Fixed in design.md and plan.json rather than left as a wrong reference.
+
+Deliberately not done: the aggregate does not filter by eligibility, and the endpoint is unauthenticated like every other hub route. Both are recorded decisions in the design addendum, not oversights. The information-disclosure widening (branch/label names across projects) is noted there too — /api/registry already exposes every project's path and tracks, so this is not a new class of exposure.
+
+Verified: cargo test (158 + 9 + 22 passing), cargo fmt --check clean, frontend npm run check clean and 215 tests passing.
