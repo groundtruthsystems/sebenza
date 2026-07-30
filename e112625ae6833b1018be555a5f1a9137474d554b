@@ -1,0 +1,14 @@
+Task: phase-1-task-3 (Add content-free tracing for feedback_state transitions), track running_worktree_ticker_20260729.
+
+Red demonstrated before implementing: 2 of the 3 new project_runtime tests failed against a stubbed helper returning None (150 others passing). The events.rs kind() test passed on first run because kind() is a pure data mapping asserted directly.
+
+Changes:
+- crates/common/src/domain/events.rs: new RuntimeEvent::kind() -> &'static str, plus a test driving all five variants with adversarial payloads (branch 'feature/patient-12345', message containing a secret, session id 'ses_secret') asserting none reach the discriminant.
+- crates/common/src/domain/model.rs: AgentFeedbackState::as_str(), shared by the log and (in phase 2) the snapshot mapping so the two cannot disagree on spelling.
+- crates/common/src/services/project_runtime.rs: feedback_transition_record() returning Option<String> (None when unchanged), called once at the end of apply_event after capturing feedback_before.
+
+Design note: the &'static str return on kind() is the actual enforcement mechanism, not documentation. An agent controls its branch name and error messages; if kind() could return payload text, a compromised agent could write arbitrary lines into the operator's log. The helper signature carries the same property for the rest of the record.
+
+Verified: cargo test (152 + 3 + 17 passing), cargo fmt --check clean, no new clippy warnings (the result_unit_err on apply_event's signature is unchanged from HEAD).
+
+Deferred to a separate security track, per design.md threat table row 2: auth-outcome logging on POST /api/runtime/events. This task covers the transition record only, not the 401 branch.
