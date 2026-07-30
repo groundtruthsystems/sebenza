@@ -1,0 +1,12 @@
+Tasks: phase-8-task-1 (Write tests for list --all-projects) and phase-8-task-2 (Implement list --all-projects), track running_worktree_ticker_20260729.
+
+Red demonstrated: the five new tests failed to compile against a missing crate::http::ActiveWorktreeProject and a missing cross_project_list_lines.
+
+Changes:
+- crates/sebenza-cli/src/http.rs: ActiveWorktreeProject/ActiveWorktreesResponse deserializers and fetch_active_worktrees against the hub route.
+- crates/sebenza-cli/src/worktree.rs: --all-projects on ListArgs and parse_list, usage text updated, cross_project_list_lines grouping per project, dispatch branching on the flag.
+- 5 tests: grouping and ordering of headings vs rows, marker survives the grouped view, empty project omitted, nothing-anywhere message, and a regression guard that the single-project path is unchanged.
+
+Pre-existing clippy error found, deliberately NOT fixed here: crates/sebenza-cli/src/worktree.rs parse_no_args trips clippy::never_loop, which is deny-by-default (correctness group), so cargo clippy already failed on this branch before this track began. Verified byte-identical to HEAD via git show, so it is not a regression from this work. It is unrelated to the ticker and fixing it would have hidden a pre-existing failure inside a feature commit. Worth its own chore track.
+
+Verified: cargo test (158 + 14 + 22 passing), cargo fmt --check clean.
