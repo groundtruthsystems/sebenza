@@ -1,0 +1,13 @@
+Tasks: phase-7-task-1 through phase-7-task-4, track running_worktree_ticker_20260729.
+
+Changes:
+- frontend/src/lib/ticker.ts: CrossProjectTickerItem (key, projectPrefix, projectName, foreign) and deriveCrossProjectTickerItems, delegating per project to deriveTickerItems.
+- frontend/src/lib/ActiveWorktreeTicker.tsx: takes cross-project items, keys on item.key, labels foreign items, and hands the whole item to onselect so the caller can choose selection vs navigation.
+- frontend/src/App.tsx: activeProjects state (null = hub feed unavailable), hub read folded into the existing refresh via Promise.all with .catch(() => null), single-project fallback in the memo, and handleSelectTickerItem branching on foreign.
+- Tests: 9 new derivation tests, 2 new component tests, 2 new App tests.
+
+TDD deviation, recorded rather than glossed: the two App-level tests (foreign navigation, hub-unavailable fallback) were written AFTER the implementation, because tasks 3 and 4 interleaved while I was fixing an unrelated mock failure. They passed on first run, which proves nothing. I verified them by mutation instead: replacing 'if (item.foreign)' with 'if (false)' failed the navigation test, and replacing the fallback array with [] failed the fallback test. Both mutations were caught, so the tests do constrain behaviour — but the red phase was genuinely skipped here, unlike every other pair in this track.
+
+Separate mistake: adding fetchActiveWorktrees to App.tsx broke 12 App tests with 'No fetchActiveWorktrees export is defined on the ./lib/api mock'. The mock in App.test.tsx enumerates exports explicitly, so every new api.ts export must be added there. Worth knowing before the next one.
+
+Verified: frontend npm run check clean, CI=true npm test 228 passing across 25 files; cargo test 158 + 9 + 22; cargo fmt clean.
