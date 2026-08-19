@@ -1,0 +1,4 @@
+Task: Write tests + implement RuntimeKind::Lxc and RuntimeKind::Apple
+Summary: Added Lxc and Apple variants; docker remains for YAML compat. runtime_kind_str and ProfileConfig serde tests cover all four values.
+Files: crates/common/src/domain/config.rs, crates/common/src/domain/model.rs, crates/common/src/services/worktree_service.rs
+Why: FR1 — new sandbox runtimes must exist in the domain before adapters land.
