@@ -1,0 +1,4 @@
+Task: profile validation for docker/lxc/apple (FR2)
+Summary: Pure validator + is_sandboxed + HostPlatform. Lifecycle create/adopt/materialize call refuse_invalid_runtime. detect_host_platform maps Linux and macOS 26 Apple Silicon.
+Files: domain/config.rs, worktree_service.rs, lifecycle_service.rs
+Why: Existing docker YAML must still parse but must not launch.
