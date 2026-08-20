@@ -1,0 +1,4 @@
+Task: LXC adapter builders + process helpers (FR3)
+Summary: adapters/lxc.rs with tested config/idmap/image/name builders and launch_instance/remove_instance that call classic lxc-*.
+Files: crates/common/src/adapters/lxc.rs, crates/common/src/adapters/mod.rs
+Why: Linux sandbox backend for worktrees; same-path binds + host-uid idmap so host editors keep working.
