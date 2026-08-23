@@ -1,0 +1,4 @@
+Task: lifecycle integration (FR6)
+Summary: services/sandbox.rs dispatches launch/remove/pane_commands. Lifecycle materialize launches LXC/Apple, remove uses meta.runtime, cleanup_failed_create calls remove_any.
+Files: sandbox.rs, lifecycle_service.rs, services/mod.rs
+Why: Make sandboxed worktrees actually start so they can be tested.
