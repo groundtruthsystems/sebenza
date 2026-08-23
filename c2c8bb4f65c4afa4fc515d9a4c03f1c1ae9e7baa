@@ -1,0 +1,4 @@
+Task: LXC and Apple pane command builders (FR5)
+Summary: build_lxc_agent/shell and build_apple_agent/shell in agent_service.rs. PATH fallback uses $HOME/.local/bin and friends.
+Files: crates/common/src/services/agent_service.rs
+Why: Agent and shell panes must run inside the sandbox at the host worktree path as the host user.
