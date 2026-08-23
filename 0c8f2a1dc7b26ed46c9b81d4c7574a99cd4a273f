@@ -1,0 +1,4 @@
+Task: Apple Container adapter builders + process helpers (FR4)
+Summary: adapters/apple_container.rs. Machines have no extra share flags; plan_home_mount uses rw under $HOME or errors. launch/remove spawn container machine.
+Files: crates/common/src/adapters/apple_container.rs, crates/common/src/adapters/mod.rs
+Why: macOS 26 Apple Silicon sandbox backend with same-path home and matching host user.
