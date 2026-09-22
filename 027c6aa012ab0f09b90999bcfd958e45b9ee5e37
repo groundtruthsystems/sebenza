@@ -1,0 +1,14 @@
+Task: Write tests for inbox_store + Implement the inbox_store fs adapter
+
+Summary: Inbox drafts live as ~/.ai/sebenza/inbox/<ulid>.md. Writes are
+temp-file-then-rename. Body saves require a matching body_hash. Frontmatter
+merges are scoped by Editor vs Job so conversions[] and Promoted survive
+editor saves.
+
+Files:
+- crates/common/src/adapters/inbox_store.rs
+- crates/common/src/adapters/mod.rs
+- crates/common/src/util/id.rs
+- .ai/sebenza/tech-stack.md
+
+Why: first durable store for the inbox screen, before HTTP/CLI.
