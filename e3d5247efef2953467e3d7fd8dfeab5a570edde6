@@ -1,0 +1,43 @@
+PHASE 1 VERIFICATION REPORT — Draft store and model (inbox_20260914)
+
+Scope: origin/main (4992d5a) .. e3d5247
+Code files: crates/common/src/domain/model.rs, crates/common/src/adapters/inbox_store.rs,
+            crates/common/src/util/id.rs, crates/common/src/adapters/mod.rs (module decl only)
+
+AUTOMATED
+  Command: cargo test -p common && cargo fmt --check && cargo clippy -p common --all-targets
+  Result:  224 passed, 0 failed. 10 inbox tests.
+           cargo fmt --check clean (was failing; corrected in e3d5247).
+           clippy: no warnings in new code; 32 pre-existing elsewhere (config.rs, fs.rs et al), untouched.
+
+  Inbox tests:
+    domain::model::inbox_draft_frontmatter_round_trips
+    domain::model::inbox_draft_status_enum_round_trips
+    domain::model::inbox_draft_tolerates_unknown_schema_version
+    domain::model::inbox_draft_unparseable_yaml_degrades_to_raw
+    adapters::inbox_store::create_uses_ulid_filename
+    adapters::inbox_store::traversal_id_is_rejected
+    adapters::inbox_store::save_body_conflicts_on_stale_hash
+    adapters::inbox_store::editor_merge_does_not_drop_job_conversions
+    adapters::inbox_store::force_write_body_preserves_conversions
+    adapters::inbox_store::list_includes_raw_and_skips_non_md
+    util::id::random_ulid_is_crockford_26
+    util::id::is_ulid_rejects_path_and_wrong_length
+
+  These cover the design's must-fix findings: ULID filenames keep user text out of
+  any path (Critical traversal mitigation), body-hash gating plus key-scoped
+  frontmatter merge close the editor/job race that failed data verification.
+
+GATE CORRECTIONS DURING VERIFICATION
+  cargo fmt --check failed on inbox_store.rs and model.rs — reformatted.
+  InboxStore public items carried no /// docs — documented, naming which author
+  owns which frontmatter key.
+
+MANUAL VERIFICATION (presented to user)
+  1. cargo test -p common inbox
+  2. Confirm: test result: ok. 10 passed; 0 failed
+  3. Inspect a created draft under ~/.ai/sebenza/inbox/: one <ULID>.md, YAML
+     frontmatter then body.
+  4. Confirm the filename is the ULID only; the title lives inside the file.
+
+USER CONFIRMATION: yes (2026-09-28)
