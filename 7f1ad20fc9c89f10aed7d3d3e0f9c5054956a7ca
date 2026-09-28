@@ -1,0 +1,23 @@
+TASK phase-2-task-2 — Implement inbox_service
+
+Green phase. 235 crate tests pass (21 inbox), cargo fmt clean, no clippy
+warnings in the new code.
+
+Implemented:
+  InboxService::{list,get,create,save_body,rename,link_project,
+                 unlink_project,drop_draft,delete}
+  ProjectLink::{Resolved,Unresolved} - resolve-on-read against
+    projects.json by exact path (spec FR 15)
+  ListQuery{search,include_dropped} - default hides Dropped (FR 14),
+    search covers title and body case-insensitively (FR 12)
+  InboxServiceError::ConfirmationRequired - promoted drafts (FR 13)
+  InboxStore::delete - new; removes parsed and malformed drafts alike,
+    still gated on is_ulid
+
+Design decisions honoured: editor writes go through FrontmatterAuthor::
+Editor so apply_patch keeps the job's conversions[] and the Promoted
+transition out of reach.
+
+Test added beyond the task's ten: delete_removes_parsed_and_malformed_
+drafts_alike, covering the new store method including its InvalidId
+path.
