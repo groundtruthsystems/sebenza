@@ -1,0 +1,14 @@
+TASK phase-2-task-5 — Write tests for path canonicalization
+
+Red observed: is_safe_project_path was stubbed permissive (!path.is_empty())
+and 2 of 4 new tests failed before implementation.
+
+Tests (crates/common/src/domain/policies.rs):
+  a_project_path_must_be_absolute
+  a_project_path_rejects_traversal_and_control_bytes
+  a_dotfile_directory_is_not_traversal
+  an_inbox_id_is_the_only_thing_that_reaches_a_filename
+
+The last restates, at the policy layer, that <id>.md means the ULID is
+the entire attack surface for a draft path - the Critical traversal
+mitigation from design.md. Traces to spec FR 30.
