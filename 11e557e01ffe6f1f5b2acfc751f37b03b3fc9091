@@ -1,0 +1,21 @@
+TASKS phase-2-task-3 and phase-2-task-4 — guard tests and implementation
+
+PROCESS DEVIATION: the plan splits these into a Red task and a Green
+task. They were written together, so no natural red was observed. To
+prove the tests are not vacuous, guard_inbox_request was temporarily
+stubbed to always Allow and the suite re-run: 5 of 7 guard tests failed
+(mutations_require_the_token, an_absent_origin_never_waives_the_token,
+a_cross_origin_request_is_refused_even_with_a_valid_token,
+referer_is_consulted_only_when_origin_is_absent,
+an_empty_expected_token_never_authorizes). The implementation was then
+restored. Both tasks are recorded against this commit.
+
+Green: 242 crate tests pass, fmt clean, no clippy warnings in policies.rs.
+
+API (crates/common/src/domain/policies.rs):
+  InboxGuard::{Allow,Deny}, InboxGuardDenial::{BadToken,CrossOrigin}
+  is_mutating_method(&str) -> bool
+  guard_inbox_request(method, bearer, origin, referer, expected, self_origin)
+
+Traces to spec FR 29. Wiring this into the axum router is
+phase-2-task-6, where the routes are added.
