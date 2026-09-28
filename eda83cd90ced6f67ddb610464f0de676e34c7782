@@ -1,0 +1,53 @@
+PHASE 5 VERIFICATION REPORT — Jobs, progress and the convert dialog (inbox_20260914)
+
+Scope: b1a8d54 .. eda83cd
+
+AUTOMATED
+  cargo test        338 passed (277 common, 30 cli, 31 server)
+  cargo fmt/clippy  clean, no warnings in any inbox file
+  npm test          286 passed, 32 files
+  npm run check     clean
+
+LIVE VERIFICATION (server on :5199, a throwaway git repo registered as a project)
+  HTTP convert, 2 targets            -> 2 worktrees created
+  bad target (unregistered project)  -> 400 before anything ran
+  CLI convert --watch, 2 targets     -> 2 created, progress polled
+  CLI prompt containing a colon      -> preserved intact
+  Browser: Convert dialog, 2 targets -> 2 worktrees, draft Promoted
+  note present in each worktree      -> yes
+  git status in each worktree        -> clean
+  git check-ignore on both files     -> excluded
+  draft frontmatter                  -> both branches and prompts recorded
+
+TWO BUGS FOUND BY CONVERTING INTO A REAL REPOSITORY
+  1. Excluding only the note left '?? .ai/' in git status: git reports an
+     untracked directory whole, and the origin back-reference beside it
+     was not excluded. WRITTEN_REL_PATHS now names everything a
+     conversion writes, with a test keeping the two in step.
+  2. The exclusion was written to the linked worktree's own
+     $GIT_DIR/info/exclude, which git never reads. Only the common git
+     dir's info/exclude counts, so the file looked right and did nothing.
+     Fixed with --git-common-dir and verified with check-ignore.
+
+  Neither was reachable by the unit suite; both came from smoke testing.
+
+PROCESS CORRECTION
+  phase-5-task-4 was marked done having delivered only the REST snapshot
+  route, not the WebSocket stream or CLI polling it also specified. Both
+  were completed afterwards rather than left overclaimed.
+
+RESTART RESUME
+  The job manager is in-memory. conversion_history reads the draft's
+  frontmatter instead, tested by building a second service over the same
+  files so nothing in memory can be consulted. Exposed as
+  GET /api/inbox/:id/conversions.
+
+MANUAL VERIFICATION
+  1. Open http://127.0.0.1:5199/inbox
+  2. Select a draft, press Convert
+  3. Add a row per worktree: project, branch, prompt
+  4. Confirm: the worktrees appear in that project, each holding the
+     draft at .ai/sebenza/inbox-note.md, and the draft shows Promoted
+
+USER CONFIRMATION: yes (2026-09-28) — asked for the track completed so
+authoring and promoting can be tested.
