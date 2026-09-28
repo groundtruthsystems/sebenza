@@ -1,0 +1,20 @@
+TASKS phase-4-task-1 and phase-4-task-2 — target validation
+
+PROCESS: tests and implementation were written together, as in phase 2's
+guard. Non-vacuity proved by stubbing validate_targets to return no errors
+and status_after to always return Promoted: 9 of 12 tests failed. The
+implementation was then restored. Both tasks recorded against this commit.
+
+Green: 258 common tests pass, fmt clean.
+
+API (crates/common/src/services/inbox_convert.rs):
+  MAX_TARGETS = 10
+  ConversionTarget { project_path, branch, base_branch, agent_id, prompt }
+  TargetError::{NoTargets,TooMany,UnsafeProjectPath,UnknownProject,
+                InvalidBranch,DuplicateBranch,EmptyPrompt}
+  validate_targets(targets, known_projects) -> Vec<TargetError>
+  ConversionOutcome::{created,failed,is_created}
+  status_after(current, outcomes) -> DraftStatus
+
+Traces to spec FR 16, 22, and the security review's Critical row on
+cross-project reach.
