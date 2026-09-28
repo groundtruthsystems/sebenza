@@ -1,0 +1,49 @@
+PHASE 3 VERIFICATION REPORT — Editor and sanitized preview (inbox_20260914)
+
+Scope: da310d9 .. 3ea8aed
+
+AUTOMATED
+  cargo test        295 passed, 0 failed
+  cargo fmt --check clean
+  cargo clippy      no warnings in new code
+  npm run check     clean
+  CI=true npm test  274 passed, 31 files
+
+BROWSER VERIFICATION (Chrome against a live server on :5199)
+  /inbox mounts on the reserved prefix              OK
+  nav rail order Inbox, Worktrees, Registry         OK
+  rail round-trip inbox <-> project                 OK
+  MDEditor loads with its 30-command toolbar        OK
+  mermaid renders as SVG with labels Draft/Worktree/PR  OK
+  task list renders as glyphs                       OK
+  autosave reports Saved and the edit reaches disk  OK
+  new-draft modal: autofocus, disabled until
+    non-blank, Enter submits, title trimmed         OK
+
+  XSS, the security review's High finding, with a draft containing
+  <img src=x onerror=alert(1)> and <script>window.__pwned = true</script>:
+    window.__pwned          null
+    script tags in preview  0
+    onerror attributes      0
+    diagram still rendered  yes
+
+DEFECTS FOUND AND FIXED DURING THIS PHASE
+  - Mermaid drew every node as an empty box: its default labels live in a
+    <foreignObject>, which the SVG sanitizer strips. Mermaid now emits SVG
+    <text>; foreignObject stays forbidden.
+  - A failure to open or list a draft was invisible, because the status
+    line only rendered inside the editor header.
+  - No way to reach the inbox but typing the URL. Nav rail added.
+  - Task lists rendered as bare text; DOMPurify strips type from inputs.
+  - window.prompt and window.confirm replaced with app dialogs.
+
+ENVIRONMENT LIMITS RECORDED (not defects in this code)
+  - happy-dom's NodeIterator skips a sibling after a removal, so one
+    DOMPurify pass under test leaves sibling nodes unsanitized. Prose is
+    sanitized to a fixed point; a no-op in a browser.
+  - Mermaid needs a real layout engine, so under happy-dom it returns an
+    empty SVG. 'a diagram appears' is therefore browser-verified, above.
+
+USER CONFIRMATION: yes (2026-09-28) — reviewed the running UI across
+several rounds of changes (MDEditor, nav rail ordering, new-draft modal)
+and said to continue.
