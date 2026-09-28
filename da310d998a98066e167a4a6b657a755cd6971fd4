@@ -1,0 +1,40 @@
+PHASE 2 VERIFICATION REPORT — Service, guarded routes and CLI (inbox_20260914)
+
+Scope: e3d5247 .. da310d9
+
+AUTOMATED
+  cargo test            295 passed, 0 failed (246 common, 26 cli, 23 server)
+  cargo fmt --check     clean
+  cargo clippy          no warnings in any new file
+  npm run check         clean
+  CI=true npm test      233 passed, 26 files
+
+LIVE SMOKE TEST (server on :5199, curl + sebenza-cli)
+  GET  /api/inbox/session same-origin            -> 200, 36-char token
+  GET  /api/inbox/session Origin: evil.test      -> 403
+  POST /api/inbox no token                       -> 401
+  POST /api/inbox token + cross-origin Origin    -> 403
+  POST /api/inbox token, no Origin (CLI case)    -> 200, ULID file on disk
+  PUT  body with correct hash                    -> 200
+  PUT  body with stale hash                      -> 409, nothing written
+  GET  /api/inbox/..%2F..%2Fetc%2Fpasswd         -> 400
+  PATCH projectPath ../../etc                    -> 400
+  PATCH status Promoted                          -> 400 (job-owned)
+  CLI ls / new / link / drop / ls --all / rm     -> correct; link
+                                                    resolved to [sebenza]
+
+  Confirms spec FR 29 end to end: both controls apply, and an absent
+  Origin does not waive the token.
+
+DEFECT FOUND AND FIXED DURING VERIFICATION
+  The inbox subcommand was unreachable - missing from ROOT_COMMANDS, so
+  the root parser rejected it before dispatch. Unit tests covered the
+  subcommand's own parser and missed it; the live smoke test caught it.
+  Fixed in da310d9 with two regression tests.
+
+  Also corrected during the phase: a duplicate OkResponseSchema in the
+  frontend contract (tsc caught it).
+
+MANUAL VERIFICATION: deferred to the phase 3 checkpoint, where a UI
+exists to exercise. The user asked to keep going until the frontend is
+testable; this phase ships no UI.
