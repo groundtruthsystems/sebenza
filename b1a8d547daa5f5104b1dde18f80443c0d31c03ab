@@ -1,0 +1,58 @@
+PHASE 4 VERIFICATION REPORT — Conversion fan-out (inbox_20260914)
+
+Scope: 3ea8aed .. b1a8d54
+
+AUTOMATED
+  cargo test        323 passed, 0 failed (274 common, 26 cli, 23 server)
+  cargo fmt --check clean
+  cargo clippy      no warnings in any inbox file
+  50 inbox tests in common, 27 of them new this phase
+
+WHAT THIS PHASE PROVES
+  Validation is whole-request and up front. A bad target means nothing
+  runs at all - asserted by checking the runner was never called, not by
+  inspecting return values. This is the Critical row from the security
+  review: a target naming a project outside the registry is refused, so a
+  global surface cannot reach a repository the server was never told to
+  serve.
+
+  Ordering: create unprompted -> write note -> exclude -> record origin
+  -> prompt. Asserted as an exact call log, because the prompt must not
+  precede the note; create_worktrees launches AND prompts the agent the
+  moment it returns.
+
+  Partial failure: one target failing neither aborts nor rolls back the
+  others, and each failure is recorded with its reason.
+
+  Crash-safety: each outcome is flushed to frontmatter before the next
+  target starts. Asserted by having the runner count persisted back-links
+  at the moment it is called (0 then 1), not by trusting the sequence.
+
+  Promoted requires at least one target actually created; a wave where
+  everything failed leaves the draft as it was.
+
+NON-VACUITY
+  phase-4-task-3/4 were written Red-first against todo!() - 7 tests
+  failed before implementation.
+  phase-4-task-1/2 and 5/6 were written alongside implementation;
+  stubbing validation permissive failed 9 of 12, and skipping validation
+  plus always-promoting failed 3 of 8.
+
+DESIGN DEVIATION (folded back into design.md and spec.md in b1a8d54)
+  The note is excluded via the worktree's own $GIT_DIR/info/exclude, not
+  a .gitignore entry. .ai/sebenza/ is tracked in this repository, so the
+  note would have been committable, and .gitignore is itself tracked so
+  editing it would dirty every converted worktree.
+
+NOT YET WIRED
+  run_conversion is pure logic behind a ConversionRunner port. No real
+  git or tmux implementation, no HTTP route, no UI - those are phase 5
+  (jobs, progress and the convert dialog). Nothing in this phase is
+  reachable from the running app yet, so manual verification is cargo
+  test; the user-facing checkpoint comes at the end of phase 5.
+
+MANUAL VERIFICATION
+  Command: cargo test -p common inbox
+  Expect:  50 passed; 0 failed
+
+USER CONFIRMATION: yes (2026-09-28) — asked to continue through phase 4.
