@@ -1,0 +1,34 @@
+PHASE 6 VERIFICATION REPORT — Sandbox preference, audit and docs (inbox_20260914)
+
+Scope: eda83cd .. 9339eaa
+
+AUTOMATED
+  cargo test        343 passed (282 common, 30 cli, 31 server)
+  cargo fmt/clippy  clean
+  npm test          286 passed, 32 files
+  npm run check     clean
+
+END-TO-END RUN (server on :5199, throwaway repo)
+  author a draft with a diagram, a task list and a fake token  -> 200
+  promote to two worktrees                                     -> job started
+  advisories returned before the wave:
+    secret  - GitHub token text detected in the draft
+    sandbox - final-a will run unsandboxed
+    sandbox - final-b will run unsandboxed
+  outcomes                                                     -> 2/2 created
+  durable history via /api/inbox/:id/conversions               -> both, with prompts
+  each worktree: note present, git status clean
+
+  Advisories are warnings only; the wave ran regardless, which is the
+  designed behaviour - a heuristic that can block work gets switched off.
+
+DELIVERED THIS PHASE
+  scan_for_secrets   narrow by design; repeats collapse to one advisory
+  sandbox_advisory   warn-and-proceed, resolved via the project's default profile
+  audit line         structured: draft, project, branch, agent, outcome, at
+  README             Inbox section: authoring, converting, what lands in a
+                     worktree, why info/exclude rather than .gitignore, and
+                     what the warnings mean
+
+USER CONFIRMATION: yes (2026-09-28) — asked for the track completed so
+authoring and promoting can be tested.
