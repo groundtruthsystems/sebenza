@@ -1,0 +1,17 @@
+TASK phase-2-task-1 — Write tests for inbox_service CRUD
+
+Red phase. 10 tests defined against the InboxService API:
+  create_then_list_returns_the_draft
+  list_hides_dropped_until_asked
+  search_matches_title_and_body_case_insensitively
+  project_link_resolves_through_the_registry
+  unknown_project_path_reads_back_unresolved
+  unlink_clears_the_project
+  rename_changes_the_title_and_not_the_id
+  deleting_a_promoted_draft_requires_confirmation
+  deleting_an_unpromoted_draft_needs_no_confirmation
+  a_malformed_draft_still_lists
+
+Traces to spec FR 12-15. All 10 fail at todo!(); the other 224 crate
+tests still pass. Files: crates/common/src/services/inbox_service.rs (new),
+crates/common/src/services/mod.rs (module registration).
