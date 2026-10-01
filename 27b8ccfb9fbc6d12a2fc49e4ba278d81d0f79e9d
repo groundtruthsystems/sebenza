@@ -1,1 +1,3 @@
 Task phase-1-task-4: delete removes events.jsonl and session.json before the .md; sweep_orphans removes sidecars without a draft and runs at server startup; Drop leaves sidecars. Files: adapters/inbox_store.rs, sebenza-server/src/main.rs.
+
+Phase 1 checkpoint (Store and domain model). Automated: cargo test --workspace — all pass (common 305). Scenarios passed: TS-05, TS-07, TS-08, TS-10, TS-39, TS-53, TS-54, TS-64. Manual verification deferred by operator instruction ('continue all the way until the final verification').
