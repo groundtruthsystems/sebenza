@@ -1,0 +1,1 @@
+Task phase-1-task-4: delete removes events.jsonl and session.json before the .md; sweep_orphans removes sidecars without a draft and runs at server startup; Drop leaves sidecars. Files: adapters/inbox_store.rs, sebenza-server/src/main.rs.
