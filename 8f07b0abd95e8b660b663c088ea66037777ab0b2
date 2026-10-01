@@ -1,0 +1,1 @@
+Task phase-1-task-3: read_events (tolerant of torn/unknown lines), fold_requests per the state table, apply_redactions tombstones, request_id_of, AgentSession in <id>.session.json written atomically 0600. Files: domain/inbox_events.rs, adapters/inbox_store.rs.
