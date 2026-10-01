@@ -1,0 +1,1 @@
+Task phase-1-task-1: failing tests for frontmatter v2 (Priority, PrioritySource, flatten extra), domain/inbox_events (event kinds, fold, redaction), and InboxStore priority/event/session/sweep APIs. Files: crates/common/src/domain/{model.rs,inbox_events.rs,mod.rs}, crates/common/src/adapters/inbox_store.rs.
