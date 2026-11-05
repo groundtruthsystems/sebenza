@@ -1,0 +1,5 @@
+Tasks: phase-1-task-3 (tests) + phase-1-task-4 (impl), track inbox_nervous_system_20261105.
+Changes: new util::path (normalize_lexically, comparable_path) with tests; lifecycle_service managed_worktree_path normalises the env worktree path (TS-04); inbox_service uses util::path::comparable_path.
+Files: crates/common/src/util/{mod.rs,path.rs}, crates/common/src/services/lifecycle_service.rs, crates/common/src/services/inbox_service.rs
+Note: TS-04's test was written immediately after the implementation rather than before it (no observed red run).
+Why: stop new worktrees handing agents a non-canonical path.
