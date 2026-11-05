@@ -1,0 +1,4 @@
+Tasks: phase-1-task-1 (tests) + phase-1-task-2 (impl), track inbox_nervous_system_20261105.
+Changes: comparable_path() in inbox_service.rs canonicalises claimed and recorded worktree paths (lexical fallback); ingest_unaudited compares those. Tests TS-01 (non-canonical + lexical), TS-02 (foreign via ..), TS-03 (symlink, wrong branch).
+Files: crates/common/src/services/inbox_service.rs
+Why: root cause of agent requests/comments never reaching the inbox (403 ForeignWorktree).
