@@ -1,0 +1,7 @@
+FINAL VERIFICATION — track inbox_graph_notes_20261105.
+- cargo fmt --check clean; clippy: no warnings in new/changed code.
+- cargo test --workspace: common 462 (+1 ignored p95), cli 50, server 143 — green (agent_stream/system_agent subprocess tests flake intermittently under load in untouched modules; green on rerun).
+- frontend: tsc clean; vitest 476 green.
+- Scenarios TS-01..TS-78 executed and passing (TS-56 automated part; manual PhiNotice sign-off at end review).
+- Coverage (llvm-cov lines): note_codec 99%, domain::task_graph 100%, services::task_graph 94%, inbox_graph 93%, inbox_store 95%, inbox_convert 98%, inbox_routes 89%; vitest: GraphTab 92%, NotesPanel 86%, NavRail 100%.
+- NFR-05 p95 at caps: 7.5 ms release / 37 ms debug (target 300 ms).
