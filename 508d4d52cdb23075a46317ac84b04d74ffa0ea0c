@@ -1,0 +1,1 @@
+Tasks: phase-1-task-5/6, track inbox_graph_notes_20261105. apply_patch append-only (TS-73: conversion_patches_append_and_never_replace); InboxService note wrappers + AuditRecord note_id/hash_before/hash_after (TS-52: note_operations_are_audited_without_text). Both red then green. Deviation: no HTTP request id exists in the audit model; caller marker recorded.
