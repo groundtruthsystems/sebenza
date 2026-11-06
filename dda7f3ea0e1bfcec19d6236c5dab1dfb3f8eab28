@@ -1,0 +1,1 @@
+Tasks: phase-5-task-1 (write e2e) + phase-5-task-2 (fix gaps: none found), track inbox_nervous_system_20261105. ts14_an_agent_request_round_trips_to_the_operator_and_back with SiblingWorktreeRunner. Mutation check: replacing comparable_path with a string compare makes TS-14 fail with 'worktree is not a conversion of draft' (the original bug); restored.
