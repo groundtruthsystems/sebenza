@@ -2,3 +2,7 @@ Tasks: phase-2-task-1 (tests) + phase-2-task-2 (impl), track inbox_nervous_syste
 Changes: OPERATOR_CHANNEL const appended to architect-first and direct launch prompts; test every_launch_prompt_documents_the_operator_channel (TS-05), red then green.
 Files: crates/common/src/services/inbox_convert.rs
 Why: agents were never told the inbox request/comment channel exists.
+
+PHASE 2 CHECKPOINT (Agent operator channel) — track inbox_nervous_system_20261105
+Automated: cargo test --workspace -> green (common 412, server 126, cli 48). TS-05 passed.
+Manual: not performed; user accepted on automated evidence ('Accept, continue', 2026-11-05). Round-trip phase re-exercises the flow.
