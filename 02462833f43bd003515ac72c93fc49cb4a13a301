@@ -1,0 +1,1 @@
+Tasks: phase-3-task-3/4, track inbox_graph_notes_20261105. item_text renders notes via codec; JobInput::DraftHelp.note_id; DraftHelpBody.noteId. Tests (red then green): the_item_block_carries_every_note (TS-37), draft_help_can_target_one_note (TS-72 backend).
