@@ -1,0 +1,4 @@
+Tasks: phase-2-task-1 (tests) + phase-2-task-2 (impl), track inbox_nervous_system_20261105.
+Changes: OPERATOR_CHANNEL const appended to architect-first and direct launch prompts; test every_launch_prompt_documents_the_operator_channel (TS-05), red then green.
+Files: crates/common/src/services/inbox_convert.rs
+Why: agents were never told the inbox request/comment channel exists.
