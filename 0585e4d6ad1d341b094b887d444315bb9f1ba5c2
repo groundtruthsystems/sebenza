@@ -1,0 +1,1 @@
+Tasks: phase-1-task-1/2, track inbox_graph_notes_20261105. note_codec.rs (parse_notes, render_notes, render_concatenated, list_hash, ids, grammar) with tests TS-28, TS-32 (concatenation), TS-45, TS-46, TS-74; two round-trip edge cases failed first and were fixed (separator newline handling). Deviation: SHA-1 (existing dep) instead of design's sha256 for concurrency tokens.
