@@ -1,3 +1,5 @@
 Tasks: phase-5-task-1 (write e2e) + phase-5-task-2 (fix gaps: none found), track inbox_nervous_system_20261105. ts14_an_agent_request_round_trips_to_the_operator_and_back with SiblingWorktreeRunner. Mutation check: replacing comparable_path with a string compare makes TS-14 fail with 'worktree is not a conversion of draft' (the original bug); restored.
 
 PHASE 5 CHECKPOINT (Round-trip regression) — TS-14 passed; cargo test -p sebenza-server green. Manual verification deferred to end-of-tracks review.
+
+PHASE 6 / FINAL VERIFICATION — track inbox_nervous_system_20261105. cargo fmt --check clean; cargo test --workspace green (common 418, server 131, cli 49); frontend tsc clean; vitest 447 green. TS-01..TS-14 all passed. cargo llvm-cov: util/path.rs 98%, inbox_service.rs 96%, resolution_delivery.rs 96%, inbox_convert.rs 98%, inbox_routes.rs 86% (lines). Manual verification of the whole track deferred to the end-of-tracks review per the user's instruction.
