@@ -3,3 +3,8 @@ Changes: new util::path (normalize_lexically, comparable_path) with tests; lifec
 Files: crates/common/src/util/{mod.rs,path.rs}, crates/common/src/services/lifecycle_service.rs, crates/common/src/services/inbox_service.rs
 Note: TS-04's test was written immediately after the implementation rather than before it (no observed red run).
 Why: stop new worktrees handing agents a non-canonical path.
+
+PHASE 1 CHECKPOINT (Ingest path matching) — track inbox_nervous_system_20261105
+Automated: cargo test --workspace -> all green (common 411, server 126, cli 48). Scenarios TS-01, TS-02, TS-03, TS-04 passed; route guards ingress_without_the_token_is_a_401 / agentctl request+comment route tests passed.
+Manual: rebuilt + restarted daemon; ran sebenza-agentctl comment from the sebenza-improvements worktree with its non-canonical SEBENZA_WORKTREE_PATH -> succeeded (no 403).
+User confirmation: 'Yes, verified' (2026-11-05).
