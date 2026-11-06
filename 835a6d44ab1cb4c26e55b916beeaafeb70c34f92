@@ -1,1 +1,3 @@
 Tasks: phase-4-task-3/4 (frontend tests+impl), track inbox_nervous_system_20261105. InboxComments Send to agent checkbox, DeliveryState with Retry delivery, InboxActivity wiring; contract deliver + redeliverInboxComment. Tests red then green (TS-12, TS-13 UI); two existing assertions updated for the added deliver argument.
+
+PHASE 4 CHECKPOINT (Operator comment delivery) — track inbox_nervous_system_20261105. Automated: cargo test --workspace green (418/130/49), vitest 447 green, tsc clean. TS-10, TS-11, TS-12, TS-13 passed. Manual verification deferred to the end-of-tracks review (user instruction).
