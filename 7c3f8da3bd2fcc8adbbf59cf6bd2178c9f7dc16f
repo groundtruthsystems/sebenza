@@ -1,1 +1,3 @@
 Phase 5 frontend contract, track inbox_graph_notes_20261105: TaskGraphSchema, fetchInboxGraph + wrapper, graph contract test (TS-70 graph part).
+
+PHASE 5 CHECKPOINT (Graph route and CLI parity) — cargo test --workspace green; vitest/tsc green. TS-01, TS-03, TS-04, TS-41, TS-53, TS-61, TS-66, TS-68, TS-69, TS-71 passed. Manual verification deferred to end review.
