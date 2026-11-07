@@ -1,0 +1,1 @@
+Phase 9 verification (split architecture docs): TS-79 PASS, TS-80 PASS (common lib 466 passed), TS-81 PASS, TS-82 PASS (TrackDetail/TracksBoard 16/16). Full runs: common 466, server 143, cli 50, vitest 480/481 (MobileChatSurface pre-existing flake, passes alone). tsc clean, clippy clean on changed files.
