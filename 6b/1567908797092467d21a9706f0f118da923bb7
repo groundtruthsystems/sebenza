@@ -1,0 +1,1 @@
+Task phase-1-task-2: Move the sebenza plugin into skills/. 52 files extracted with git archive from gts-agent-extensions d5cc5a0 (diff -r identical). Added skills/MIGRATION.md, refined test_migration loopback check (templated URL vetted at runtime by loopback_base), .gitignore inbox entries. Why: skills move behaviour-neutral (AC-M.1).
