@@ -1,0 +1,1 @@
+Task phase-1-task-4: sebenza-cli init reports plugin status (Installed/Legacy/Missing) via a pure classifier over ~/.claude/plugins/installed_plugins.json; 4 new unit tests; .gitignore __pycache__. Why: FR-05, operators migrating from gts-agent-skills see how to switch.
