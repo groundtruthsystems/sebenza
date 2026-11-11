@@ -1,0 +1,1 @@
+Phase 1 checkpoint. Verified: cargo test --workspace OK; CI=true vitest 47 files/481 tests OK; python3 -m unittest discover -s skills/scripts 150 OK; claude plugin validate (marketplace + plugin) pass; isolated-HOME install of sebenza@sebenza enabled v1.1.0.
