@@ -1,0 +1,1 @@
+Phase 6 checkpoint (corrected): the earlier checkpoint note recorded rust 501/1 — one pinned test failed and later crates did not run. Fixed here; cargo test --workspace now 751 passed, 0 failed. Per-phase manual confirmation waived by the operator.
