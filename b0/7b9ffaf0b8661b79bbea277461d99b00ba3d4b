@@ -1,1 +1,3 @@
 Task phase-3-task-3: sebenza-cli login (+ --status/--logout), 0600 TTL cache; SPA operator token client + OperatorLogins banner. Tests: login.rs (2), OperatorLogins.test.tsx (5). Manual e2e against a real daemon in a throwaway HOME: code shown in CLI, control token refused (403 operator_required), confirm via operator token, CLI cached 0600 token, CLI token opened PUT /api/factory/config (sebenza.yaml 0600), neither token in server log, restart -> old token 401.
+
+Phase 3 checkpoint verification. Automated: cargo test --workspace (707 passed), python unittest (150 OK), CI=true npm test (48 files / 487 tests). Manual: real daemon + sebenza-cli login e2e in throwaway HOME (see b07b9ff note). Operator confirmed 'yes' via inbox request 01M76XB50DF31MWBKHZNT3XM9C.
