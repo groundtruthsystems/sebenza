@@ -1,1 +1,3 @@
 Project track phase-3-task-2, -3. Red-first: bddf3c6 committed the failing tests.
+
+Project track phase 3 checkpoint: cargo test --workspace 759/0; python OK (162). Per-phase manual confirmation waived by the operator.
