@@ -1,0 +1,1 @@
+Fixes the pre-existing agent_stream stub-test flake reported at the Phase 3 checkpoint. Server suite 5/5 clean runs after the fix; workspace 2/2 clean. Corrects the project-track phase 2 checkpoint note, which recorded cargo 757/2 (this flake) before the fix.
