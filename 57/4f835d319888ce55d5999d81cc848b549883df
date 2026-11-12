@@ -1,1 +1,3 @@
 Project track phase-1-task-1..4: review_snapshot (3 unit tests), ProjectReviewService + routes, agentctl review, project-reviewer prompt embedded (TS-37 now covers all 5). 5 loopback e2e drive the real agentctl script with python3 against a real git worktree. Bug caught by TS-57: the RoleJob cwd override had silently not applied (rustfmt-reflowed text); fixed.
+
+Project track phase 1 checkpoint: cargo test --workspace passed/failed=759/0; python OK. Per-phase manual confirmation waived by the operator.
