@@ -1,0 +1,1 @@
+Tasks phase-7-task-1..3: AgentPicker, CoordinatorTab, DesignTab (+ GlobalAgents), solutionApi, NotesPanel badge, InboxView tabs. Tests: AgentPicker (3), CoordinatorTab (5), DesignTab (6), InboxView (+2). Tests and code written together; the DesignTab edit test caught a React event-currentTarget bug.
