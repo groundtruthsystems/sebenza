@@ -1,1 +1,3 @@
 Tasks phase-5-task-1..4: SolutionService + solution_routes + store docs/transcript + CLI factory_cli. Tests: solution_e2e_tests (10 loopback e2e with the checked-in stub steered by notes), affected-projects parser unit, store doc test, CLI parse tests. Tests and code were written together; fixes found by the tests: chat entries mislabeled 'reply', reviewer prompt lacked the brief, stub exit status.
+
+Phase 5 checkpoint: cargo test --workspace passed/failed=746/0; python OK; vitest  Tests 487 passed (487). Per-phase manual confirmation waived by the operator; manual verification deferred to final sign-off.
