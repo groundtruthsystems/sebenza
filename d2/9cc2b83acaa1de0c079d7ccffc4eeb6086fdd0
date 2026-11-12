@@ -1,0 +1,1 @@
+Project track phase-4-task-1 evidence: all 15 claimed TS re-run green: rust 759/0 (project_review_e2e: TS-17/26/40/42/54/57/59), python 162 OK (test_factory: TS-25/27/28/29/30/31/32/33), vitest 503 + build, claude plugin validate (marketplace) passes, SEBENZA_CONFORMANCE=1 8/8.
