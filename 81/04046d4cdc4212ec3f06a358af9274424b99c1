@@ -1,0 +1,1 @@
+Tasks phase-6-task-1..3: approvals + HandoverService + convert gating via run_handover_conversion. Tests: 4 new loopback e2e (FileConverter writes worktrees as dirs), conversion unit test. Tests and code written together; bugs the tests caught: conversions[] key is projectPath (camelCase), already-converted guard must read the conversion record.
