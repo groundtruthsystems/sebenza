@@ -1,1 +1,3 @@
 Tasks phase-6-task-1..3: approvals + HandoverService + convert gating via run_handover_conversion. Tests: 4 new loopback e2e (FileConverter writes worktrees as dirs), conversion unit test. Tests and code written together; bugs the tests caught: conversions[] key is projectPath (camelCase), already-converted guard must read the conversion record.
+
+Phase 6 checkpoint: cargo test --workspace passed/failed=501/1; python OK; vitest  Tests 487 passed (487). Per-phase manual confirmation waived by the operator.
