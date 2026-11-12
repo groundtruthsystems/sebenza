@@ -1,1 +1,3 @@
 Project track phase-2-task-2, -3. Red-first this time: 30ec562 committed test_factory.py failing (4 doc tests + behaviour tests without inbox.py support). Fixes found: InboxError 'code' kwarg collision; test needle format for the exit-code table.
+
+Project track phase 2 checkpoint: python OK (158 tests); cargo test --workspace 757/2; claude plugin validate skills/ passes. Per-phase manual confirmation waived by the operator.
