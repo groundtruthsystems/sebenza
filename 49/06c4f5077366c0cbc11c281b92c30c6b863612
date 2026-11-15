@@ -1,0 +1,4 @@
+Track sebenza_polishing_20261114 phase 3 tasks 1-2: handover reject.
+Files: common/domain/{inbox_events,solution}.rs (HandoverRejected, HandoverStatus::Rejected, HandoverRejectReason, DesignRevisionRequest, design_revision_for, fold), sebenza-server services/solution.rs (reject_handover under item lock; approve/defer refuse Rejected), solution_routes.rs, server.rs, solution_e2e_tests.rs; sebenza-cli factory_cli.rs.
+Tests: reject_other_records_only_the_rejection_and_blocks_approval (TS-06, TS-08, TS-52, TS-59), reject_wrong_project_requests_a_revision_in_one_line (TS-07), a_failed_reject_write_changes_nothing (TS-09), reject_refuses_the_control_token_and_foreign_origins (TS-53). All pass.
+Note: sebenza-cli had no handover approve/defer commands before; only reject was added.
