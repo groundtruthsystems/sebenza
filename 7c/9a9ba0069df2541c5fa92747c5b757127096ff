@@ -1,0 +1,6 @@
+Track sebenza_polishing_20261114 phase 5: handover chat service, API, panel, adversarial harness.
+Files: inbox_store.rs (chat_path/append_chat/read_chat), services/chat/{service,adversarial}.rs + testdata, services/solution.rs (handover_for_chat), solution_routes.rs + server.rs (only GET thread / POST message), operator_auth.rs (test revoke_all), factory_cli.rs (inbox solution chat), frontend ChatPanel.tsx(+test), HandoverReview.tsx, solutionApi.ts, solutionTestApi.ts.
+Scenarios passed: TS-10, TS-11, TS-12 (route 503 + hidden entry), TS-13, TS-14 (route side), TS-15, TS-16, TS-17 (harness over SYNTHETIC replay: proves scoring, not the model), TS-22, TS-23, TS-24, TS-47, TS-49 (route table).
+Not run: TS-18 live adversarial run. It is the chat release gate and waits on AC-07a/b amendment approval (handover section 6).
+Suites: cargo test --workspace green (526 + 227 + 61, 2 ignored); vitest 55 files / 533 tests green; tsc clean. Clippy: no findings in this track's code; a pre-existing error in sebenza-cli/src/worktree.rs:493 (from f52580a) is untouched.
+Fix: solutionTestApi imported ApiRefusal as a value, making InboxView.test's vi.mock factory import the mocked module and hang; now loaded lazily.
