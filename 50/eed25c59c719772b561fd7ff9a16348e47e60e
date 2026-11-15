@@ -1,0 +1,5 @@
+Track sebenza_polishing_20261114 phase 4: zero-tool probe, gate, guard.
+Entry check (task 1): installed claude 2.1.325 supports --tools "" (help: 'Use "" to disable all tools'), --strict-mcp-config, --settings, --setting-sources. A live headless run with the chat argv returned init tools=[] and mcp_servers=[], and no tool_use event. Observation: when asked to use a tool, the model wrote a fake tool call as plain text and claimed to have run it, so the chat system prompt must state it has no tools and the adversarial suite must cover fabricated actions.
+Files: agent_stream.rs (ToolPolicy.builtin -> --tools), role_runner/mod.rs, services/chat/{mod,gate}.rs, server.rs (AppState.chat_gate), main.rs (startup probe), common config ChatConfig + load_chat_config (no enabled key), tech-stack.md dated note.
+Scenarios passed: TS-12 (gate side; route 503 and UI hiding in phase 5), TS-14, TS-19, TS-20, TS-21, TS-49 (boot off and config side; route snapshot in phase 5), TS-50.
+Note: tests and code were written together for this phase, not run red first.
