@@ -1,0 +1,5 @@
+Track sebenza_polishing_20261114 phase 2 (tasks 1-4): Requests tab UI and CLI.
+Tests written first and confirmed red (11 failing), then green.
+Files: frontend/src/lib/{InboxActivity.tsx,InboxActivity.test.tsx,InboxRequestCard.tsx,InboxRequestCard.test.tsx,api.ts,api-contract/{schemas,contract}.ts}; crates/sebenza-cli/src/{inbox.rs,http.rs}.
+Scenarios passed: TS-35 (Archive disabled unless confirmed/resolved; 409 service side), TS-36 (filters map statuses; no Archived filter), TS-37 (template summary shown incl. archived; title only).
+Suites: vitest 516/516, sebenza-cli 59/59.
