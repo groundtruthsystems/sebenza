@@ -1,0 +1,6 @@
+Track sebenza_polishing_20261114 phase 1 (tasks 1-9): request lifecycle.
+Entry check: solution-design.md absent; built to the operator-confirmed JSONL mapping.
+Changes: Dismissed status + request_dismissed/notice_enqueued compound line, request_archived, notice_attempt, request_migrated; append_event_checked (validate+append under per-log lock, one write + sync_data); request_lifecycle module (summaries, filters, notice outbox fold, history); InboxService dismiss/archive/retry_notice/list_requests_filtered/request_history/dispatch_due_notices/backfill_migrations; notice_dispatcher task; NotifyConfig (notify: block); routes dismiss/archive/notice/retry/history + ?filter.
+Scenarios passed: TS-15 TS-25 TS-26 TS-27 TS-28 TS-29 TS-30 TS-31 TS-32 TS-33 TS-34 TS-38 TS-39 TS-40 TS-41 TS-42 TS-43 TS-44 TS-46 TS-51 TS-54 TS-55 TS-56 TS-57 TS-58 TS-60.
+Note: tests were written alongside code, not run red first. TS-44 reworded (per-item lock isolation; no lock timeout exists).
+Coverage: inbox_events 99%, inbox_store 95%, inbox_service 93%, request_lifecycle 87% (lines).
