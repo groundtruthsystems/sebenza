@@ -1,0 +1,6 @@
+Track sebenza_polishing_20261114 phase 3 tasks 3-5: shared controls, full screen, Esc.
+Tests written first and confirmed red (modules missing), then green.
+Files: frontend/src/lib/{escStack.ts,escStack.test.tsx,reviewStore.ts,ReviewControls.tsx,HandoverReview.tsx,HandoverReview.test.tsx,DesignTab.tsx,solutionApi.ts,solutionTestApi.ts}.
+Scenarios passed: TS-01 (Full screen opens), TS-02 (Exit control), TS-03 (Esc dialog->chat->fullscreen; unit + in context; native dialog Esc left to the browser, confirmed in UAT TS-48), TS-04 (comment, edit and scroll persist), TS-05 (same calls in both modes); with 4906c4f: TS-06, TS-07, TS-08, TS-09, TS-52, TS-53, TS-59.
+Note: solution routes are called through solutionApi (as approve/defer already are), not the ts-rest contract.
+Suites: vitest 528/528; cargo workspace green.
