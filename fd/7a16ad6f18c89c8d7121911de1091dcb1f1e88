@@ -1,0 +1,6 @@
+Track sebenza_polishing_20261114 phase 6, task 1 (full test-plan re-run) and task 2 (parity).
+Suites: cargo test --workspace green (526 + 228 + 63, 2 ignored: the live adversarial run and one pre-existing); vitest 55 files / 533 tests green; tsc clean.
+Coverage of lines this track added (cargo llvm-cov, intersected with the diff from 957ad72): 87.7% Rust before this commit, with the CLI listing and history printers and the dispatcher loop then covered. Frontend changed components: ChatPanel 100%, HandoverReview 88%, InboxRequestCard 98%, ReviewControls 92%, escStack 100%, InboxActivity 78%, DesignTab 79%. The thin fetch wrappers api.ts and solutionApi.ts are mocked in every test and were low before this track.
+Scenarios: every TS in the plan except TS-18 has passed in its phase (see the phase notes). TS-45 passed: the 7 new routes plus ?filter each map to a CLI command (requests --filter, dismiss, archive, notice-retry, history, solution reject, solution chat), with parse tests.
+Open: TS-48 manual UAT (the operator verifies at the end). TS-18 live adversarial run, the chat release gate: it waits on approval of the AC-07a/b amendment.
+Pre-existing, untouched: clippy error sebenza-cli/src/worktree.rs:493 (f52580a) and older warnings; none of the clippy findings are in this track's lines.
