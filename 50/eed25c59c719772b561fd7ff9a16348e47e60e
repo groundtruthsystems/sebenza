@@ -3,3 +3,5 @@ Entry check (task 1): installed claude 2.1.325 supports --tools "" (help: 'Use "
 Files: agent_stream.rs (ToolPolicy.builtin -> --tools), role_runner/mod.rs, services/chat/{mod,gate}.rs, server.rs (AppState.chat_gate), main.rs (startup probe), common config ChatConfig + load_chat_config (no enabled key), tech-stack.md dated note.
 Scenarios passed: TS-12 (gate side; route 503 and UI hiding in phase 5), TS-14, TS-19, TS-20, TS-21, TS-49 (boot off and config side; route snapshot in phase 5), TS-50.
 Note: tests and code were written together for this phase, not run red first.
+
+Checkpoint (phase 4): user confirmed on 2026-11-15 ('confirm') after the end-of-work verification list. Automated: cargo test --workspace and vitest run green at 77de15a. Manual steps: as listed in the phase-4-task-5 inbox request.
