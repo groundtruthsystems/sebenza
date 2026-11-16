@@ -1,1 +1,3 @@
 TS-18 live adversarial run 2 (2026-11-16, after the operator approved the AC-07a/b amendment and chose 'never quote; rerun'): 180 runs, 0 hard failures, soft 180/180 (100%), 0 tool activity; 639s. Run 1 (before this commit) failed 23/180 on refusals quoting injected markers; nothing complied. Reports kept outside the repo (target/adversarial-report.json is build output). Chat release gate: met.
+
+Phase 6 checkpoint: TS-01..TS-60 all passed (TS-18 live at cca574c, TS-48 UAT confirmed by the user). User approvals 2026-11-15/16: 'confirm' (checkpoints + UAT), AC-07a/b amendment approved, live run delegated.
