@@ -3,3 +3,5 @@ Tests written first and confirmed red (11 failing), then green.
 Files: frontend/src/lib/{InboxActivity.tsx,InboxActivity.test.tsx,InboxRequestCard.tsx,InboxRequestCard.test.tsx,api.ts,api-contract/{schemas,contract}.ts}; crates/sebenza-cli/src/{inbox.rs,http.rs}.
 Scenarios passed: TS-35 (Archive disabled unless confirmed/resolved; 409 service side), TS-36 (filters map statuses; no Archived filter), TS-37 (template summary shown incl. archived; title only).
 Suites: vitest 516/516, sebenza-cli 59/59.
+
+Checkpoint (phase 2): user confirmed on 2026-11-15 ('confirm') after the end-of-work verification list. Automated: cargo test --workspace and vitest run green at 77de15a. Manual steps: as listed in the phase-2-task-5 inbox request.
