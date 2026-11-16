@@ -4,3 +4,5 @@ Scenarios passed: TS-10, TS-11, TS-12 (route 503 + hidden entry), TS-13, TS-14 (
 Not run: TS-18 live adversarial run. It is the chat release gate and waits on AC-07a/b amendment approval (handover section 6).
 Suites: cargo test --workspace green (526 + 227 + 61, 2 ignored); vitest 55 files / 533 tests green; tsc clean. Clippy: no findings in this track's code; a pre-existing error in sebenza-cli/src/worktree.rs:493 (from f52580a) is untouched.
 Fix: solutionTestApi imported ApiRefusal as a value, making InboxView.test's vi.mock factory import the mocked module and hang; now loaded lazily.
+
+Checkpoint (phase 5): user confirmed on 2026-11-15 ('confirm') after the end-of-work verification list. Automated: cargo test --workspace and vitest run green at 77de15a. Manual steps: as listed in the phase-5-task-6 inbox request.
