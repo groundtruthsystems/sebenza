@@ -4,3 +4,5 @@ Changes: Dismissed status + request_dismissed/notice_enqueued compound line, req
 Scenarios passed: TS-15 TS-25 TS-26 TS-27 TS-28 TS-29 TS-30 TS-31 TS-32 TS-33 TS-34 TS-38 TS-39 TS-40 TS-41 TS-42 TS-43 TS-44 TS-46 TS-51 TS-54 TS-55 TS-56 TS-57 TS-58 TS-60.
 Note: tests were written alongside code, not run red first. TS-44 reworded (per-item lock isolation; no lock timeout exists).
 Coverage: inbox_events 99%, inbox_store 95%, inbox_service 93%, request_lifecycle 87% (lines).
+
+Checkpoint (phase 1): user confirmed on 2026-11-15 ('confirm') after the end-of-work verification list. Automated: cargo test --workspace and vitest run green at 77de15a. Manual steps: as listed in the phase-1-task-10 inbox request.
