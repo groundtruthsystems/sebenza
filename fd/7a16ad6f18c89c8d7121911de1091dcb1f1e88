@@ -4,3 +4,5 @@ Coverage of lines this track added (cargo llvm-cov, intersected with the diff fr
 Scenarios: every TS in the plan except TS-18 has passed in its phase (see the phase notes). TS-45 passed: the 7 new routes plus ?filter each map to a CLI command (requests --filter, dismiss, archive, notice-retry, history, solution reject, solution chat), with parse tests.
 Open: TS-48 manual UAT (the operator verifies at the end). TS-18 live adversarial run, the chat release gate: it waits on approval of the AC-07a/b amendment.
 Pre-existing, untouched: clippy error sebenza-cli/src/worktree.rs:493 (f52580a) and older warnings; none of the clippy findings are in this track's lines.
+
+TS-48 UAT: user confirmed on 2026-11-15 ('confirm') against the 10-item checklist in the phase-6-task-2 request.
