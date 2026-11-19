@@ -18,3 +18,11 @@ All 16 scenarios pass (cargo test -p sebenza-server; frontend vitest for contrac
 - TS-60: jobs::ts60_attempts_count_per_run_kind; e2e_tests::ts60_attempts_count_per_run_kind_through_the_api (second runs leased via ReviewRuns::lease_run, the phase-5 seam)
 - TS-61: findings::ts61_every_listed_transition_succeeds_and_every_other_is_refused, ts61_terminal_statuses_never_move, ts61_the_daemon_cannot_take_operator_transitions
 Contract parity (FR-27): frontend review-runs.contract.test.ts, api.test.ts (3 new), sebenza-cli review tests (3).
+
+Verification report: phase-3 'Review store, run API and verdict deriver'
+Automated suite:
+- cargo test: common 540 passed; sebenza-cli 70 passed; sebenza-server 384 passed (1 ignored). One run showed services::chat::gate::tests::a_version_change_re_probes failing once; it passed on 4 reruns (pre-existing timing flake, untouched by this phase).
+- python3 -m unittest discover -s skills/scripts: 162 tests OK.
+- frontend: npm run check (tsc) clean; CI=true npm test 569 passed (MobileChatSurface 'polls Claude history...' failed once, passed on rerun; pre-existing timing flake, untouched).
+- cargo clippy --all-targets: no warnings in files this phase touched; cargo fmt clean.
+Manual verification deferred by operator to final verification.
