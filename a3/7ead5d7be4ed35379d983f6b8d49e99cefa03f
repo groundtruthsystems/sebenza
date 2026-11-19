@@ -1,0 +1,10 @@
+Task: phase-5-task-2 Implement numeric-rule measurers
+
+New module crates/sebenza-server/src/services/standards_review/measure/ (no new crates):
+- tokens.rs: Tok/Kind/Defer/Function/Scanned, bracket pairing, logical-line counting.
+- lexer.rs: Rust and TS/JS lexer (nested block comments, strings, raw strings r#".."#, byte/char literals vs lifetimes, templates with ${} nesting, regex literals); anything uncertain is Defer.
+- rust.rs, js.rs, python.rs: function finders (generics, where clauses, return types, decorators, docstrings, one-liners; macro_rules! bodies are opaque).
+- mod.rs: language_of, scan, SourceFile::from_diff, measure(rules, files) -> Measurement { findings, deferred }, read_sources(git, files, max_blob) reading head blobs via cat-file only.
+run_store::submit measures first runs and passes measured findings to the deriver (a breach overrides clean).
+D-03 counting: body code lines, minus blanks, comment-only lines, the signature/opening-brace line and a Python docstring.
+Tests: measure::tests (TS-23 per-language, TS-24 changed line anchor, TS-25 fixtures + defer fixtures, TS-26 deferral), lexer/rust/js/python/tokens unit tests, run_store::ts23_a_measured_breach_overrides_the_runs_clean_in_each_language.
