@@ -1,0 +1,10 @@
+Task: phase-3-task-1 Write tests for runs, submissions and finding lifecycle
+
+Summary: failing tests (red) for phase 3 against todo!() stubs.
+- common/domain/review_records.rs: RunKind, FindingStatus, anchors, findings, pairs/priors, transitions, verdicts, RunLeased/AttemptFailed/JobBlocked/RunSubmitted/ExistingChecksRecorded; 1 test.
+- common/adapters/review_log.rs: new event kinds, JobKey::job_id, ReviewLog::events and transact; 4 tests.
+- standards_review/: jobs (7), run_token (3), findings (4, TS-61), free_text (5), submission (12, TS-18..TS-22, TS-50), matcher (5, TS-32, TS-33), deriver (14, TS-34..TS-36), run_context (1), run_store (15 over temp repos, TS-18..TS-21, TS-32, TS-34..TS-37, TS-50, TS-74), views (2), workers (1).
+- completion_reconciler: reap test; e2e_tests: 6 run-route tests (TS-22, TS-37, TS-56, TS-60, TS-74, findings route).
+- sebenza-cli review status|findings (3 tests); frontend api.test.ts (3) and review-runs.contract.test.ts (3).
+Red confirmed: 71 sebenza-server tests and 2 common tests fail on the stubs; 6 frontend tests fail (no contract entries yet).
+Why: TDD red phase for FR-11..FR-14, FR-17, FR-18, NFR-02.
