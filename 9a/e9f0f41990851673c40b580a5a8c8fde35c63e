@@ -1,0 +1,6 @@
+phase-8-task-2: Check edits hidden in target merges
+
+Defect: scope.rs classified any merge of the target as TargetMerge, and scope_proof only checked Change commits, so a target merge carrying a manual edit escaped trailer and boundary checks.
+Change: new CommitKind::EditedTargetMerge (serialized edited-target-merge) for a two-parent target merge whose 'git diff-tree --remerge-diff' is non-empty, or any octopus target merge. scope_proof treats it as a change commit (trailers required) and takes its paths from the remerge diff (git 2.53 installed; --remerge-diff needs >= 2.36). A clean target merge stays excluded. A conflict resolution counts as an edit, so it needs trailers.
+Files: scope.rs, scope_proof.rs.
+Tests: scope_proof::tests::ts14_a_target_merge_carrying_its_own_edit_needs_trailers, scope_proof::tests::ts44_a_target_merge_edit_outside_the_boundary_is_out_of_scope; existing ts14_a_target_merge_is_accepted_and_a_foreign_merge_is_not still passes.
