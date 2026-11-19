@@ -1,0 +1,10 @@
+Verification report: phase-8 Review Fixes
+
+Automated suite (all green):
+- cargo fmt --all -- --check: clean
+- cargo test: common 542 passed / 1 ignored; sebenza-cli 78 passed; sebenza-server 505 passed / 1 ignored
+- python3 -m unittest discover -s skills/scripts: 195 tests OK
+- cd frontend && npm run check && CI=true npm test: tsc clean; 57 files, 582 tests passed
+- cargo clippy --all-targets: no warnings in files this phase touched (pre-existing warnings, and the pre-existing sebenza-cli worktree.rs never_loop error, are in untouched files)
+Phase scope: 7 fixes (phase-8-task-1..7), scenarios TS-09, TS-12, TS-14, TS-17, TS-35, TS-39, TS-44, TS-63, TS-65, TS-66, TS-69 pass (phase-8-task-8 note).
+Manual verification deferred by operator to final verification.
