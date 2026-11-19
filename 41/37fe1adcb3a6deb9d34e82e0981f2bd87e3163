@@ -1,0 +1,11 @@
+Task: phase-2-task-2 Implement the snapshot and input resolver
+
+Summary: green phase for FR-06..FR-08, FR-10, NFR-03.
+Files (crates/sebenza-server/src/services/standards_review/):
+- standards_docs.rs: resolve_standards(git, base, max_blob) -> Standards {entries, docs, blockers}; link_targets, classify_link (absolute-path, outside-workspace for a climbing '..', path-traversal for a contained '..', non-normalised-path), ls-tree -r -z, batch-check sizes before batch reads; symlink/submodule/binary/not-utf8/oversized/missing blockers; missing -> (path, None) sentinel.
+- standards_rev.rs: resolve_entries now delegates to resolve_standards (symlink/submodule entries contribute their object id).
+- manifest.rs: build_manifest/parse_rules; tag syntax '[rule:<id> category=<c> max_lines=<n>]' documented in the module doc; malformed-rule and duplicate-rule blockers; fenced examples ignored.
+- scope.rs: first_parent_commits (Change/TargetMerge/ForeignMerge), scope_diff (diff --raw -z + diff -U0 -M, zipped 1:1), anchor_for (deletion-only -> base side at merge-base), standards_change (bookkeeping excluded), ReviewLimits {max_blob_bytes 256 KiB, max_diff_bytes 4 MiB, max_hunks 2000}.
+- resolver.rs: pin(git, head_rev, target_rev), resolve(git, pins, limits) -> ReviewInputs; ResolveError::Git for timeouts/failures.
+Tests: 56 standards_review tests pass; whole cargo test green (common 535, cli 67, server 309).
+Why: the daemon must read pinned objects only and derive the manifest and scope itself.
