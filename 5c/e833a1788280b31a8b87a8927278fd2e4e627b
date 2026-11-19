@@ -1,0 +1,26 @@
+Task: phase-5-task-5 Execute test scenarios TS-23..TS-71
+
+17 automated scenarios pass; TS-71 not claimed (manual). Runs: cargo test -p sebenza-server (212 standards_review/e2e/route tests ok),
+cargo test -p common agentctl_review_checks, cargo test -p sebenza-cli checks, python3 -m unittest test_standards_stage (23 ok).
+Prefix crate::services::standards_review unless e2e_tests/review_run_routes.
+- TS-23 PASS: measure::tests::ts23_a_changed_function_over_the_limit_is_measured_in_each_language; run_store::tests::ts23_a_measured_breach_overrides_the_runs_clean_in_each_language
+- TS-24 PASS: measure::tests::ts24_a_long_function_with_one_changed_line_is_flagged_at_that_line
+- TS-25 PASS: measure::tests::ts25_rust_lengths_*, ts25_ts_lengths_*, ts25_python_lengths_*, ts25_unreadable_fixtures_defer_rather_than_guess
+- TS-26 PASS: measure::tests::ts26_other_languages_unsure_scans_and_opaque_changes_defer_to_the_second_run; run_store::tests::ts26_a_numeric_rule_on_a_language_without_a_measurer_goes_to_the_second_run
+- TS-27 PASS: e2e_tests::ts27_ts58_the_second_run_gets_a_fresh_context_and_gates_the_verdict; run_store::tests::ts27_a_second_run_claims_a_fresh_context_with_the_data_notice
+- TS-28 PASS: run_store::tests::ts28_a_planted_comment_both_runs_flag_stays_an_open_finding; second_run::tests::ts28_ts29_agreement_decides_and_disagreement_needs_the_operator
+- TS-29 PASS: e2e_tests::ts29_ts30_ts72_disagreement_goes_to_the_operator_who_alone_decides; run_store::tests::ts29_disagreeing_runs_need_an_operator_decision; second_run::tests::ts28_ts29_*
+- TS-72 PASS: e2e_tests::ts29_ts30_ts72_*; review_run_routes::tests::ts72_the_decision_audit_holds_class_shas_and_ids_only
+- TS-30 PASS: e2e_tests::ts29_ts30_ts72_* (findings route lists each status; verdict non-passing)
+- TS-46 PASS: manifest::tests::ts46_the_setup_template_ships_the_three_default_rules_and_this_repository_adopts_them; skills test_standards_stage SetupDefaultRules.test_ts46_* (2) and ProposeRules.test_ts46_an_existing_project_gets_a_diff_and_no_write (+4 ProposeRules cases)
+- TS-47 PASS: run_store::tests::ts47_a_breach_without_its_rule_is_only_a_note; second_run::tests::ts47_an_absent_category_is_a_note_with_the_template_suggestion
+- TS-48 PASS: run_store::tests::ts48_each_category_with_a_rule_yields_its_finding
+- TS-49 PASS: launcher::tests::ts49_the_egress_proxy_reaches_only_allowlisted_endpoints; launcher::tests::ts49_the_export_has_no_symlinks_git_secrets_or_agent_instructions
+- TS-53 PASS: launcher::tests::ts53_workers_start_only_with_an_installed_conformant_cli; workers::tests::ts53_a_cli_not_marked_egress_verified_is_never_dispatched
+- TS-55 PASS: skills test_standards_stage ReviewStandardsStage.test_ts55_existing_checks_and_sign_off_remain
+- TS-58 PASS: run_store::tests::ts58_a_clean_job_passes_only_once_its_second_run_agrees; workers::tests::ts58_workers_dispatch_the_second_run_once_the_first_is_accepted; e2e_tests::ts27_ts58_*
+- TS-62 PASS: e2e_tests::ts62_a_failed_existing_check_names_itself_in_the_verdict (via POST /api/review/tracks/{id}/existing-checks, re-derived);
+  e2e_tests::existing_checks_are_the_own_worktrees_control_token_reports_only; run_store::tests::ts62_a_failing_existing_check_blocks_passing_by_name,
+  ts62_checks_reported_after_the_runs_re_derive_the_verdict; existing_checks::tests::ts62_* (2); submission::tests::ts62_existing_checks_are_not_part_of_a_submission;
+  common agent_runtime::tests::agentctl_review_checks_posts_all_four_results_with_its_worktree_id
+- TS-71 NOT CLAIMED: manual egress gate; checklist .ai/sebenza/tracks/standards_review_20261118/ts71-manual-egress-gate.md is unsigned.
