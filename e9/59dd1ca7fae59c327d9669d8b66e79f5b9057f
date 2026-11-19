@@ -1,0 +1,16 @@
+Task: phase-1-task-4 Execute test scenarios TS-01..TS-70 (phase 1 set)
+
+All 12 scenarios automated and passing (cargo test, 2026-11-19T16:13Z):
+- TS-01 PASS: e2e_tests::ts01_agentctl_complete_enqueues_one_job_and_projects_done; track_completion::tests::ts01_completing_appends_one_event_with_the_job_key_then_projects_done; agent_runtime::tests::agentctl_complete_posts_only_its_worktree_id_to_the_track_route
+- TS-03 PASS: track_completion::tests::ts03_a_crash_before_the_fsync_leaves_the_track_uncompleted_after_restart (torn pre-fsync line simulated on disk; reopened log has zero jobs, tracks.json not done)
+- TS-04 PASS: track_completion::tests::ts04_a_crash_after_the_fsync_keeps_the_completion_for_the_reconciler (#[cfg(test)] hook between fsync and projection; restart -> one job; startup reconcile -> done)
+- TS-05 PASS: completion_reconciler::tests::ts05_racing_passes_and_a_live_completion_leave_one_job
+- TS-06 PASS: completion_reconciler::tests::ts06_the_log_wins_over_an_edited_projection
+- TS-63 PASS: e2e_tests::ts63_the_control_token_can_only_enqueue (status/sign-off fields refused 422; one job; event credential=control; tracing audit line track.completed)
+- TS-65 PASS: e2e_tests::ts65_completing_again_at_the_same_head_is_idempotent; track_completion::tests::ts65_a_repeat_at_the_same_head_is_idempotent
+- TS-66 PASS: e2e_tests::ts66_another_worktrees_track_is_refused_and_appends_nothing (403 foreign_track, 404 unknown_worktree); track_completion::tests::ts66_a_track_of_another_worktree_is_refused_without_an_event
+- TS-67 PASS: tracks_projection::tests::ts67_a_concurrent_skill_edit_is_retried_not_lost
+- TS-68 PASS: completion_reconciler::tests::ts68_done_set_by_hand_gets_one_reconciled_event_across_passes
+- TS-69 PASS: review_log::tests::ts69_opening_discards_a_torn_final_line_and_recovers_the_prior_fold
+- TS-70 PASS: completion_reconciler::tests::ts70_a_missing_projection_is_applied_touching_only_that_track
+Note: TS-63's 'no sign-off or finding change' is shown by the closed request schema; sign-off/finding routes arrive in phases 3 and 6.
