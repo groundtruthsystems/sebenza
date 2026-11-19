@@ -1,0 +1,6 @@
+phase-1-task-2: Implement request full-screen route
+
+New: frontend/src/lib/fullscreenRoute.ts (parseInboxRoute, fullscreenUrl, openFullscreen, closeFullscreen, inAppOrigin, focusOpener, setOriginProvider, useInboxRoute, useFullscreenReturn).
+New: frontend/src/lib/RequestFullscreen.tsx (RequestFullscreen view with own fetch and not-found state; FullscreenOpeners for brief/requirements/notes).
+Changed: frontend/src/lib/InboxView.tsx (list-row and detail openers, aria-current selection, list ref + origin provider, restore/reveal on leaving full screen).
+Why: full screen was not URL-addressable and lost context. In-app entries are told apart from reload-surviving states by keys pushed in this page load. No new dependencies.
