@@ -1,0 +1,14 @@
+Task: phase-2-task-1 Write tests for the snapshot resolver
+
+Summary: failing tests (red) for phase 2 against todo!() stubs.
+- Moved services/git_pinned.rs and services/standards_rev.rs into services/standards_review/ (imports in track_completion.rs updated).
+- standards_review/git_pinned.rs: Git (bare common dir, literal pathspecs, per-call timeout), RunLimits (stdin, output cap), GitError; 7 tests.
+- standards_review/objects.rs: cat-file --batch-check / --batch reads; 2 tests.
+- standards_review/reasons.rs: Blocker/BlockCode/Reason; 2 tests.
+- standards_review/standards_docs.rs: 14 tests (link extraction, classification, D-02 unlisted docs, TS-09, TS-10 x3, TS-11 x4, cap boundary).
+- standards_review/manifest.rs: rule syntax doc + 5 tests.
+- standards_review/scope.rs: 11 tests (TS-31 x2, anchors, renames, kinds, target merges, commit kinds, TS-17, TS-51 x3).
+- standards_review/resolver.rs: 8 tests (pins, clean track, TS-07, TS-17, TS-09, TS-11, TS-51, TS-57).
+- review_test_repo.rs: commit_on_feat, commit_bytes_on_main, remove_on_feat, symlink_on_main, gitlink_on_main, merge_main_into_feat.
+Red confirmed: 43 standards_review tests fail on the stubs (incl. the 5 phase-1 standards_rev tests, whose resolve_entries now delegates to the stubbed resolve_standards); 12 pass (plumbing/reasons).
+Why: TDD red phase for FR-06..FR-08, FR-10, NFR-03.
