@@ -1,0 +1,11 @@
+Task: phase-1-task-3 Implement the reconciler and complete route
+
+Changes:
+- crates/sebenza-server/src/services/completion_reconciler.rs: reconcile_project (append missing source=reconciled events once per track, re-project latest completions into the recording worktree while it is on the same branch), reap_expired_leases hook (no-op until phase 3), project_worktrees (daemon record -> CompletionTarget, target = base_branch or workspace.main_branch), reconcile_all, spawn (tokio interval 5 min, first tick at startup; wired in main.rs).
+- crates/sebenza-server/src/track_routes.rs: POST /api/tracks/{id}/complete, control token only (solution_routes::control_only), body {worktreeId} with deny_unknown_fields; worktree path/branch/target resolved from the daemon runtime record; refusals: 400 bad_track, 403 foreign_track, 404 unknown_worktree, 422 unpinnable; tracing audit lines track.completed / track.complete.refused with credential class, ids and SHAs only.
+- AppState.completion (TrackCompletionService over ~/.ai/sebenza/reviews), route registered in server.rs.
+- sebenza-agentctl: complete --track <id> (POSTs only the control.env worktree id); test agentctl_complete_posts_only_its_worktree_id_to_the_track_route.
+- sebenza-cli: track complete <track-id> [--worktree-id] (defaults from <git-dir>/.ai/sebenza/control.env); 4 parse tests.
+- frontend: CompleteTrackRequest/ResponseSchema, ReviewJobKeySchema, apiPaths.completeTrack, contract completeTrack, api.ts completeTrack(); api.test.ts case.
+Green: cargo test all pass; frontend check + 534 tests pass.
+Why: FR-01, FR-04, FR-27 (contract + CLI parity).
