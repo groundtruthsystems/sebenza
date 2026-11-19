@@ -1,0 +1,9 @@
+Verification report: phase-6 Compare-and-swap sign-off gate
+
+Automated suite (2026-11-19), checkpoint 75ef5f3:
+- cargo test: common 541 passed, sebenza-cli 78 passed, sebenza-server 489 passed (1 ignored, pre-existing).
+- python3 -m unittest discover -s skills/scripts: 195 OK.
+- frontend: npm run check (tsc) clean; CI=true npm test 57 files, 582 tests passed.
+- cargo fmt --all clean; cargo clippy --all-targets: no warnings in files changed this phase (existing ones elsewhere).
+Scenarios TS-02, TS-73, TS-38, TS-39, TS-40, TS-52, TS-54 and the sign-off half of TS-64 pass (evidence: note on 3e25211).
+manual verification deferred by operator to final verification.
