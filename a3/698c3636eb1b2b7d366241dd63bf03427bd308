@@ -1,0 +1,6 @@
+phase-8-task-3: Fail closed on binary in-scope files
+
+Defect: run_context::in_scope_files dropped binary files, so a NUL byte or a -diff attribute hid a source file from review.
+Change: scope_diff adds a Blocker{code: unreviewable, reason: unreviewable-binary, path} for each in-scope (non-deleted, regular, outside .ai/sebenza/) file git calls binary whose extension is in REVIEWABLE_EXTENSIONS or whose head blob (within the blob cap) is valid UTF-8. New BlockCode::Unreviewable and Reason::UnreviewableBinary. patch_blocks now runs with -c core.attributesFile=/dev/null -c attr.tree=<empty tree>; --no-ext-diff and --no-textconv were already present. $GIT_DIR/info/attributes still applies, which the blocker guards.
+Files: scope.rs, reasons.rs, run_context.rs (doc), review_test_repo.rs (commit_bytes_on_feat).
+Tests: scope::tests::a_nul_byte_cannot_hide_a_source_file_from_review, a_diff_attribute_in_the_git_dir_cannot_hide_a_source_file, a_real_binary_asset_is_not_blocked.
