@@ -11,3 +11,6 @@ phase-2-task-3 scenario evidence:
 - TS-09 pass: escStack.test.tsx 'closes dialog, then chat, then full screen, one per press' (unit); HandoverReview.test.tsx 'closes the nested reject dialog first, then full screen and its URL' and 'closes the reject dialog before full screen on Esc' (component).
 
 phase-2-task-4 verification report: npm run check clean; CI=true npm test 562/562 pass. Manual verification deferred by operator to final verification.
+
+phase-3-task-1 final re-run: TS-01..TS-11 pass (same tests as recorded above); npm run check clean; CI=true npm test 562/562; npm run build ok; cargo test ok (no Rust changes); python unittest 162 tests with 1 pre-existing failure (TS-54 validate_plan on standards_review_20261118/plan.json, unrelated). TS-12 (manual Chrome scroll/reload check) NOT run: pending manual verification by the operator.
+phase-3-task-2: manual verification deferred by operator to final verification.
