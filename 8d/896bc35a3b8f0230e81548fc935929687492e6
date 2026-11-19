@@ -1,0 +1,9 @@
+Task: phase-4-task-1 Write tests for scope proof and the edit boundary
+
+Summary: failing tests (red) for FR-09, FR-20, FR-21 against todo!() stubs.
+- common review_records: FindingOrigin::Boundary, BlockerRecord.commit, TaskBoundary, PlanApproved; review_log: ReviewEventKind::PlanApproved.
+- standards_review/reasons.rs: BlockCode::ScopeUnproven and reasons missing-trailer, foreign-trailer, unknown-task, foreign-merge, missing-base, head-off-branch, plan-not-approved; Blocker.commit.
+- jobs.rs: JobState::ScopeUnproven, plan approvals in the fold (plan_approval).
+- boundary.rs (5 tests), plan_approval.rs (5, TS-45), scope_proof.rs (12, TS-12..TS-15, TS-44, TS-59), deriver.rs (2, TS-44, TS-59), run_store.rs (5, TS-12, TS-15, TS-16, TS-44/59), e2e_tests.rs (3, TS-08, TS-12, TS-45/TS-64).
+- review_test_repo: track commits carry trailers; the track's plan.json is committed with task-1 files ["**"].
+Evidence: cargo test -p sebenza-server -> 53 failed (todo!() stubs), 362 passed.
