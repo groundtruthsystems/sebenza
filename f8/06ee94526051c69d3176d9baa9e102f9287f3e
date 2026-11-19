@@ -1,0 +1,16 @@
+Task: phase-4-task-4 Execute test scenarios TS-08..TS-64
+
+All 13 scenarios pass (cargo test -p sebenza-server; python3 -m unittest skills/scripts), prefix crate::services::standards_review unless e2e:
+- TS-08 PASS: e2e_tests::ts08_a_one_file_track_is_reviewed_on_that_file_only (claim lists only src.rs and its hunks; stub submission's finding cites src.rs line 2; no other finding; untouched lib.rs keeps its comment)
+- TS-12 PASS: scope_proof::ts12_an_untrailered_commit_makes_scope_unproven_naming_it; run_store::ts12_an_untrailered_commit_blocks_the_claim_naming_the_commit; e2e_tests::ts12_an_untrailered_commit_makes_the_job_scope_unproven (409 scope_unproven, state scope-unproven, blocker reason missing-trailer, commit = the bare SHA)
+- TS-13 PASS: scope_proof::ts13_another_tracks_trailer_or_an_unknown_task_makes_scope_unproven (foreign-trailer, unknown-task)
+- TS-14 PASS: scope_proof::ts14_a_target_merge_is_accepted_and_a_foreign_merge_is_not (target merge: no blocker, main.rs absent from hunks; side-branch merge: foreign-merge naming the merge)
+- TS-15 PASS: scope_proof::ts15_a_missing_base_or_a_head_off_the_branch_is_unproven (missing-base, head-off-branch incl. unknown branch); run_store::ts15_a_head_moved_off_the_branch_blocks_the_claim
+- TS-16 PASS: run_store::ts16_a_rebase_keeping_trailers_holds_scope_and_carries_findings (claim ok after rebase onto main; same finding id, 0 opened; verdict derived)
+- TS-41 PASS: skills/scripts/test_writing_guidance.py ImplementGuidance.test_ts41_comment_only_for_non_obvious_intent_on_new_and_changed_code
+- TS-42 PASS: ImplementGuidance.test_ts42_short_methods_and_a_named_method_instead_of_a_comment
+- TS-43 PASS: ImplementGuidance.test_ts43_trailers_boundary_and_no_hard_coded_threshold (+ NumericLimitPattern self-test)
+- TS-44 PASS: scope_proof::ts44_a_comment_deleted_outside_the_boundary_is_out_of_scope (base-side anchor at merge-base line 1); deriver::ts44_a_boundary_finding_opens_with_its_hunk_anchor; run_store::ts44_ts59_out_of_bounds_and_stale_edits_become_daemon_findings (rule id out-of-scope-edit)
+- TS-45 PASS: plan_approval::ts45_approval_snapshots_the_committed_plan_into_the_log; e2e_tests::ts45_ts64_only_the_operator_token_approves_a_plan (planSha256 = sha256 of committed plan.json; control token 403)
+- TS-59 PASS: scope_proof::ts59_a_plan_edited_after_approval_makes_every_file_out_of_scope; deriver::ts59_a_boundary_finding_continues_until_its_edit_is_in_bounds; run_store::ts44_ts59_... (stale findings, resolved inside-boundary after re-approval)
+- TS-64 PASS for plan approve: e2e_tests::ts45_ts64_only_the_operator_token_approves_a_plan (403 operator_required, nothing logged). The sign-off half needs POST /tracks/{id}/signoff, which phase 6 adds; not automatable yet.
