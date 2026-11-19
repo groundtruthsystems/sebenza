@@ -1,0 +1,15 @@
+Task: phase-3-task-2 Implement the run store and claim/submit API
+
+Summary: green phase for FR-11, FR-12, FR-13, FR-14, NFR-02 (store, API, validation).
+Files:
+- common/adapters/review_log.rs: ReviewLog::transact (decide + one fsynced line under the lock), events(); append_event shared with completions. Event structs carry run_kind (serde) since 'kind' is the event tag.
+- standards_review/jobs.rs: idempotent fold (lease once per (job,kind,attempt); attempt/block/submit end only the open run named by run id + lease id); JobState queued/running/verdict/standards-unavailable/review-failed; MAX_ATTEMPTS=3 per kind.
+- findings.rs: transition table check and normalised text hash.
+- free_text.rs: 500-char bound; code-excerpt heuristic (fence, or >2 consecutive code-like lines); ContentScanner over content_scan::likely_phi + redact_secrets; TextScanner seam.
+- submission.rs: closed schema, matrix/prior/finding checks naming rule x file and finding ids, scan (likely-phi / scanner-error reject).
+- run_context.rs: resolve the job at its pins (target pinned as merge-base), carry open findings through rename maps, in-scope files, scope paths, required priors (none for kind=second).
+- run_store.rs: ReviewRuns { lease_next, lease_run, claim, submit, record_existing_checks }, reap_expired; tokens checked by hash then re-checked inside the commit transaction.
+- views.rs, workers.rs (DEFAULT_WORKERS=2, RunLauncher seam), completion_reconciler.rs (reap_expired_leases[_at]).
+- review_run_routes.rs + server.rs routes; AppState::review_runs(); sebenza-cli review status|findings; ts-rest contract, schemas and api.ts wrappers.
+Note: deriver.rs and matcher.rs bodies land in phase-3-task-3, so submission and lifecycle tests that derive go green there.
+Why: the run API and its token, attempt and validation rules.
