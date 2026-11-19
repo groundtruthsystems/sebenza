@@ -1,0 +1,6 @@
+phase-8-task-6: Refresh the latest job on re-completion
+
+Defect: complete() appended nothing for a known job key and ReviewView::latest_job took the last job by insertion, so after A, B, reset to A, complete, the latest job stayed B and sign-off said stale_verdict for ever.
+Change: new review-log event CompletionReasserted {track_id, job_id, credential} (kind completion-reasserted) in common/adapters/review_log.rs. ReviewView keeps a per-track latest map set by a new job or a reassert; latest_job reads it. TrackCompletionService::append_bound appends a reassert, under the log lock, only when the found job is not already the track's latest; Completion.appended stays false (no new job). ReviewState (common) is unchanged: it ignores the new kind, and older readers skip the unknown line.
+Files: common/adapters/review_log.rs, jobs.rs, track_completion.rs.
+Tests: track_completion::tests::ts65_re_completing_at_an_earlier_head_makes_its_job_latest_again; signoff::tests::ts39_a_branch_reset_to_the_reviewed_head_is_fresh_after_re_completion.
