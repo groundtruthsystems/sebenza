@@ -1,0 +1,7 @@
+phase-8-task-1: Resolve the target and head as branch refs
+
+Defect: track_completion::pin, resolver::pin and signoff::current_pins resolved the target by bare name; a tag 'main' shadows refs/heads/main, letting an agent choose the merge-base and the standards.
+Change: new git_pinned::branch_ref; resolver::pin now takes branch names and resolves refs/heads/<branch> and refs/heads/<target>; track_completion::pin and plan_approval use branch_ref.
+Files: git_pinned.rs, resolver.rs, signoff.rs, plan_approval.rs, track_completion.rs.
+Tests: track_completion::tests::a_tag_named_like_the_target_cannot_choose_the_merge_base_or_standards; resolver::tests::tags_shadowing_the_branches_do_not_move_the_pins; signoff::tests::ts39_a_tag_named_like_the_target_cannot_freshen_a_stale_verdict.
+Residual: the daemon still trusts local branch refs, which an agent can move with git update-ref.
