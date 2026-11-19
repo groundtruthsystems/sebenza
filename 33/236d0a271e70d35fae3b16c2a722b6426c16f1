@@ -1,0 +1,6 @@
+phase-8-task-7: Roll back a review-log line when fsync fails
+
+Defect: review_log append_event used inbox_store::write_durably; a sync_data failure after write_all left a whole, parseable line that later folds treated as committed.
+Change: review_log::append_event now records the pre-write length, writes and syncs (through sync_data, which has a test-only hook), and on any failure calls roll_back: set_len(before) then sync_data, then returns the original error (or a combined error if the rollback itself fails). Confined to the review log: inbox_store::write_durably and its inbox callers are untouched. Test hook: review_log::hooks::fail_next_sync (cfg(test), thread-local).
+Files: common/adapters/review_log.rs.
+Tests: review_log::tests::ts69_a_failed_fsync_rolls_the_line_back_before_returning_the_error.
