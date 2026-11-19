@@ -1,0 +1,12 @@
+Task: phase-6-task-2 Implement the sign-off gate and parity
+
+Why: FR-22 (CAS sign-off, operator final gate), FR-27 (contract and CLI parity), TS-52 (metadata-only audit).
+
+Daemon:
+- standards_review/signoff.rs: sign_off(log, git, refs, track, credential) -> Signoff{record, appended}. Validates the fold (passing_job: stored verdict plus verdict_of re-derived from track_statuses, second-run-pending, existing checks; review-incomplete when the job is not in state verdict) and the refs (resolver::pin of refs/heads/<branch> vs target), runs the test hook, re-pins, then one ReviewLog::transact re-folds, re-checks the verdict, the job id and the re-pinned SHAs before appending SignedOff. A repeat returns the existing record (appended=false). No git under the log lock.
+- track_routes.rs: POST /api/tracks/{id}/signoff (refuse_run_token + require_operator; worktree and refs from the daemon's record via track_worktree); 409 no_verdict / verdict_not_passing (+reasons) / stale_verdict, 503 refs_unavailable, 500 review_log; audit_signoff and refusal audit lines (credential class, ids, SHAs only).
+- review_run_routes.rs: refuse_run_token generalised (audit name, hint); server.rs: ApiError.reasons (sent as reasons), route registered; views.rs: JobStatusView.signed_off.
+Surfaces: sebenza-cli track signoff <id> (Http::sign_off_track); contract signOffTrack + SignOffTrackResponseSchema + ReviewJobStatus.signedOff; api.ts signOffTrack; TrackDetail Sign off control for done tracks (wired in TracksBoard).
+Skills: sebenza-review §5a step 3 and §6 PASS route sign-off through the gate; MIGRATION.md row. TS-55 assertions unchanged and green.
+Design: application-architecture.md interface table: existing-checks route (control) not in the submission; sign-off error codes.
+Evidence: cargo test (541 + 78 + 489 passed), vitest 582 passed, tsc clean, unittest 195 OK.
