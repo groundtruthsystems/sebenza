@@ -1,0 +1,11 @@
+Task: phase-1-task-1 Write tests for the review log and completion
+
+Summary: failing tests (red) for phase 1, against stubbed production bodies.
+- common/src/adapters/review_log.rs: 8 tests (append+fsync, owner-only perms, job-key idempotency, TS-69 torn tail, append after torn tail, missing log, concurrent append, latest per track)
+- services/tracks_projection.rs: 7 tests (byte-surgical edit, already done, missing updated_at, unknown track, write, TS-67 CAS retry, contention give-up)
+- services/standards_rev.rs: 6 tests; services/git_pinned.rs: 3 tests (timeout kill etc.)
+- services/track_completion.rs: 8 tests (TS-01, TS-03, TS-04, TS-65, TS-66, new head, reconciled once)
+- services/completion_reconciler.rs: 6 tests (TS-05, TS-06, TS-68, TS-70, branch moved, reap hook)
+- e2e_tests.rs: 4 loopback tests (TS-01, TS-63, TS-65, TS-66)
+Red confirmed: 7 common + 28 server tests fail on todo!() stubs; all pre-existing tests pass.
+Why: TDD red phase for FR-01..FR-05.
