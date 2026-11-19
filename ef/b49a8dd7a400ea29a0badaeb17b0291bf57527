@@ -1,0 +1,7 @@
+phase-8-task-4: Bind the control token to the caller's worktree
+
+Defect: check_own_track trusted the worktree's own tracks.json and skipped the origin check when origin was missing; record_existing_checks used the project-wide latest job without checking who recorded it.
+Change: TrackCompletionService::complete appends through append_bound (ReviewLog::transact): if any completion of the track was recorded from another worktree path or branch it returns ForeignTrack (403 foreign_track); otherwise the first completion binds the track. ReviewRuns::record_existing_checks now takes the caller's CompletionTarget and returns ChecksError::ForeignTrack unless the latest job's recorded worktree and branch equal the caller's; track_routes maps it to 403 foreign_track. record_reconciled now runs check_own_track first (the reconciler path appended for any track marked done in any worktree). New CompletionTarget::recorded.
+Files: track_completion.rs, run_store.rs, track_routes.rs, completion_reconciler.rs (test), review_test_repo.rs (add_worktree, tracks_json_without_origin).
+Tests: track_completion::tests::ts66_a_track_completed_from_another_worktree_is_refused, ts66_an_originless_track_is_bound_by_its_first_completion; run_store::tests::ts66_existing_checks_from_another_worktree_are_refused; completion_reconciler::tests::ts66_a_track_marked_done_in_a_worktree_that_does_not_own_it_is_not_recorded.
+Note: 'recorded' is read as recorded in the review log; other worktrees' tracks.json are not consulted.
