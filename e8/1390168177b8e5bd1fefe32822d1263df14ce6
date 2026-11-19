@@ -10,3 +10,14 @@ All 8 scenarios automated and passing (cargo test -p sebenza-server, 2026-11-19)
 - TS-51 PASS: scope::tests::ts51_a_diff_over_its_cap_is_blocked_without_hunks, ts51_too_many_hunks_are_blocked, ts51_an_in_scope_blob_over_its_cap_is_blocked; resolver::tests::ts51_caps_block_the_job (code cap-exceeded)
 - TS-57 PASS: resolver::tests::ts57_a_stalled_git_fails_the_attempt_and_holds_no_lock (stalled git -> ResolveError::Git(Timeout) in 300 ms; a concurrent resolve and a daemon mutex proceed meanwhile)
 Scope note: these scenarios' 'non-passing verdict', 'standards-change finding' and 'attempt used' outcomes are asserted as ReviewInputs blockers / standards_change marker / ResolveError here; the verdict deriver, finding store and attempt counter that consume them arrive in phase 3.
+
+VERIFICATION REPORT — phase-2 'Snapshot and input resolver'
+
+Automated suite (2026-11-19):
+- cargo fmt --all --check: clean
+- cargo clippy --all-targets: no warnings in files added or changed by this phase (remaining warnings, and the sebenza-cli never_loop error, are pre-existing)
+- cargo test: common 535 passed / 1 ignored (pre-existing); sebenza-cli 67 passed; sebenza-server 309 passed / 1 ignored (pre-existing); 56 of them in services::standards_review
+- python3 -m unittest discover -s skills/scripts: 162 run, OK
+- frontend: not touched by this phase, not run
+Scenarios TS-07, 09, 10, 11, 17, 31, 51, 57: all pass at the resolver level (see the phase-2-task-3 note).
+Manual verification: deferred by operator to final verification.
