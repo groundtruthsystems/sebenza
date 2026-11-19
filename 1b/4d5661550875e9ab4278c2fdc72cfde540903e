@@ -1,0 +1,8 @@
+Task: phase-3-task-3 Implement the verdict deriver and finding matcher
+
+Summary: green phase for FR-17, FR-18.
+Files:
+- standards_review/matcher.rs: rename_map (git diff --name-status -z -M from..to, R entries only); match_claims: pass 1 same rule + path-at-head + text hash, pass 2 same rule + text hash; each prior once.
+- standards_review/deriver.rs: derive(DeriveInputs, new_id) -> Derivation {opened, transitions, verdict}; prior order rule-withdrawn (rule in raising job's manifest, absent now) > resolved-out-of-scope (no hunk at path-at-head) > resolved (clean disposition, not continued); every move checked against the transition table; claims (agent + measured_findings) not continuing a prior are opened; standards_change marker -> one standards-change finding; verdict reasons open-findings, undecided-findings, second-run-pending, existing-checks-missing (fail closed), existing-checks-failed.
+Evidence: cargo test -p sebenza-server -> all pass (deriver 12, matcher 5, run_store 15 incl. TS-32/34/35/36 over temp repos).
+Why: the daemon is the only source of finding status and verdict.
