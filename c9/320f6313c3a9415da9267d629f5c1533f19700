@@ -1,0 +1,8 @@
+Task: phase-4-task-3 Update sebenza-implement and sebenza-plan skills
+
+Summary: FR-23 and the plan-approval step of FR-20.
+- skills/skills/sebenza-implement/SKILL.md (v1.4): §5 "Writing code" (handover §2.6: comment only for non-obvious intent, never restate code; keep methods short, extract a well-named method instead of a comment; new and changed code only, never remove comments from untouched code; never a finding by itself; numbers come from the project's .ai/sebenza/ documents) and "Commits and the edit boundary" (both trailers on every commit; stay inside the task's files boundary; ask for a plan revision instead of editing outside it). §6: complete via `sebenza-agentctl complete --track <track_id>`, never write status done.
+- skills/skills/sebenza-plan/SKILL.md (v2.2): §5 step 5 every task gets a files boundary (glob syntax, bookkeeping always allowed, no files = empty boundary); template tasks show files; §6a: commit plan.json, after the operator approves the [approval] request the operator runs `sebenza-cli track approve-plan <track_id>` (operator token); later plan edits make it stale.
+- skills/scripts/test_writing_guidance.py: 8 tests (TS-41, TS-42, TS-43, completion via daemon, plan boundary/approval, numeric-limit pattern self-test). Red against the previous skill text (7 failures), green now.
+- skills/MIGRATION.md: post-move addition and change row. No generated copies of the skills exist (the server embeds only frontend/dist; agents are not touched).
+Evidence: python3 -m unittest discover -s skills/scripts -> 171 OK.
