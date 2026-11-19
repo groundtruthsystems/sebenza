@@ -1,0 +1,13 @@
+Task: phase-6-task-3 Execute test scenarios TS-02..TS-54
+
+7 scenarios pass, plus the sign-off half of TS-64. Runs: cargo test -p sebenza-server (19 filtered sign-off/parity tests ok), cargo test -p sebenza-cli signoff (2 ok), python3 -m unittest test_standards_stage (OK), vitest TrackDetail/api/review-runs contract (59 ok).
+Prefix crate::services::standards_review unless e2e_tests/track_routes/review_run_routes.
+- TS-02 PASS: e2e_tests::ts02_ts64_sign_off_needs_the_operator_and_a_verdict (409 no_verdict, status unchanged, no record); signoff::tests::ts02_a_track_without_a_verdict_cannot_be_signed_off
+- TS-64 (sign-off half) PASS: e2e_tests::ts02_ts64_* (control, live run and forged run tokens: 403 operator_required); plan-approve half already in e2e_tests::ts45_ts64_*
+- TS-73 PASS: e2e_tests::ts73_a_fix_commit_resolves_the_finding_and_sign_off_succeeds (open finding -> 409 verdict_not_passing [open-findings]; fix commit, re-complete at new head = new job; prior dispositioned clean -> resolved; verdict passing; sign-off 200 recording the finding id)
+- TS-38 PASS: e2e_tests::ts38_ts52_a_passing_fresh_verdict_is_signed_off_and_audited; signoff::tests::ts38_a_passing_fresh_verdict_is_signed_off_with_its_shas
+- TS-39 PASS: e2e_tests::ts39_a_ref_moved_after_the_verdict_is_a_stale_verdict (409 stale_verdict); signoff::tests::ts39_a_track_ref_moved_after_the_verdict_is_stale, ts39_a_moved_merge_base_is_stale
+- TS-40 PASS: signoff::tests::ts40_a_ref_moved_between_validation_and_commit_aborts_the_swap (hooks::after_validation commits on the track; Stale, log length unchanged); signoff::tests::a_newer_completion_mid_swap_aborts_it
+- TS-52 PASS: signoff::tests::ts52_the_signoff_record_is_metadata_only (closed key set incl. ts); e2e_tests::ts38_ts52_* (audit line: class, job, SHAs); review_run_routes::tests::ts52_decision_and_signoff_records_carry_the_same_audit_fields; existing review_run_routes::tests::ts72_the_decision_audit_holds_class_shas_and_ids_only
+- TS-54 PASS: track_routes::tests::ts54_every_route_of_the_track_is_in_the_contract_and_the_cli (9 routes: router, apiPaths, apiContract, api.ts, sebenza-cli; claim/submit exempt from the CLI as run-token-only agent routes); frontend review-runs.contract.test 'lists the operator sign-off gate and its refusals'; api.test 'signs off a track at the hub with the operator token'; sebenza-cli track::tests::signoff_*
+- Also: TrackDetail.test sign-off control (3); skills test_sign_off_goes_through_the_daemons_gate; TS-55 assertions green.
