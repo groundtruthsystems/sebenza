@@ -1,0 +1,10 @@
+Task: phase-1-task-2 Implement the review log and track_completion service
+
+Changes:
+- crates/common/src/adapters/review_log.rs: ReviewLog (open = repair torn tail + fold; append_completion_unless = check-then-append under flock, write_durably), ReviewEvent/ReviewEventKind::TrackCompleted, TrackCompleted, JobKey, CompletionSource {daemon, reconciled}, ReviewState fold, default_review_root() = ~/.ai/sebenza/reviews. Dir 0700, file 0600, parent dir fsynced at creation.
+- crates/sebenza-server/src/services/git_pinned.rs: git children with 30 s timeout, scrubbed GIT_* env, null stdin.
+- services/standards_rev.rs: minimal resolver (index.md + listed docs at the merge-base, git objects only; (path, missing) sentinel; track bookkeeping excluded). resolve_entries is the phase-2 extension point.
+- services/tracks_projection.rs: project_done (flock on .ai/sebenza/, re-read hash CAS, 5 attempts, temp+fsync+rename), byte-surgical mark_done_text verified against a semantic diff.
+- services/track_completion.rs: TrackCompletionService::complete / record_reconciled, pin(), check_own_track(); #[cfg(test)] hook between log fsync and projection.
+Green: all review_log, projection, standards_rev, completion and e2e completion tests pass; reconciler tests still red (task 3).
+Why: FR-01, FR-02, FR-03, FR-05.
