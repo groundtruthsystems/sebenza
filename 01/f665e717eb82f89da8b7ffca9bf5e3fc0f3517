@@ -1,0 +1,12 @@
+Task: phase-4-task-2 Implement scope proof and plan approval
+
+Summary: green phase for FR-09, FR-20, FR-21.
+Files:
+- standards_review/scope_proof.rs: prove_pins (base must exist and be an ancestor of head; head must be reachable from refs/heads/<branch>) and prove_scope (plan-not-approved; foreign-merge; per Change commit, trailers via `git log --no-walk=unsorted --stdin --format=%H%x1f%(trailers:only,unfold)%x1e`: missing-trailer, foreign-trailer, unknown-task). Boundary: each Change commit's paths (diff-tree vs parent, renames give both paths), minus track bookkeeping, against the union of its tasks' files globs; one BoundaryFinding per in-scope file anchored at its first hunk (deletion -> base side at the merge-base). Stale boundary (plan content hash at head != approval) -> every in-scope non-bookkeeping file.
+- standards_review/plan_approval.rs: plan_at (ls-tree regular blob, <=1 MiB), snapshot (plan_sha256 = blob hash; plan_content_sha256 = hash without status/blocked_reason/commit_sha/checkpoint_sha/request; boundaries from optional files, validated globs), approve_plan -> PlanApproved event.
+- standards_review/boundary.rs: glob matcher (** spans dirs, * and ? within a segment, trailing / = directory).
+- deriver.rs: boundary findings as daemon claims (origin boundary, rule out-of-scope-edit, hunk anchor); an unmatched open out-of-scope-edit prior still in scope -> resolved (inside-boundary). run_context: scope proof, blockers(), out-of-scope-edit reserved. run_store: pins proof then context proof; blocked runs end without an attempt.
+- track_routes.rs: POST /api/tracks/{id}/plan/approve (require_operator; the one managed worktree registering the track; 404 unknown_track / plan_not_committed, 409 ambiguous_track, 422 invalid_plan). review_run_routes: 409 scope_unproven.
+- plan.schema.json: optional task files (relative globs). ts-rest contract approveTrackPlan, api.ts approveTrackPlan (operator token), sebenza-cli track approve-plan <id>.
+Evidence: cargo test -p sebenza-server 415 passed; sebenza-cli 72 passed; vitest api + contract 36 passed; python unittest 163 OK.
+Deviation: staleness compares a content hash that ignores progress fields, because sebenza-implement commits status after every task; plan_sha256 is still the raw blob hash. No dashboard button: plan [approval] requests are generic inbox requests with no plan-specific UI to sit beside.
