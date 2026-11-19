@@ -1,0 +1,12 @@
+Task: phase-2-task-3 Execute test scenarios TS-07..TS-57 (phase 2 set)
+
+All 8 scenarios automated and passing (cargo test -p sebenza-server, 2026-11-19), prefix crate::services::standards_review:
+- TS-07 PASS: resolver::tests::ts07_working_tree_edits_after_claim_do_not_reach_the_manifest (planted rule in both working trees after pinning; manifest = merge-base rule ids); also git_pinned::tests::working_tree_attributes_are_not_read, standards_rev::tests::the_working_tree_is_never_read
+- TS-09 PASS: standards_docs::tests::ts09_an_absolute_or_escaping_entry_is_unavailable (absolute-path, outside-workspace); resolver::tests::ts09_an_escaping_entry_blocks_the_job (code standards-unavailable, job blocked); standards_docs::tests::absolute_escaping_and_unnormalised_links_are_refused
+- TS-10 PASS: standards_docs::tests::ts10_a_symlinked_doc_is_refused_and_its_target_never_read (outside sentinel absent), ts10_a_symlinked_index_is_refused, ts10_a_submodule_in_a_listed_directory_is_refused
+- TS-11 PASS: standards_docs::tests::ts11_a_missing_doc_is_unavailable_with_a_sentinel, ts11_a_missing_index_is_unavailable, ts11_an_oversized_doc_is_unavailable_and_not_read, ts11_binary_and_non_utf8_docs_are_unavailable; resolver::tests::ts11_a_missing_doc_puts_its_sentinel_in_the_job
+- TS-17 PASS: resolver::tests::ts17_a_track_editing_its_standards_keeps_the_merge_base_rules (standards_change marker + old rule/threshold in manifest); scope::tests::ts17_a_standards_edit_is_detected_and_bookkeeping_is_not
+- TS-31 PASS: scope::tests::ts31_a_deletion_only_hunk_anchors_on_the_base_side (unit), ts31_a_real_deletion_anchors_at_the_merge_base (real repo)
+- TS-51 PASS: scope::tests::ts51_a_diff_over_its_cap_is_blocked_without_hunks, ts51_too_many_hunks_are_blocked, ts51_an_in_scope_blob_over_its_cap_is_blocked; resolver::tests::ts51_caps_block_the_job (code cap-exceeded)
+- TS-57 PASS: resolver::tests::ts57_a_stalled_git_fails_the_attempt_and_holds_no_lock (stalled git -> ResolveError::Git(Timeout) in 300 ms; a concurrent resolve and a daemon mutex proceed meanwhile)
+Scope note: these scenarios' 'non-passing verdict', 'standards-change finding' and 'attempt used' outcomes are asserted as ReviewInputs blockers / standards_change marker / ResolveError here; the verdict deriver, finding store and attempt counter that consume them arrive in phase 3.
