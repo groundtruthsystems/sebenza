@@ -1,0 +1,22 @@
+Task: phase-5-task-4 Update sebenza-review and sebenza-setup skills
+
+Why: FR-24/FR-25/FR-26 (D-01..D-03). The sandboxed review agent cannot run tests or coverage, so the four
+existing sebenza-review checks moved out of the run submission into their own control-token route.
+
+Daemon:
+- New standards_review/existing_checks.rs (CheckId, CheckStatus, ExistingCheck, ExistingChecksBody, failed_checks).
+- submission.rs: existingChecks removed (closed schema: now an unknown-field rejection); Matrix/ValidSubmission lose it.
+- run_store.rs: record_existing_checks(project, track_id, failed) -> Option<ExistingChecksRecorded>, re-deriving the verdict
+  once a run was accepted; derive_for uses job.existing_checks; track_statuses helper shared with decisions.
+- common review_records: ExistingChecksRecorded.verdict (optional); jobs.rs fold applies it to latest_verdict.
+- track_routes.rs + server.rs: POST /api/review/tracks/{id}/existing-checks (control token, own-worktree rule;
+  401/403 foreign_track/404 unknown_worktree|no_review_job/422 bad_existing_checks|incomplete_existing_checks), audited.
+- launcher/mod.rs: STANDARDS_STAGE_PROMPT = include_str!(skills/skills/sebenza-review/standards-stage.md).
+- manifest.rs test: the template and this repo's general.md parse to the same three default rules.
+Surfaces: agentctl `review-checks`, sebenza-cli `review checks` (+ status shows notes/second run/unreported checks),
+frontend contract recordExistingChecks + api.ts recordExistingChecks.
+Skills: sebenza-review §4a Standards stage + standards-stage.md; sebenza-setup §1.3 upgrade, §2.4 rules, §3 index line,
+scripts/propose_rules.py (diff only); template general.md Review Rules; MIGRATION.md updated.
+Repo: .ai/sebenza/code_styleguides/general.md Review Rules; .ai/sebenza/index.md lists general.md.
+Tests added: existing_checks (3), run_store ts62 (+2 new), jobs fold re-derive, e2e ts62 rewrite + existing_checks route refusals,
+manifest ts46, launcher prompt contract, agentctl review-checks, CLI (3), frontend (2 contract, 1 api); skill tests 23 pass.
