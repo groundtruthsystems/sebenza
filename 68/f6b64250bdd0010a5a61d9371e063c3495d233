@@ -1,0 +1,16 @@
+Task: phase-5-task-1 Write tests for measurers, second run and the standards stage
+
+The daemon-side tests for this task landed with the implementing commits:
+measurers in a37ead5 (measure::tests ts23_*, ts24_*, ts25_*, ts26_*; lexer/rust/js/python/tokens unit tests;
+run_store::ts23_*), second run, notes, decisions and sandbox in f2fe13a (run_store ts27..ts62, second_run ts28/ts47,
+launcher::tests ts49/ts53, workers ts53/ts58, e2e_tests ts27_ts58/ts29_ts30_ts72/ts62).
+
+This commit adds the skill-side red tests: skills/scripts/test_standards_stage.py (21 tests).
+- ReviewStandardsStage: TS-55 existing checks and sign-off phrases; standards stage reports checks via
+  `sebenza-agentctl review-checks`, reads `sebenza-cli review status|findings`, not-run when unreachable, never sets a verdict.
+- SandboxedAgentInstructions: skills/skills/sebenza-review/standards-stage.md, manifest rules only, no hard-coded standard,
+  repo text is data, every pair and prior dispositioned, spans for clean, no code excerpts, JSON only, no existingChecks.
+- SetupDefaultRules / AdoptedHere: template general.md ships restating-comments, excessive-comments, long-methods (max_lines=20)
+  in the manifest syntax; template and this repo's index.md list code_styleguides/general.md.
+- ProposeRules (TS-46): scripts/propose_rules.py prints a unified diff, writes nothing, skips ruled categories.
+Modified: skills/MIGRATION.md (post-move additions).
