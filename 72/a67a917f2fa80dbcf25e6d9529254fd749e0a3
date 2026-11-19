@@ -1,0 +1,7 @@
+phase-8-task-5: Handle symlink type changes in scope
+
+Defect: for a type change the raw diff has one entry and the patch two blocks, so attach_hunks returned 'raw and patch diffs disagree'; the claim failed 503 and the job burned 3 leases.
+Change: PatchBlock records its diff --git header; pair_type_changes folds the two blocks of a TypeChanged file into one. type_changes adds Blocker{code: unreviewable, reason: type-change, path} for every in-scope T entry (a T always involves a symlink or gitlink). New AttemptCause::InputsUnavailable (inputs-unavailable): ReviewRuns::context and the submit-time measure step end the run with AttemptFailed{cause: inputs-unavailable, reason: git-failed|git-timeout|git-spawn-failed|git-output-too-large} on any ResolveError, so the next attempt is leasable at once.
+Files: scope.rs, reasons.rs, run_store.rs, common/domain/review_records.rs, review_test_repo.rs (symlink_on_feat).
+Tests: scope::tests::a_file_turned_into_a_symlink_is_a_blocker_not_an_error; run_store::tests::ts63_an_input_error_fails_the_attempt_at_once_with_its_reason.
+Not changed: an added symlink (status A, mode 120000) is still reviewed as its link text.
