@@ -1,0 +1,14 @@
+Task: phase-5-task-3 Implement second-run scheduling, decisions and the sandboxed launch
+
+New: standards_review/second_run.rs (plan_pairs, reconcile, absent_category_notes, DATA_NOTICE), standards_review/launcher/{mod.rs (ClaudeRunLauncher, STANDARDS_STAGE_PROMPT placeholder, agent_env, agent_prompt, conformant_launcher), egress.rs (EgressProxy loopback CONNECT allowlist), export.rs (export_head from ls-tree/cat-file)}, ts71-manual-egress-gate.md (unsigned manual checklist).
+Changed: review_records (RunSubmitted.second_run/notes, PairRef, NoteRecord, FindingDecided event), submission (existingChecks, Matrix.existing_checks), deriver (verdict_of, existing-checks-failed:<check>), jobs (second_run_pending, operator decisions, latest_verdict), run_context (second-run matrix), run_store (first/second outcomes, lease_next_second, decide), views (notice, notes, secondRunPending, queuedReason), workers (conformance gate, second runs), role_runner::conformance::REVIEW_EGRESS, review_run_routes (POST /api/findings/{id}/decision), main.rs (start workers only with a conformant installed claude), CLI review decide, frontend contract/api.ts.
+Scenario evidence (cargo test -p sebenza-server; npm test):
+- TS-23 run_store::ts23_a_measured_breach_overrides_the_runs_clean_in_each_language; measure::tests::ts23_*
+- TS-24 measure::tests::ts24_*; TS-25 measure::tests::ts25_* (4); TS-26 measure::tests::ts26_*, run_store::ts26_*
+- TS-27 run_store::ts27_*, e2e_tests::ts27_ts58_*; TS-28 run_store::ts28_*, second_run::ts28_ts29_*
+- TS-29 run_store::ts29_*, e2e_tests::ts29_ts30_ts72_*; TS-72 e2e_tests::ts29_ts30_ts72_*, review_run_routes::ts72_*
+- TS-30 e2e_tests::ts29_ts30_ts72_* (findings route statuses; verdict non-passing)
+- TS-47 run_store::ts47_*, second_run::ts47_*; TS-48 run_store::ts48_*
+- TS-49 launcher::tests::ts49_the_egress_proxy_* and ts49_the_export_*; TS-53 workers::ts53_*, launcher::tests::ts53_*
+- TS-58 run_store::ts58_*, workers::ts58_*, e2e_tests::ts27_ts58_*; TS-62 run_store::ts62_*, submission::ts62_*, e2e_tests::ts62_*
+- TS-71 manual, not claimed: checklist file written, unsigned.
