@@ -4,3 +4,17 @@ New: frontend/src/lib/fullscreenRoute.ts (parseInboxRoute, fullscreenUrl, openFu
 New: frontend/src/lib/RequestFullscreen.tsx (RequestFullscreen view with own fetch and not-found state; FullscreenOpeners for brief/requirements/notes).
 Changed: frontend/src/lib/InboxView.tsx (list-row and detail openers, aria-current selection, list ref + origin provider, restore/reveal on leaving full screen).
 Why: full screen was not URL-addressable and lost context. In-app entries are told apart from reload-surviving states by keys pushed in this page load. No new dependencies.
+
+phase-1-task-3: Execute test scenarios (evidence, InboxView.test.tsx 'InboxView full screen' unless noted)
+- TS-01 pass: 'opens from the list and Close restores the list context'
+- TS-02 pass: 'restores the list context on Esc and on Back'
+- TS-03 pass: 'returns to the request detail (close|esc|back)'
+- TS-04 pass: 'opens the brief|requirements|n2 document full screen and returns to the detail'
+- TS-05 pass: 'lands on the request after a direct load (close|esc)'
+- TS-06 pass: 'follows browser history on Back after a direct load'
+- TS-07 pass: 'shows not-found for ...req-missing (404)|...req-locked (403)', 'shows not-found for an unknown document of a valid request'
+- TS-10 pass: TrackDetail.test.tsx 'offers no full-screen control or view'
+- TS-11 pass: 'returns focus to the control that opened it' (Close has accessible name 'Close full screen'); git diff shows no change to frontend/package.json or package-lock.json.
+Also fullscreenRoute.test.ts (6 tests). Coverage: fullscreenRoute.ts 98% stmts, RequestFullscreen.tsx 98% stmts.
+
+phase-1-task-4 verification report: npm run check clean; CI=true npm test 555 tests, all pass except one timing-flaky MobileChatSurface poll test under load that passes 3/3 in isolation (unrelated); cargo test ok; python unittest 162 tests, 1 failure in test_validate_plan TS-54 on .ai/sebenza/tracks/standards_review_20261118/plan.json (pre-existing on factory/sebenza, not touched here). Manual verification deferred by operator to final verification.
