@@ -1,0 +1,10 @@
+Verification report: phase-5 Standards stage, second run, measurers and template defaults
+
+Automated suite (2026-11-19), checkpoint aee82a6:
+- cargo test: common 541 passed, sebenza-cli 76 passed, sebenza-server 474 passed (1 ignored, pre-existing).
+- python3 -m unittest discover -s skills/scripts: 194 OK.
+- frontend: npm run check (tsc) clean; CI=true npm test 57 files, 577 tests passed.
+- cargo fmt --all clean; cargo clippy --all-targets: no warnings in files changed this phase (existing ones elsewhere).
+Scenarios TS-23..TS-30, TS-46..TS-49, TS-53, TS-55, TS-58, TS-62, TS-72 pass (evidence: note on 5ce833a).
+TS-71 is the manual egress gate: checklist ts71-manual-egress-gate.md exists, unsigned; not claimed.
+Manual verification deferred by operator to final verification.
