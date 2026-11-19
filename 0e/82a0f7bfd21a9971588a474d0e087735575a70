@@ -1,0 +1,7 @@
+phase-1-task-1: Write tests for request full-screen route
+
+Added failing tests (Red):
+- frontend/src/lib/fullscreenRoute.test.ts (6 tests): URL parse/build, push of origin {route, selection, scroll}, Close via history.back after in-app entry, replace after direct load, reload state treated as direct.
+- frontend/src/lib/InboxView.test.tsx, describe 'InboxView full screen' (15 tests): TS-01..TS-07, TS-11.
+- frontend/src/lib/TrackDetail.test.tsx (1 test): TS-10 guard (passes today; keeps track views free of full screen).
+Why: full screen must be URL-addressable (view=full, doc=) and restore context on Close/Esc/Back.
