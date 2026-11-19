@@ -1,0 +1,11 @@
+Task: phase-6-task-1 Write tests for the sign-off gate
+
+Summary: failing tests (red) for FR-22, FR-27 against todo!()/501 stubs.
+- common review_records: SignedOff (track, job, head/base SHAs, credential class, finding ids); review_log: ReviewEventKind::SignedOff.
+- jobs.rs: the fold keeps one sign-off per known job (ReviewView::signoff).
+- standards_review/signoff.rs (new): SignoffRefs, SignoffError, Signoff, sign_off/passing_job stubs, current_pins, test hook hooks::after_validation; 10 tests (TS-02, TS-38, TS-39 head and base, TS-40, TS-52, non-passing reasons, open finding, newer completion mid-swap).
+- track_routes.rs: POST /api/tracks/{id}/signoff stub (501), audit_signoff stub, TS-54 parity test over the 9 routes of the track.
+- e2e_tests.rs: 4 tests (TS-02/TS-64, TS-38/TS-52, TS-39, TS-73).
+- review_run_routes.rs: TS-52 decision/sign-off audit-field alignment test (passes: the records already align).
+- sebenza-cli track.rs: Signoff variant stub; 2 tests. Frontend: api.test (signOffTrack), contract test (signOffTrack, signedOff), TrackDetail (3 tests). Skills: test_sign_off_goes_through_the_daemons_gate.
+Evidence: cargo test -p sebenza-server (filtered) -> 14 failed; sebenza-cli 2 failed; vitest 4 failed; unittest 1 failed.
