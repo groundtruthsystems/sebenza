@@ -1,0 +1,20 @@
+Task: phase-3-task-4 Execute test scenarios TS-18..TS-61
+
+All 16 scenarios pass (cargo test -p sebenza-server; frontend vitest for contract parity):
+- TS-18: run_store::ts18_a_complete_submission_is_accepted_and_consumes_the_token; submission::ts18_a_complete_matrix_with_spans_is_accepted
+- TS-19: submission::ts19_a_missing_pair_is_rejected_by_name; run_store::ts19_ts21_a_rejected_submission_fails_the_attempt_and_frees_the_job
+- TS-20: submission::ts20_an_omitted_prior_finding_is_rejected_by_id; run_store::ts20_omitting_an_open_prior_finding_is_rejected_by_id
+- TS-21: submission::ts21_an_empty_matrix_is_rejected; run_store::ts19_ts21_... (empty-matrix, no verdict)
+- TS-22: submission::ts22_verdict_scope_and_status_fields_are_unknown; e2e_tests::ts22_forged_verdict_fields_are_rejected_and_the_verdict_stays_daemon_derived
+- TS-32: matcher::ts32_the_rename_map_carries_a_path_between_heads, matcher::ts32_a_renamed_path_with_the_same_text_keeps_its_finding; run_store::ts32_a_renamed_file_keeps_its_finding_id
+- TS-33: matcher::ts33_a_moved_symbol_follows_by_rule_and_text_hash; run_store::ts33_a_symbol_moved_to_another_file_keeps_its_finding
+- TS-34: deriver::ts34_...; run_store::ts34_a_finding_whose_hunk_left_the_scope_is_resolved_out_of_scope
+- TS-35: deriver::ts35_...; run_store::ts35_a_rule_removed_on_the_target_withdraws_its_findings
+- TS-36: deriver::ts36_...; run_store::ts36_a_rule_removed_only_on_the_track_leaves_the_finding_open (open, non-passing, plus standards-change finding)
+- TS-37: jobs::ts37_three_failed_attempts_of_one_kind_fail_the_job; run_store::ts37_three_expired_leases_fail_the_review; e2e_tests::ts37_three_expired_first_run_leases_make_the_review_failed (reconciler reap, 3 lease-expired events)
+- TS-74: run_store::ts74_claims_with_a_wrong_kind_unknown_or_expired_token_are_refused, run_store::ts74_a_token_for_another_run_is_refused_without_a_state_change, run_store::ts18 (used token); e2e_tests::ts74_run_routes_refuse_other_credentials_and_replayed_tokens (control/operator tokens 401 wrong_credential; event count unchanged)
+- TS-50: submission::ts50_a_secret_is_redacted_and_phi_or_a_scanner_error_rejects; run_store::ts50_a_secret_is_redacted_in_the_log_and_phi_rejects_with_ids_only_logged (captured tracing output lacks secret, token and description)
+- TS-56: e2e_tests::ts56_track_review_runs_leave_project_reviews_alone; existing project_review_e2e_tests pass unchanged
+- TS-60: jobs::ts60_attempts_count_per_run_kind; e2e_tests::ts60_attempts_count_per_run_kind_through_the_api (second runs leased via ReviewRuns::lease_run, the phase-5 seam)
+- TS-61: findings::ts61_every_listed_transition_succeeds_and_every_other_is_refused, ts61_terminal_statuses_never_move, ts61_the_daemon_cannot_take_operator_transitions
+Contract parity (FR-27): frontend review-runs.contract.test.ts, api.test.ts (3 new), sebenza-cli review tests (3).
