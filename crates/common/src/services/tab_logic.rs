@@ -1,4 +1,6 @@
-use crate::domain::model::{ROOT_TAB_ID, WorktreeMeta, WorktreeTab, WorktreeTabKind};
+use crate::domain::model::{
+    REVIEWER_TAB_ID, ROOT_TAB_ID, TERMINAL_TAB_ID, WorktreeMeta, WorktreeTab, WorktreeTabKind,
+};
 
 pub fn list_tabs(meta: &WorktreeMeta) -> Vec<WorktreeTab> {
     meta.tabs.clone().unwrap_or_default()
@@ -124,7 +126,7 @@ pub fn append_tab(mut meta: WorktreeMeta, tab: WorktreeTab) -> WorktreeMeta {
     .unwrap_or(0);
     let tab_id = tab.tab_id.clone();
     tabs.push(tab);
-    meta.tabs = Some(tabs);
+    meta.tabs = Some(order_tabs(tabs));
     meta.fork_counter = Some(fork_counter);
     meta.active_tab_id = Some(tab_id);
     meta
@@ -175,6 +177,81 @@ pub fn set_active_tab(mut meta: WorktreeMeta, tab_id: &str) -> WorktreeMeta {
     meta
 }
 
+/// The fixed tabs every worktree keeps (Work, Reviewer, Terminal): never
+/// deletable, and always restored on reopen.
+pub fn is_fixed_tab(tab: &WorktreeTab) -> bool {
+    tab.kind == WorktreeTabKind::Root
+        || tab.kind == WorktreeTabKind::Reviewer
+        || tab.tab_id == TERMINAL_TAB_ID
+}
+
+pub fn reviewer_tab(meta: &WorktreeMeta) -> Option<WorktreeTab> {
+    list_tabs(meta)
+        .into_iter()
+        .find(|tab| tab.kind == WorktreeTabKind::Reviewer)
+}
+
+/// The reviewer/test agent's tab. Its label names the agent so the operator can
+/// tell the pair apart at a glance.
+pub fn build_reviewer_tab(
+    agent_id: &str,
+    agent_label: &str,
+    session_id: Option<String>,
+    pane_id: Option<String>,
+    created_at: String,
+) -> WorktreeTab {
+    WorktreeTab {
+        tab_id: REVIEWER_TAB_ID.to_string(),
+        kind: WorktreeTabKind::Reviewer,
+        label: format!("Reviewer · {agent_label}"),
+        seq: None,
+        session_id,
+        pane_id,
+        agent: Some(agent_id.to_string()),
+        created_at,
+    }
+}
+
+/// The always-present operator shell.
+pub fn build_terminal_tab(pane_id: Option<String>, created_at: String) -> WorktreeTab {
+    WorktreeTab {
+        tab_id: TERMINAL_TAB_ID.to_string(),
+        kind: WorktreeTabKind::Shell,
+        label: "Terminal".to_string(),
+        seq: None,
+        session_id: None,
+        pane_id,
+        agent: None,
+        created_at,
+    }
+}
+
+/// Order tabs as the view shows them: Work, Reviewer, Terminal, then the rest
+/// in their existing order.
+pub fn order_tabs(tabs: Vec<WorktreeTab>) -> Vec<WorktreeTab> {
+    let rank = |tab: &WorktreeTab| match (tab.kind, tab.tab_id.as_str()) {
+        (WorktreeTabKind::Root, _) => 0,
+        (WorktreeTabKind::Reviewer, _) => 1,
+        (_, TERMINAL_TAB_ID) => 2,
+        _ => 3,
+    };
+    let mut tabs = tabs;
+    tabs.sort_by_key(rank); // stable: extras keep their order
+    tabs
+}
+
+/// Insert or replace `tab` by id without changing the active tab, keeping the
+/// fixed-tab order.
+pub fn upsert_tab_quietly(mut meta: WorktreeMeta, tab: WorktreeTab) -> WorktreeMeta {
+    let mut tabs: Vec<WorktreeTab> = list_tabs(&meta)
+        .into_iter()
+        .filter(|t| t.tab_id != tab.tab_id)
+        .collect();
+    tabs.push(tab);
+    meta.tabs = Some(order_tabs(tabs));
+    meta
+}
+
 /// Replace the full tab list (used by the reopen restore path).
 pub fn with_tabs(mut meta: WorktreeMeta, tabs: Vec<WorktreeTab>) -> WorktreeMeta {
     meta.tabs = Some(tabs);
@@ -206,6 +283,8 @@ mod tests {
             tabs: None,
             active_tab_id: None,
             fork_counter: None,
+            agent_model: None,
+            reviewer: None,
         }
     }
 
@@ -331,6 +410,44 @@ mod tests {
 
     /// Mint the next agent tab for `id` and append it, exactly as the service
     /// does: read the ordinal from current meta, then push.
+    #[test]
+    fn fixed_tabs_order_first_and_upsert_keeps_the_active_tab() {
+        let root = WorktreeTab {
+            tab_id: ROOT_TAB_ID.into(),
+            kind: WorktreeTabKind::Root,
+            label: "Work".into(),
+            seq: None,
+            session_id: None,
+            pane_id: None,
+            agent: Some("claude".into()),
+            created_at: "t".into(),
+        };
+        let m = with_tabs(meta(), vec![root]);
+        let m = append_tab(
+            m,
+            build_fork_tab(ForkTabInput {
+                seq: 1,
+                agent_id: "claude".into(),
+                session_id: None,
+                pane_id: None,
+                created_at: "t".into(),
+            }),
+        );
+        let m = upsert_tab_quietly(m, build_terminal_tab(Some("%3".into()), "t".into()));
+        let m = upsert_tab_quietly(
+            m,
+            build_reviewer_tab("codex", "Codex", None, Some("%2".into()), "t".into()),
+        );
+        let ids: Vec<String> = list_tabs(&m).into_iter().map(|t| t.tab_id).collect();
+        assert_eq!(ids, vec!["root", "reviewer", "terminal", "fork-1"]);
+        assert_eq!(active_tab_id(&m), "fork-1", "upserts never steal focus");
+        assert_eq!(reviewer_tab(&m).unwrap().label, "Reviewer · Codex");
+        // Replacing by id does not duplicate.
+        let m = upsert_tab_quietly(m, build_terminal_tab(Some("%9".into()), "t".into()));
+        assert_eq!(list_tabs(&m).len(), 4);
+        assert!(list_tabs(&m).iter().filter(|t| is_fixed_tab(t)).count() == 3);
+    }
+
     fn push_agent_tab(meta: WorktreeMeta, id: &str, label: &str) -> WorktreeMeta {
         let tab = build_agent_tab(AgentTabInput {
             agent_id: id.to_string(),

@@ -46,6 +46,17 @@ pub const MAX_TURN_BYTES: usize = 16 * 1024;
 /// agent switch keeps context: TS-07).
 pub const DIGEST_TURNS: usize = 12;
 
+/// The work and reviewer/test agents the operator chose for a handover's
+/// worktree. Unset fields default to the item's effective profiles.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoverAgents {
+    #[serde(default)]
+    pub work: Option<AgentProfile>,
+    #[serde(default)]
+    pub reviewer: Option<AgentProfile>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SolutionError {
     #[error("item {0} is not a solution item")]
@@ -1470,15 +1481,36 @@ impl SolutionService {
     /// hash the operator saw) and create its one worktree with those bytes as
     /// `solution-handover.md`. Recorded once per (item, project, hash): a
     /// repeat creates nothing (FT-08).
+    ///
+    /// `agents` picks the worktree's work and reviewer/test agents; each unset
+    /// one defaults to the item's effective designer and project reviewer. The
+    /// pair is checked for independence before anything is recorded.
     pub fn approve_handover(
         &self,
         id: &str,
         slug: &str,
         expected: &str,
+        agents: HandoverAgents,
         credential: CredentialClass,
     ) -> Result<serde_json::Value, SolutionError> {
         self.require_solution(id)?;
         let project = self.project_for_slug(slug)?;
+        let effective = self.profiles(id)?;
+        let work = agents.work.unwrap_or(effective.designer);
+        // The item's project reviewer is only a default: one that is not
+        // independent of the chosen work agent is dropped, not an error.
+        let defaults = common::domain::factory::FactoryConfig {
+            project: common::domain::factory::ProjectProfiles {
+                reviewer: effective.project_reviewer,
+            },
+            ..Default::default()
+        };
+        let reviewer = common::domain::factory::resolve_worktree_reviewer(
+            &work,
+            agents.reviewer.as_ref(),
+            &defaults,
+        )
+        .map_err(|e| SolutionError::Invalid(e.to_string()))?;
         let name = format!("handover/{slug}.md");
         let store = self.inbox.store();
         let (target, handover, appended) = store.with_item_lock(id, || -> Result<_, SolutionError> {
@@ -1527,10 +1559,12 @@ impl SolutionService {
                 },
             )?;
             let target = ConversionTarget {
+                agent_model: work.model.clone(),
+                reviewer: reviewer.clone(),
                 project_path: project.path.clone(),
                 branch: h.branch.clone(),
                 base_branch: h.base.clone(),
-                agent_id: None,
+                agent_id: Some(work.agent.clone()),
                 prompt: "Implement the approved solution handover in .ai/sebenza/solution-handover.md. It is the operator-approved instruction for this project.".into(),
                 system_instruction: None,
                 architect_first: None,

@@ -185,4 +185,38 @@ describe("HandoverReview", () => {
     await user.keyboard("{Enter}");
     expect(fullScreen()).not.toBeNull();
   });
+
+  // The worktree's agent pair: untouched, the daemon picks the defaults; opened,
+  // the chosen pair goes with the approval, and a dependent pair is refused here.
+  it("approves with the chosen work and reviewer agents", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      itemAgents: vi.fn().mockResolvedValue({
+        overrides: {},
+        effective: {
+          coordinator: { agent: "claude" },
+          designer: { agent: "claude", model: "claude-opus-5-5" },
+          solutionReviewer: null,
+          projectReviewer: { agent: "codex" },
+        },
+      }),
+    });
+    render(<HandoverReview draftId="01ID" handover={card()} api={api} designApprovalValid onchanged={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Agents" }));
+    const panel = await screen.findByLabelText("Worktree agents");
+    await waitFor(() => expect(within(panel).getByLabelText("Work agent agent")).toHaveValue("claude"));
+    expect(within(panel).getByLabelText("Reviewer / test agent agent")).toHaveValue("codex");
+
+    await user.selectOptions(within(panel).getByLabelText("Reviewer / test agent agent"), "claude");
+    expect(within(panel).getByText(/both need a model set/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve and create worktree" }));
+    expect(api.approveHandover).not.toHaveBeenCalled();
+
+    await user.type(within(panel).getByLabelText("Reviewer / test agent model"), "claude-fable-5-2");
+    await user.click(screen.getByRole("button", { name: "Approve and create worktree" }));
+    expect(api.approveHandover).toHaveBeenCalledWith("01ID", "acme", "ih", {
+      work: { agent: "claude", model: "claude-opus-5-5" },
+      reviewer: { agent: "claude", model: "claude-fable-5-2" },
+    });
+  });
 });

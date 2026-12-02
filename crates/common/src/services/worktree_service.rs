@@ -7,6 +7,7 @@ use crate::domain::config::{HostPlatform, RuntimeKind};
 use crate::domain::model::{
     OneshotMeta, WORKTREE_META_SCHEMA_VERSION, WorktreeMeta, WorktreeSource, WorktreeStoragePaths,
 };
+use crate::domain::solution::AgentProfile;
 use crate::util::id::random_uuid;
 use chrono::{SecondsFormat, Utc};
 use std::collections::HashMap;
@@ -54,6 +55,8 @@ pub struct CreateManagedWorktreeOptions {
     pub base_branch: Option<String>,
     pub profile: String,
     pub agent: String,
+    pub agent_model: Option<String>,
+    pub reviewer: Option<AgentProfile>,
     pub runtime: RuntimeKind,
     pub startup_env_values: HashMap<String, String>,
     pub allocated_ports: HashMap<String, u16>,
@@ -77,6 +80,8 @@ struct InitializeManagedWorktreeOptions {
     base_branch: Option<String>,
     profile: String,
     agent: String,
+    agent_model: Option<String>,
+    reviewer: Option<AgentProfile>,
     runtime: RuntimeKind,
     startup_env_values: HashMap<String, String>,
     allocated_ports: HashMap<String, u16>,
@@ -114,6 +119,8 @@ fn initialize_managed_worktree(
         tabs: None,
         active_tab_id: None,
         fork_counter: None,
+        agent_model: opts.agent_model.clone(),
+        reviewer: opts.reviewer.clone(),
     };
 
     let paths = ensure_worktree_storage_dirs(&opts.git_dir)?;
@@ -161,6 +168,8 @@ pub fn create_managed_worktree(
         base_branch: opts.base_branch.clone(),
         profile: opts.profile.clone(),
         agent: opts.agent.clone(),
+        agent_model: opts.agent_model.clone(),
+        reviewer: opts.reviewer.clone(),
         runtime: opts.runtime,
         startup_env_values: opts.startup_env_values.clone(),
         allocated_ports: opts.allocated_ports.clone(),
@@ -204,6 +213,8 @@ pub fn adopt_managed_worktree(
         base_branch: None,
         profile: opts.profile,
         agent: opts.agent,
+        agent_model: None,
+        reviewer: None,
         runtime: opts.runtime,
         startup_env_values: opts.startup_env_values,
         allocated_ports: opts.allocated_ports,
@@ -330,6 +341,8 @@ mod tests {
                 base_branch: Some("main".to_string()),
                 profile: "default".to_string(),
                 agent: "claude".to_string(),
+                agent_model: None,
+                reviewer: None,
                 runtime: RuntimeKind::Host,
                 startup_env_values: HashMap::from([("NODE_ENV".to_string(), "test".to_string())]),
                 allocated_ports: HashMap::from([("PORT".to_string(), 5121)]),

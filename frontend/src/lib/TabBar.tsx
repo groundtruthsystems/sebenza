@@ -1,30 +1,56 @@
 import "./TabBar.css";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { AgentSummary, WorktreeTab } from "./types";
+
+/** A tab the browser renders itself (Tracks, Chat): no tmux pane behind it. */
+export interface ClientTab {
+  id: string;
+  label: string;
+}
+
+/** The fixed tabs every worktree keeps; they cannot be closed. */
+export function isFixedTab(tab: WorktreeTab): boolean {
+  return tab.kind === "root" || tab.kind === "reviewer" || tab.tabId === "terminal";
+}
 
 export default function TabBar({
   tabs,
   activeTabId,
+  clientTabs = [],
+  activeClientTabId = null,
   agents = [],
   busy = false,
   canFork = false,
+  canAdd = true,
   oncreate,
   oncreateshell,
   oncreateagent,
   onselect,
   ondelete,
+  onselectclient,
+  onsetreviewer,
 }: {
   tabs: WorktreeTab[];
   activeTabId: string | null;
+  /** Browser-rendered tabs shown before the worktree's own (Tracks first). */
+  clientTabs?: ClientTab[];
+  /** The client tab on show; while set, no worktree tab is highlighted. */
+  activeClientTabId?: string | null;
   /** Configured agents, built-in and custom, offered under "New session". */
   agents?: AgentSummary[];
   busy?: boolean;
   canFork?: boolean;
+  /** Whether the "+" menu is offered (only for an open worktree). */
+  canAdd?: boolean;
   oncreate: () => void;
   oncreateshell: () => void;
   oncreateagent: (agentId: string) => void;
   onselect: (tabId: string) => void;
   ondelete: (tabId: string) => void;
+  onselectclient?: (id: string) => void;
+  /** Set or change the reviewer/test agent. Absent where none can run (the
+   *  main checkout). */
+  onsetreviewer?: () => void;
 }) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
@@ -79,6 +105,13 @@ export default function TabBar({
     addButtonRef.current?.focus();
   }
 
+  const hasReviewer = tabs.some((tab) => tab.kind === "reviewer");
+
+  function chooseReviewer(): void {
+    closeMenu();
+    onsetreviewer?.();
+  }
+
   const menuItemClass =
     "w-full px-3 py-2 text-left text-sm text-primary bg-transparent border-none cursor-pointer hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed";
 
@@ -86,33 +119,68 @@ export default function TabBar({
     <nav className="flex items-stretch bg-topbar border-b border-edge tab-bar">
       {/* Tabs scroll within their own area so the "+" stays pinned + visible. */}
       <div className="flex items-stretch overflow-x-auto min-w-0 flex-1">
-        {tabs.map((tab) => (
-          <div
-            key={tab.tabId}
-            className={`flex items-center border-r border-edge ${activeTabId === tab.tabId ? "tab-active" : ""}`}
-          >
-            <button
-              type="button"
-              className={`px-3 py-2 text-sm font-medium whitespace-nowrap cursor-pointer border-none bg-transparent ${activeTabId === tab.tabId ? "text-accent" : "text-muted hover:text-accent"}`}
-              onClick={() => onselect(tab.tabId)}
+        {clientTabs.map((tab) => {
+          const active = activeClientTabId === tab.id;
+          return (
+            <div
+              key={`client-${tab.id}`}
+              className={`flex items-center border-r border-edge ${active ? "tab-active" : ""}`}
             >
-              {tab.label}
-            </button>
-            {/* Every tab but the root can be closed. */}
-            {tab.kind !== "root" && (
               <button
                 type="button"
-                aria-label={`Close ${tab.label}`}
-                className="mr-1.5 flex items-center justify-center w-5 h-5 rounded text-muted cursor-pointer border-none bg-transparent hover:text-danger hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={busy}
-                onClick={() => ondelete(tab.tabId)}
+                aria-pressed={active}
+                className={`px-3 py-2 text-sm font-medium whitespace-nowrap cursor-pointer border-none bg-transparent ${active ? "text-accent" : "text-muted hover:text-accent"}`}
+                onClick={() => onselectclient?.(tab.id)}
               >
-                ×
+                {tab.label}
               </button>
-            )}
-          </div>
-        ))}
+            </div>
+          );
+        })}
+        {tabs.map((tab, index) => {
+          const active = activeClientTabId === null && activeTabId === tab.tabId;
+          return (
+            <Fragment key={tab.tabId}>
+              <div className={`flex items-center border-r border-edge ${active ? "tab-active" : ""}`}>
+                <button
+                  type="button"
+                  className={`px-3 py-2 text-sm font-medium whitespace-nowrap cursor-pointer border-none bg-transparent ${active ? "text-accent" : "text-muted hover:text-accent"}`}
+                  onClick={() => onselect(tab.tabId)}
+                >
+                  {tab.label}
+                </button>
+                {/* The fixed tabs (Work, Reviewer, Terminal) stay; the rest close. */}
+                {!isFixedTab(tab) && (
+                  <button
+                    type="button"
+                    aria-label={`Close ${tab.label}`}
+                    className="mr-1.5 flex items-center justify-center w-5 h-5 rounded text-muted cursor-pointer border-none bg-transparent hover:text-danger hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={busy}
+                    onClick={() => ondelete(tab.tabId)}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              {/* No reviewer yet: offer to set one where its tab belongs. */}
+              {index === 0 && tab.kind === "root" && !hasReviewer && onsetreviewer && (
+                <div className="flex items-center border-r border-edge">
+                  <button
+                    type="button"
+                    className="px-3 py-2 text-sm italic whitespace-nowrap cursor-pointer border-none bg-transparent text-muted hover:text-accent disabled:opacity-50"
+                    disabled={busy}
+                    title="Choose the reviewer/test agent that works with this worktree's agent"
+                    onClick={onsetreviewer}
+                  >
+                    Reviewer (set…)
+                  </button>
+                </div>
+              )}
+            </Fragment>
+          );
+        })}
       </div>
+      {canAdd && (
       <div
         className="tab-add-container relative flex items-center shrink-0 border-l border-edge"
         onKeyDown={handleMenuKeyDown}
@@ -141,6 +209,11 @@ export default function TabBar({
             <button type="button" className={menuItemClass} disabled={busy} onClick={chooseTerminal}>
               Terminal
             </button>
+            {onsetreviewer && hasReviewer && (
+              <button type="button" className={menuItemClass} disabled={busy} onClick={chooseReviewer}>
+                Change reviewer…
+              </button>
+            )}
             {agents.length > 0 && (
               <>
                 <div className="h-px bg-edge" role="separator" />
@@ -177,6 +250,7 @@ export default function TabBar({
           </div>
         )}
       </div>
+      )}
     </nav>
   );
 }

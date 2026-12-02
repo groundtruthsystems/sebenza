@@ -167,6 +167,7 @@ mod tests {
             resume_conversation_id: None,
             fork_from_session_id: None,
             pin_session_id: None,
+            model: None,
         }
     }
 

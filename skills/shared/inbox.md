@@ -53,7 +53,11 @@ The commands do the following:
   the track's `[<track_id>/approval]` request, answered. `--raise` files it when there is none. An
   unlinked worktree gets `"linked": false` and asks in chat instead.
 - `review --level --track` asks the daemon for an independent design or code review of this worktree
-  (`sebenza-agentctl review`), on a read-only snapshot, at most 3 rounds per level. `--local` records
+  (`sebenza-agentctl review`), at most 3 rounds per level. When the worktree has its own
+  reviewer/test agent (its Reviewer tab), the request goes to that agent, which may run the tests and
+  answers with `sebenza-agentctl review-verdict`; otherwise the configured project reviewer runs on a
+  read-only snapshot. Either way the call waits for the verdict, and a tree changed during the review
+  voids the round, so do not edit files while you wait. `--local` records
   a review you ran in-session in an unlinked worktree; it is flagged not independent and capped too.
   With `--apply` at the code level, the tasks the findings name go back to `doing` in `plan.json`
   (`review_round`, `review_findings`); findings the reviewer no longer raises are resolved.

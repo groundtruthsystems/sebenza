@@ -214,16 +214,31 @@ pub struct AgentInvocation<'a> {
     pub resume_conversation_id: Option<&'a str>,
     pub fork_from_session_id: Option<&'a str>,
     pub pin_session_id: Option<&'a str>,
+    /// The model to run; `None` keeps the CLI's default (and the argv unchanged).
+    pub model: Option<&'a str>,
+}
+
+/// ` <flag> '<model>'` when a model is set, else empty.
+fn model_arg(inv: &AgentInvocation, flag: &str) -> String {
+    inv.model
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(|m| format!(" {flag} {}", quote_shell(m)))
+        .unwrap_or_default()
 }
 
 /// Claude's launch argv. Kept byte-identical to the pre-refactor behaviour — see the
 /// `GOLDEN` table in this module's tests.
 fn claude_invocation(inv: &AgentInvocation, prompt_suffix: &str) -> String {
-    let yolo = if inv.yolo {
-        " --dangerously-skip-permissions"
-    } else {
-        ""
-    };
+    let yolo = format!(
+        "{}{}",
+        if inv.yolo {
+            " --dangerously-skip-permissions"
+        } else {
+            ""
+        },
+        model_arg(inv, "--model")
+    );
     if inv.launch_mode == AgentLaunchMode::Fork
         && let Some(fork) = inv.fork_from_session_id
     {
@@ -285,7 +300,11 @@ fn grok_invocation(inv: &AgentInvocation, prompt_suffix: &str) -> String {
     // Scoped to the pane rather than written into the shared runtime env file, so the argv
     // is self-describing and the collision fix is covered by the GOLDEN table.
     let base = "GROK_CLAUDE_HOOKS_ENABLED=0 grok";
-    let yolo = if inv.yolo { " --always-approve" } else { "" };
+    let yolo = format!(
+        "{}{}",
+        if inv.yolo { " --always-approve" } else { "" },
+        model_arg(inv, "--model")
+    );
     if inv.launch_mode == AgentLaunchMode::Fork
         && let Some(fork) = inv.fork_from_session_id
     {
@@ -322,7 +341,11 @@ fn grok_invocation(inv: &AgentInvocation, prompt_suffix: &str) -> String {
 /// ignores `pin_session_id` (it assigns its own session id).
 fn codex_invocation(inv: &AgentInvocation, prompt_suffix: &str) -> String {
     let hooks = " --enable hooks";
-    let yolo = if inv.yolo { " --yolo" } else { "" };
+    let yolo = format!(
+        "{}{}",
+        if inv.yolo { " --yolo" } else { "" },
+        model_arg(inv, "-m")
+    );
     if inv.launch_mode == AgentLaunchMode::Fork
         && let Some(fork) = inv.fork_from_session_id
     {
@@ -357,7 +380,11 @@ fn codex_invocation(inv: &AgentInvocation, prompt_suffix: &str) -> String {
 ///   agent/config files, so a per-launch `system_prompt` cannot be passed and is dropped.
 ///   Recorded as a limitation rather than silently approximated.
 fn opencode_invocation(inv: &AgentInvocation) -> String {
-    let yolo = if inv.yolo { " --auto" } else { "" };
+    let yolo = format!(
+        "{}{}",
+        if inv.yolo { " --auto" } else { "" },
+        model_arg(inv, "--model")
+    );
     let prompt = inv
         .prompt
         .map(|p| format!(" --prompt {}", quote_shell(p)))
@@ -681,6 +708,31 @@ mod tests {
             resume_conversation_id: None,
             fork_from_session_id: None,
             pin_session_id: None,
+            model: None,
+        }
+    }
+
+    #[test]
+    fn model_flag_is_emitted_per_builtin_and_ignored_when_unset() {
+        let expect = [
+            ("claude", "--model 'opus'"),
+            ("grok", "--model 'opus'"),
+            ("codex", "-m 'opus'"),
+            ("opencode", "--model 'opus'"),
+        ];
+        for (id, flag) in expect {
+            let a = builtin(id);
+            let mut i = inv(&a);
+            i.model = Some("opus");
+            assert!(
+                agent_invocation(&i).contains(flag),
+                "{id}: {}",
+                agent_invocation(&i)
+            );
+            i.launch_mode = AgentLaunchMode::Resume;
+            assert!(agent_invocation(&i).contains(flag), "{id} resume");
+            i.model = Some("  ");
+            assert!(!agent_invocation(&i).contains("odel"), "{id} blank model");
         }
     }
 

@@ -19,11 +19,39 @@ import BranchSelector from "./BranchSelector";
 import Btn from "./Btn";
 import StartupEnvFields from "./StartupEnvFields";
 import Toggle from "./Toggle";
+import AgentPicker from "./AgentPicker";
+import { pairProblem } from "./agentPair";
+import { solutionApi, type AgentProfile, type FactoryAgent } from "./solutionApi";
+
+/** The reviewer pickers' data: which agents can review, and the configured
+ *  project reviewer to start from. */
+export interface ReviewerChoices {
+  agents: FactoryAgent[];
+  projectReviewer: AgentProfile | null;
+}
+
+async function loadReviewerChoices(): Promise<ReviewerChoices> {
+  const [agents, config] = await Promise.all([solutionApi.agents(), solutionApi.config()]);
+  return { agents: agents.agents, projectReviewer: config.effective.projectReviewer };
+}
 
 const STORAGE_KEY = "wt-default-profile";
 const AGENT_STORAGE_KEY = "wt-default-agents";
 const MULTI_AGENT_STORAGE_KEY = "wt-default-multi-agents";
 const ENV_STORAGE_KEY = "wt-default-envs";
+const WORK_MODEL_STORAGE_KEY = "wt-default-work-model";
+const REVIEWER_STORAGE_KEY = "wt-default-reviewer";
+
+function loadSavedReviewer(): AgentProfile | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(REVIEWER_STORAGE_KEY) ?? "null") as unknown;
+    if (parsed && typeof parsed === "object" && typeof (parsed as AgentProfile).agent === "string")
+      return parsed as AgentProfile;
+  } catch {
+    // A corrupt saved default is ignored.
+  }
+  return null;
+}
 
 function sameAgentIds(left: AgentId[], right: AgentId[]): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
@@ -85,6 +113,7 @@ export default function CreateWorktreeDialog({
   includeRemoteBranches = false,
   onIncludeRemoteBranches,
   startupEnvs = {},
+  reviewerChoices = loadReviewerChoices,
   oncreate,
   oncancel,
 }: {
@@ -105,6 +134,8 @@ export default function CreateWorktreeDialog({
   includeRemoteBranches: boolean;
   onIncludeRemoteBranches?: (next: boolean) => void;
   startupEnvs?: Record<string, string | boolean>;
+  /** Where the reviewer picker's agents and default come from. */
+  reviewerChoices?: () => Promise<ReviewerChoices>;
   oncreate: (request: CreateWorktreeRequest) => void;
   oncancel: () => void;
 }) {
@@ -119,6 +150,27 @@ export default function CreateWorktreeDialog({
   const [multiAgentMode, setMultiAgentModeState] = useState(loadSavedMultiAgentMode);
   const [selectedAgentIds, setSelectedAgentIds] = useState<AgentId[]>(loadSavedAgentIds);
   const [profile, setProfile] = useState(savedProfile ?? "");
+  const [workModel, setWorkModel] = useState(
+    () => localStorage.getItem(WORK_MODEL_STORAGE_KEY) ?? "",
+  );
+  const [reviewer, setReviewer] = useState<AgentProfile | null>(loadSavedReviewer);
+  const [reviewerAgents, setReviewerAgents] = useState<FactoryAgent[]>([]);
+
+  // The reviewer starts from the saved default, else the configured project
+  // reviewer.
+  useEffect(() => {
+    let live = true;
+    reviewerChoices()
+      .then((choices) => {
+        if (!live) return;
+        setReviewerAgents(choices.agents);
+        setReviewer((current) => current ?? choices.projectReviewer);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [reviewerChoices]);
   const hasSavedDefaults =
     savedProfile != null ||
     localStorage.getItem(AGENT_STORAGE_KEY) != null ||
@@ -140,8 +192,16 @@ export default function CreateWorktreeDialog({
     mode === "new" && creatingMultipleAgents && newBranchName.trim().length > 0
       ? selectedAgentIds.map((agentId) => `${agentId}-${newBranchName.trim()}`)
       : [];
+  // Every work agent being created must be independent of the reviewer.
+  const reviewerProblem = reviewer
+    ? (selectedAgentIds
+        .map((agent) => pairProblem({ agent, model: workModel.trim() || null }, reviewer))
+        .find((problem) => problem !== null) ?? null)
+    : null;
   const canSubmit =
-    selectedAgentIds.length > 0 && (mode === "new" || selectedExistingBranch.length > 0);
+    selectedAgentIds.length > 0 &&
+    (mode === "new" || selectedExistingBranch.length > 0) &&
+    reviewerProblem === null;
 
   useEffect(() => {
     if (!profiles.some((p) => p.name === profile)) {
@@ -221,11 +281,16 @@ export default function CreateWorktreeDialog({
       localStorage.setItem(AGENT_STORAGE_KEY, JSON.stringify(selectedAgentIds));
       localStorage.setItem(MULTI_AGENT_STORAGE_KEY, String(multiAgentMode));
       localStorage.setItem(ENV_STORAGE_KEY, JSON.stringify(envValues));
+      localStorage.setItem(WORK_MODEL_STORAGE_KEY, workModel.trim());
+      if (reviewer) localStorage.setItem(REVIEWER_STORAGE_KEY, JSON.stringify(reviewer));
+      else localStorage.removeItem(REVIEWER_STORAGE_KEY);
     } else {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(AGENT_STORAGE_KEY);
       localStorage.removeItem(MULTI_AGENT_STORAGE_KEY);
       localStorage.removeItem(ENV_STORAGE_KEY);
+      localStorage.removeItem(WORK_MODEL_STORAGE_KEY);
+      localStorage.removeItem(REVIEWER_STORAGE_KEY);
     }
     const filteredEnvs: Record<string, string> = {};
     for (const [k, v] of Object.entries(envValues)) {
@@ -243,6 +308,8 @@ export default function CreateWorktreeDialog({
       ...(mode === "new" && selectedBaseBranch ? { baseBranch: selectedBaseBranch } : {}),
       profile,
       agents: [...selectedAgentIds],
+      ...(workModel.trim() ? { agentModel: workModel.trim() } : {}),
+      ...(reviewer ? { reviewer } : {}),
       ...(trimmedPrompt ? { prompt: trimmedPrompt } : {}),
       ...(Object.keys(filteredEnvs).length > 0 ? { envOverrides: filteredEnvs } : {}),
     });
@@ -425,6 +492,33 @@ export default function CreateWorktreeDialog({
               ))}
             </div>
           )}
+          <div className="mt-2">
+            <label className="block text-[11px] text-muted mb-1" htmlFor="wt-work-model">
+              Work agent model <span className="opacity-60">(optional)</span>
+            </label>
+            <input
+              id="wt-work-model"
+              type="text"
+              className="w-full px-2.5 py-1.5 rounded-md border border-edge bg-surface text-primary text-[13px] placeholder:text-muted/50 outline-none focus:border-accent"
+              placeholder="the agent's default"
+              value={workModel}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setWorkModel(e.currentTarget.value)}
+            />
+          </div>
+        </div>
+        <div className="mb-4">
+          <AgentPicker
+            label="Reviewer / test agent"
+            agents={reviewerAgents}
+            value={reviewer}
+            reviewer
+            onChange={setReviewer}
+          />
+          <p className="mt-1 text-[11px] text-muted">
+            Opens in its own tab beside the work agent and reviews its work on request.
+            {reviewer ? "" : " With none chosen, the worktree has no reviewer until you set one."}
+          </p>
+          {reviewerProblem && <p className="mt-1 text-[11px] text-warning">{reviewerProblem}</p>}
         </div>
         {profiles.length > 1 && (
           <div className="flex flex-col gap-2 mb-6">

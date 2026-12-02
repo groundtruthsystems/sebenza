@@ -287,6 +287,47 @@ pub fn reviewer_for(
     Ok(reviewer.clone())
 }
 
+/// The reviewer/test agent a new worktree pairs with its work agent.
+///
+/// An explicitly `requested` reviewer must be a factory agent and independent
+/// of `work` (BR-08), or the worktree is refused. With none requested, the
+/// configured project reviewer is used when it is independent; otherwise the
+/// worktree is created without one (`Ok(None)`) and the operator can set it
+/// later, rather than failing a create the caller never asked to pair.
+pub fn resolve_worktree_reviewer(
+    work: &AgentProfile,
+    requested: Option<&AgentProfile>,
+    factory: &FactoryConfig,
+) -> Result<Option<AgentProfile>, FactoryConfigError> {
+    let normalized = |p: &AgentProfile| AgentProfile {
+        agent: p.agent.trim().to_string(),
+        model: p
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map(str::to_string),
+    };
+    match requested {
+        Some(r) => {
+            let r = normalized(r);
+            check_known_agent("reviewer", &r)?;
+            check_independence(work, &r).map_err(|e| FactoryConfigError::NotIndependent {
+                level: "worktree",
+                reason: e,
+            })?;
+            Ok(Some(r))
+        }
+        None => Ok(factory
+            .project
+            .reviewer
+            .as_ref()
+            .map(normalized)
+            .filter(|r| check_known_agent("reviewer", r).is_ok())
+            .filter(|r| check_independence(work, r).is_ok())),
+    }
+}
+
 /// Parse a `factory:` block. `None` is the empty default (every role on
 /// claude, no reviewers). Unknown keys and agents are errors; independence is
 /// checked by [`FactoryConfig::validate`].
@@ -329,6 +370,79 @@ pub fn parse_factory_config(
         }
     }
     Ok(config)
+}
+
+#[cfg(test)]
+mod worktree_reviewer_tests {
+    use super::*;
+
+    fn p(agent: &str, model: Option<&str>) -> AgentProfile {
+        AgentProfile::new(agent, model)
+    }
+
+    fn factory_with(reviewer: Option<AgentProfile>) -> FactoryConfig {
+        FactoryConfig {
+            project: ProjectProfiles { reviewer },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn requested_reviewer_on_another_agent_is_accepted() {
+        let got = resolve_worktree_reviewer(
+            &p("claude", None),
+            Some(&p("codex", Some(" "))),
+            &FactoryConfig::default(),
+        );
+        assert_eq!(got, Ok(Some(p("codex", None))));
+    }
+
+    #[test]
+    fn requested_reviewer_that_is_not_independent_is_refused() {
+        let err = resolve_worktree_reviewer(
+            &p("claude", None),
+            Some(&p("claude", None)),
+            &FactoryConfig::default(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, FactoryConfigError::NotIndependent { .. }));
+        assert!(
+            resolve_worktree_reviewer(
+                &p("claude", None),
+                Some(&p("grok", None)),
+                &FactoryConfig::default()
+            )
+            .is_err(),
+            "unverified agents never review"
+        );
+        assert!(
+            resolve_worktree_reviewer(
+                &p("claude", None),
+                Some(&p("my-custom", None)),
+                &FactoryConfig::default()
+            )
+            .is_err(),
+            "only factory agents review"
+        );
+    }
+
+    #[test]
+    fn default_reviewer_comes_from_the_project_block_when_independent() {
+        let f = factory_with(Some(p("codex", None)));
+        assert_eq!(
+            resolve_worktree_reviewer(&p("claude", None), None, &f),
+            Ok(Some(p("codex", None)))
+        );
+        // Same agent, no models: not independent, so no default reviewer.
+        assert_eq!(
+            resolve_worktree_reviewer(&p("codex", None), None, &f),
+            Ok(None)
+        );
+        assert_eq!(
+            resolve_worktree_reviewer(&p("claude", None), None, &FactoryConfig::default()),
+            Ok(None)
+        );
+    }
 }
 
 #[cfg(test)]

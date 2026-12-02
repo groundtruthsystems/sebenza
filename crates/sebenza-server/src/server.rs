@@ -370,6 +370,10 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::solution_routes::poll_review),
         )
         .route(
+            "/api/runtime/review/{job}/verdict",
+            post(crate::solution_routes::submit_review_verdict),
+        )
+        .route(
             "/api/tracks/{id}/complete",
             post(crate::track_routes::complete_track),
         )
@@ -679,6 +683,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/{prefix}/api/worktrees/{name}/agent-tabs",
             post(create_worktree_agent_tab),
+        )
+        .route(
+            "/{prefix}/api/worktrees/{name}/reviewer",
+            put(set_worktree_reviewer),
         )
         .route(
             "/{prefix}/api/worktrees/{name}/tabs/{tabId}/select",
@@ -1083,6 +1091,10 @@ struct CreateWorktreeBody {
     profile: Option<String>,
     agent: Option<String>,
     agents: Option<Vec<String>>,
+    /// The work agent's model.
+    agent_model: Option<String>,
+    /// The reviewer/test agent paired with the work agent.
+    reviewer: Option<common::domain::solution::AgentProfile>,
     prompt: Option<String>,
     env_overrides: Option<std::collections::HashMap<String, String>>,
     source: Option<String>,
@@ -1161,6 +1173,8 @@ async fn create_worktree(
         profile: body.profile.clone(),
         agent: body.agent.clone(),
         agents: body.agents.clone(),
+        agent_model: body.agent_model.clone(),
+        reviewer: body.reviewer.clone(),
         env_overrides: body.env_overrides.clone(),
         source: match body.source.as_deref() {
             Some("oneshot") => Some(WorktreeSource::Oneshot),
@@ -1378,6 +1392,28 @@ async fn create_worktree_agent_tab(
     ))
 }
 
+/// Set or replace a worktree's reviewer/test agent and relaunch its tab.
+async fn set_worktree_reviewer(
+    State(state): State<AppState>,
+    Path((prefix, name)): Path<(String, String)>,
+    Json(body): Json<common::domain::solution::AgentProfile>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let app = state.project(&prefix)?;
+    if body.agent.trim().is_empty() {
+        return Err(ApiError::new(
+            400,
+            "Reviewer agent cannot be empty".to_string(),
+        ));
+    }
+    let _guard = BusyGuard::acquire(&app, &name)?;
+    let lifecycle = app.lifecycle();
+    let branch = name.clone();
+    let tab = run_blocking(move || lifecycle.set_worktree_reviewer(&branch, &body)).await?;
+    Ok(Json(
+        serde_json::json!({ "tab": serde_json::to_value(&tab).unwrap() }),
+    ))
+}
+
 async fn select_worktree_tab(
     State(state): State<AppState>,
     Path((prefix, name, tab_id)): Path<(String, String, String)>,
@@ -1419,7 +1455,12 @@ pub fn submit_delay_for_branch(app: &ProjectApp, branch: &str) -> u64 {
     else {
         return 0;
     };
-    match get_agent_definition(&app.config(), &agent_name).map(|a| a.implementation) {
+    submit_delay_for_agent(app, &agent_name)
+}
+
+/// The pause before Enter that `agent_id`'s composer needs.
+pub fn submit_delay_for_agent(app: &ProjectApp, agent_id: &str) -> u64 {
+    match get_agent_definition(&app.config(), agent_id).map(|a| a.implementation) {
         // Codex needs a beat between opening its composer and submitting.
         Some(AgentImplementation::Builtin(
             common::services::agent_registry::BuiltinAgentId::Codex,

@@ -188,6 +188,8 @@ mod tests {
 
     fn target(branch: &str) -> ConversionTarget {
         ConversionTarget {
+            agent_model: None,
+            reviewer: None,
             project_path: "/code/acme".into(),
             branch: branch.into(),
             base_branch: None,

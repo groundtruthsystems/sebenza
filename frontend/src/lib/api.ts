@@ -139,6 +139,18 @@ export async function createWorktreeAgentTab(
   return response.tab;
 }
 
+/** Set or replace `branch`'s reviewer/test agent; returns its new tab. */
+export async function setWorktreeReviewer(
+  branch: string,
+  reviewer: { agent: string; model?: string | null },
+): Promise<WorktreeTab> {
+  const response = await api.setWorktreeReviewer({
+    params: { name: branch },
+    body: reviewer,
+  });
+  return response.tab;
+}
+
 export function selectWorktreeTab(
   branch: string,
   tabId: string,
@@ -747,6 +759,8 @@ export async function convertInboxDraft(
     prompt: string;
     baseBranch?: string | null;
     agentId?: string | null;
+    agentModel?: string | null;
+    reviewer?: { agent: string; model?: string | null } | null;
     systemInstruction?: string | null;
     architectFirst?: boolean;
   }[],

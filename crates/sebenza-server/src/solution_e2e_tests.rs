@@ -1262,6 +1262,7 @@ async fn ts24_an_edit_racing_an_approval_never_mixes_bytes() {
             &id,
             "acme-billing",
             &cur.1,
+            Default::default(),
             common::domain::solution::CredentialClass::OperatorSession,
         ) {
             approved = Some(v["instructionHash"].as_str().unwrap().to_string());

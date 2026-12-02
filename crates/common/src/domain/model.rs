@@ -5,6 +5,12 @@ pub const WORKTREE_META_SCHEMA_VERSION: i32 = 1;
 pub const WORKTREE_ARCHIVE_STATE_VERSION: i32 = 1;
 pub const OPEN_SESSIONS_STATE_VERSION: i32 = 1;
 pub const ROOT_TAB_ID: &str = "root";
+/// The worktree's reviewer/test agent tab. Fixed id: there is at most one.
+pub const REVIEWER_TAB_ID: &str = "reviewer";
+/// The always-present operator shell tab.
+pub const TERMINAL_TAB_ID: &str = "terminal";
+/// Label of the root tab: the worktree's work agent.
+pub const ROOT_TAB_LABEL: &str = "Work";
 
 /// `WorktreeMeta::agent` value for the repository's own checkout, which runs no
 /// agent.
@@ -106,6 +112,9 @@ pub enum WorktreeTabKind {
     /// fork it starts a new conversation, so it carries no session lineage and
     /// can run an agent other than the worktree's own.
     Agent,
+    /// The worktree's reviewer/test agent (`WorktreeMeta::reviewer`): a fresh,
+    /// long-lived session that reviews the work agent's output on request.
+    Reviewer,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -161,6 +170,14 @@ pub struct WorktreeMeta {
     pub tabs: Option<Vec<WorktreeTab>>,
     pub active_tab_id: Option<String>,
     pub fork_counter: Option<i32>,
+    /// The model the work agent runs; unset uses the agent's default. Additive:
+    /// absent on metas written before work/reviewer pairs existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_model: Option<String>,
+    /// The worktree's independent reviewer/test agent. `None` on older metas and
+    /// on the main checkout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<crate::domain::solution::AgentProfile>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

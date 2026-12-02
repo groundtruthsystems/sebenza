@@ -32,6 +32,13 @@ pub struct ConversionTarget {
     pub branch: String,
     pub base_branch: Option<String>,
     pub agent_id: Option<String>,
+    /// The work agent's model; unset uses the agent's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_model: Option<String>,
+    /// The reviewer/test agent paired with the work agent. Unset falls back to
+    /// the configured project reviewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<crate::domain::solution::AgentProfile>,
     /// The operator's prompt for this worktree's agent.
     pub prompt: String,
     /// The system agent's instruction for this worktree, as the operator
@@ -209,6 +216,10 @@ pub struct ConversionOutcome {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base_branch: Option<String>,
     pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<crate::domain::solution::AgentProfile>,
     pub prompt: String,
     /// The system instruction the launch carried, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -241,6 +252,8 @@ impl ConversionOutcome {
             branch: target.branch.clone(),
             base_branch: target.base_branch.clone(),
             agent_id: target.agent_id.clone(),
+            agent_model: target.agent_model.clone(),
+            reviewer: target.reviewer.clone(),
             prompt: target.prompt.clone(),
             system_instruction: target.system_instruction.clone(),
             architect_first: false,
@@ -259,6 +272,8 @@ impl ConversionOutcome {
             branch: target.branch.clone(),
             base_branch: target.base_branch.clone(),
             agent_id: target.agent_id.clone(),
+            agent_model: target.agent_model.clone(),
+            reviewer: target.reviewer.clone(),
             prompt: target.prompt.clone(),
             system_instruction: target.system_instruction.clone(),
             architect_first: false,
@@ -522,6 +537,8 @@ mod tests {
 
     fn target(project: &str, branch: &str) -> ConversionTarget {
         ConversionTarget {
+            agent_model: None,
+            reviewer: None,
             project_path: project.to_string(),
             branch: branch.to_string(),
             base_branch: None,
