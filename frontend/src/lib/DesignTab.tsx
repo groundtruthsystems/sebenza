@@ -193,6 +193,22 @@ export default function DesignTab({
               New review cycle
             </button>
           )}
+          {phase === "escalated" && !running && open_problems.length > 0 && (
+            <button
+              type="button"
+              className="px-2 py-1 rounded border border-warning text-warning"
+              title="Close every open problem as it stands, so the design can be approved"
+              onClick={() =>
+                void act(async () => {
+                  for (const p of open_problems) {
+                    await api.resolve(draftId, p.problemId, "Force-resolved by the operator.", true);
+                  }
+                })
+              }
+            >
+              Force resolve all
+            </button>
+          )}
           {(phase === "agreed" || phase === "escalated" || phase === "approved" || phase === "handover") &&
             !view.designApprovalValid &&
             open_problems.length === 0 && (
@@ -275,13 +291,23 @@ export default function DesignTab({
               <span>{p.title}</span>
               <span className={p.status === "open" ? "text-warning" : "text-success"}>{p.status}</span>
               {p.status === "open" && (
-                <button
-                  type="button"
-                  className="ml-auto px-2 py-0.5 rounded border border-edge"
-                  onClick={() => void act(() => api.resolve(draftId, p.problemId, "Resolved by the operator's edit to the design."))}
-                >
-                  Resolve
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="ml-auto px-2 py-0.5 rounded border border-edge"
+                    onClick={() => void act(() => api.resolve(draftId, p.problemId, "Resolved by the operator's edit to the design."))}
+                  >
+                    Resolve
+                  </button>
+                  <button
+                    type="button"
+                    className="px-2 py-0.5 rounded border border-warning text-warning"
+                    title="Close this problem whatever state its request is in"
+                    onClick={() => void act(() => api.resolve(draftId, p.problemId, "Force-resolved by the operator.", true))}
+                  >
+                    Force resolve
+                  </button>
+                </>
               )}
             </div>
           ))}

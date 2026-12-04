@@ -58,10 +58,25 @@ impl ServerConversionRunner {
 impl ConversionRunner for ServerConversionRunner {
     fn create_worktree(&self, target: &ConversionTarget) -> Result<String, String> {
         let app = self.project_for(&target.project_path)?;
+        // A failed `git worktree add -b` can leave its branch behind; a retry
+        // then checks that branch out instead of refusing it as taken.
+        let reuse = app
+            .git
+            .list_local_branches(&app.path)
+            .iter()
+            .any(|b| b == &target.branch);
         let input = CreateWorktreesInput {
-            mode: Some(CreateMode::New),
+            mode: Some(if reuse {
+                CreateMode::Existing
+            } else {
+                CreateMode::New
+            }),
             branch: Some(target.branch.clone()),
-            base_branch: target.base_branch.clone(),
+            base_branch: if reuse {
+                None
+            } else {
+                target.base_branch.clone()
+            },
             // No creation prompt: the note has to land first. The prompt is
             // sent in `send_prompt`, once the worktree is furnished.
             prompt: None,

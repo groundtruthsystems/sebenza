@@ -43,7 +43,7 @@ export default function ReviewControls({
             disabled={!designApprovalValid || busy}
             onClick={onapprove}
           >
-            Approve and create worktree
+            {h.status === "approved" ? "Retry creating worktree" : "Approve and create worktree"}
           </button>
           <button type="button" className={`${btn} border-edge`} disabled={busy} onClick={ondefer}>
             Defer

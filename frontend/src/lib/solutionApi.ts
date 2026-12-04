@@ -169,8 +169,10 @@ export const solutionApi = {
     call<{ name: string; content: string; hash: string }>("GET", `${item(id)}/solution/docs/${name}`),
   saveDoc: (id: string, name: string, content: string, expectedHash: string) =>
     call<{ hash: string }>("PUT", `${item(id)}/solution/docs/${name}`, { content, expectedHash }, true),
-  resolve: (id: string, problemId: string, note: string) =>
-    call("POST", `${item(id)}/solution/problems/${encodeURIComponent(problemId)}/resolve`, { note }, true),
+  /** Resolve an escalated problem. `force` closes it whatever state its
+   *  request is in (failed delivery, dismissed, an unwanted proposal). */
+  resolve: (id: string, problemId: string, note: string, force = false) =>
+    call("POST", `${item(id)}/solution/problems/${encodeURIComponent(problemId)}/resolve`, { note, force }, true),
   approveDesign: (id: string) => call("POST", `${item(id)}/solution/approve-design`, {}, true),
   draftHandovers: (id: string) => call("POST", `${item(id)}/handover/draft`, {}, true),
   editHandover: (id: string, slug: string, content: string, expectedHash: string) =>

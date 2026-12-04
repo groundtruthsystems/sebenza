@@ -663,6 +663,56 @@ async fn ts15_ts16_problems_resolve_one_at_a_time() {
         ))
         .await;
     assert_eq!(now["hash"], new_hash.as_str(), "the edit hash is current");
+
+    // The last problem's request was dismissed (terminal): an ordinary resolve
+    // cannot answer it, but a forced one closes the problem and unblocks
+    // the design approval.
+    let s = d.state.solution.fold(&it.id).unwrap();
+    let last = s
+        .problems
+        .iter()
+        .find(|p| p.status == common::domain::solution::ProblemStatus::Open)
+        .unwrap()
+        .clone();
+    let (code, v) = it
+        .post(
+            &d,
+            &format!("requests/{}/dismiss", last.request_id),
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(code, 200, "{v}");
+    let (code, v) = it
+        .post(
+            &d,
+            &format!("solution/problems/{}/resolve", last.problem_id),
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(code, 400, "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("force-resolve"),
+        "{v}"
+    );
+    for _ in 0..2 {
+        let (code, v) = it
+            .post(
+                &d,
+                &format!("solution/problems/{}/resolve", last.problem_id),
+                serde_json::json!({"force": true, "note": "Accepted risk."}),
+            )
+            .await;
+        assert_eq!(code, 200, "forcing twice is fine: {v}");
+    }
+    let s = d.state.solution.fold(&it.id).unwrap();
+    assert_eq!(s.open_problems(), 0);
+    let (code, v) = it
+        .post(&d, "solution/approve-design", serde_json::json!({}))
+        .await;
+    assert_eq!(code, 200, "{v}");
 }
 
 // TS-20: a passed review: report in transcript and comments, phase agreed,
@@ -961,6 +1011,116 @@ async fn agreed_item(d: &Daemon) -> Item {
 
 fn worktree(d: &Daemon, slug: &str) -> PathBuf {
     d.base.join("wt").join("factory").join(slug)
+}
+
+// An approved handover whose worktree could not be created says why, and
+// approving it again retries the conversion instead of doing nothing. A
+// handover deferred and re-approved with the same text is recorded again.
+#[tokio::test]
+async fn a_failed_conversion_is_reported_and_approve_retries_it() {
+    let d = daemon().await;
+    let it = agreed_item(&d).await;
+    assert_eq!(
+        it.post(&d, "solution/approve-design", serde_json::json!({}))
+            .await
+            .0,
+        200
+    );
+    it.post(&d, "handover/draft", serde_json::json!({})).await;
+    let v = it.settle(&d).await;
+    let hash_of = |v: &serde_json::Value, slug: &str| {
+        v["handovers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["slug"] == slug)
+            .unwrap()["instructionHash"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let acme = hash_of(&v, "acme-billing");
+
+    // Something already sits where the worktree goes.
+    let wt = worktree(&d, "acme-billing");
+    std::fs::create_dir_all(&wt).unwrap();
+    let approve = |hash: String| {
+        let it = &it;
+        let d = &d;
+        async move {
+            it.post(
+                d,
+                "handover/acme-billing/approve",
+                serde_json::json!({"instructionHash": hash}),
+            )
+            .await
+        }
+    };
+    let (code, v) = approve(acme.clone()).await;
+    assert_eq!(
+        (code, v["code"].as_str()),
+        (502, Some("conversion_failed")),
+        "{v}"
+    );
+    let v = it.settle(&d).await;
+    let status = |v: &serde_json::Value, slug: &str| {
+        v["handovers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["slug"] == slug)
+            .unwrap()["status"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(
+        status(&v, "acme-billing"),
+        "approved",
+        "the approval stands"
+    );
+
+    // The operator clears the way; approving again converts.
+    std::fs::remove_dir_all(&wt).unwrap();
+    let (code, v) = approve(acme.clone()).await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["recorded"], false, "no second approval event");
+    assert_eq!(v["outcome"]["outcome"], "created");
+    assert!(wt.join(SOLUTION_HANDOVER_REL_PATH).is_file());
+    assert_eq!(status(&it.settle(&d).await, "acme-billing"), "converted");
+
+    // Defer, then approve the same text again: the second approval is
+    // recorded, not swallowed by the first one's idempotency key.
+    let portal = hash_of(&it.settle(&d).await, "portal");
+    std::fs::create_dir_all(worktree(&d, "portal")).unwrap();
+    let approve_portal = || async {
+        it.post(
+            &d,
+            "handover/portal/approve",
+            serde_json::json!({"instructionHash": portal}),
+        )
+        .await
+    };
+    assert_eq!(approve_portal().await.0, 502);
+    assert_eq!(
+        it.post(&d, "handover/portal/defer", serde_json::json!({}))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(status(&it.settle(&d).await, "portal"), "deferred");
+    assert_eq!(approve_portal().await.0, 502);
+    assert_eq!(status(&it.settle(&d).await, "portal"), "approved");
+    let approvals = d
+        .store
+        .read_events(&it.id)
+        .unwrap()
+        .iter()
+        .filter(|e| {
+            matches!(&e.kind, InboxEventKind::HandoverApproved { project, .. } if project.ends_with("portal"))
+        })
+        .count();
+    assert_eq!(approvals, 2);
 }
 
 // TS-21 + TS-60 + TS-23 (double approve) + TS-54 (stale copy): one project is

@@ -122,6 +122,17 @@ describe("HandoverReview", () => {
     expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
   });
 
+  // Approved but not converted: the worktree failed, so the button says it
+  // retries, and a failure is shown rather than swallowed.
+  it("retries an approved handover's worktree and shows why it failed", async () => {
+    const user = userEvent.setup();
+    const { api } = setup(card({ status: "approved", approvalValid: true }));
+    vi.mocked(api.approveHandover).mockRejectedValueOnce(new Error("approved, but creating the worktree failed: path exists"));
+    await user.click(screen.getByRole("button", { name: "Retry creating worktree" }));
+    expect(api.approveHandover).toHaveBeenCalledWith("01ID", "acme", "ih");
+    expect(await screen.findByText(/creating the worktree failed: path exists/)).toBeInTheDocument();
+  });
+
   it("shows a rejection with its reason and comment", () => {
     setup(card({ status: "rejected", rejection: { reason: "other", comment: "later", by: "operator_session", at: "2026-11-15T00:00:00Z" } }));
     expect(screen.getByText(/Rejected \(other\): later/)).toBeInTheDocument();

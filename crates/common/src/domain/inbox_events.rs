@@ -179,6 +179,14 @@ pub enum InboxEventKind {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         warnings: Vec<String>,
     },
+    /// Operator only. Closes an escalated problem whatever state its request
+    /// is in (failed delivery, dismissed, an unwanted proposal). A new kind,
+    /// so an older binary skips it.
+    ProblemForceResolved {
+        problem_id: String,
+        note: String,
+        credential: CredentialClass,
+    },
     /// Operator only. Binds to the SHA-256 of every design document.
     DesignApproved {
         doc_hashes: BTreeMap<String, String>,
@@ -916,6 +924,14 @@ mod tests {
                     title: "t".into(),
                     detail: "d".into(),
                     warnings: vec![],
+                },
+            ),
+            (
+                "problem_force_resolved",
+                InboxEventKind::ProblemForceResolved {
+                    problem_id: "p".into(),
+                    note: "n".into(),
+                    credential: CredentialClass::OperatorSession,
                 },
             ),
             (
