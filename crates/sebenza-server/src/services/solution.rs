@@ -92,6 +92,12 @@ pub enum SolutionError {
     /// A malformed request: 400.
     #[error("{0}")]
     Invalid(String),
+    /// The handover is approved but its worktree could not be created: 502
+    /// `conversion_failed`. Approving again retries.
+    #[error(
+        "approved, but creating the worktree failed: {0}. Fix the cause and approve again to retry"
+    )]
+    ConversionFailed(String),
     #[error(transparent)]
     Agent(#[from] RoleJobError),
     #[error(transparent)]
@@ -1112,30 +1118,62 @@ impl SolutionService {
 
     /// Resolve an escalated problem by hand (UC-04c): confirms its request
     /// with the operator's note, without touching any other problem.
+    /// Resolve one escalated problem. Without `force` the answer goes through
+    /// the problem's request (open, or proposed: the note replaces the
+    /// coordinator's proposal). With `force` the problem is closed whatever
+    /// state its request is in, and a request still waiting is dismissed so
+    /// it leaves the queue.
     pub fn resolve_problem(
         &self,
         id: &str,
         problem_id: &str,
         note: &str,
+        force: bool,
         credential: CredentialClass,
     ) -> Result<serde_json::Value, SolutionError> {
+        use common::domain::inbox_events::{RequestStatus, fold_requests};
+        use common::domain::solution::ProblemStatus;
         self.require_solution(id)?;
-        let state = self.fold(id)?;
+        let events = self.inbox.events(id)?;
+        let state = fold_solution(id, &events);
         let p = state
             .problems
             .iter()
             .find(|p| p.problem_id == problem_id)
             .ok_or_else(|| SolutionError::NotFound(format!("no problem {problem_id}")))?;
+        let request = fold_requests(&events)
+            .into_iter()
+            .find(|r| r.request_id == p.request_id)
+            .ok_or_else(|| SolutionError::NotFound(format!("no request for {problem_id}")))?;
+        // Resolving twice (a double-click, two tabs) is not an error.
+        if p.status == ProblemStatus::Resolved {
+            return Ok(serde_json::to_value(request).unwrap_or_default());
+        }
+        if force {
+            return self.force_resolve_problem(id, problem_id, &request, note, credential);
+        }
         let text = if note.trim().is_empty() {
             "Resolved by the operator's edit to the design.".to_string()
         } else {
             note.to_string()
         };
+        // The hash binds to what the operator was shown: the coordinator's
+        // proposal when there is one, otherwise the operator's own text.
+        let shown = match (request.status, request.proposal.as_deref()) {
+            (RequestStatus::Proposed, Some(proposal)) => content_hash(proposal),
+            (RequestStatus::Open | RequestStatus::Proposed, _) => content_hash(&text),
+            (status, _) => {
+                return Err(SolutionError::Invalid(format!(
+                    "the request for {problem_id} is {status:?}, so it cannot take an answer; \
+                     force-resolve the problem instead"
+                )));
+            }
+        };
         let request = self.inbox.confirm_resolution(
             id,
             &p.request_id,
             Some(&text),
-            &content_hash(&text),
+            &shown,
             Some(credential.as_str().to_string()),
         )?;
         self.inbox.record_gated_action(
@@ -1143,6 +1181,54 @@ impl SolutionService {
             "solution.problem.resolved",
             credential,
             request.content_hash.as_deref(),
+        )?;
+        Ok(serde_json::to_value(request).unwrap_or_default())
+    }
+
+    /// Close a problem whatever its request's state. Records the operator's
+    /// note, then dismisses the request if it is still waiting so it stops
+    /// asking for an answer.
+    fn force_resolve_problem(
+        &self,
+        id: &str,
+        problem_id: &str,
+        request: &common::domain::inbox_events::RequestView,
+        note: &str,
+        credential: CredentialClass,
+    ) -> Result<serde_json::Value, SolutionError> {
+        use common::domain::inbox_events::RequestStatus;
+        let note = if note.trim().is_empty() {
+            "Force-resolved by the operator.".to_string()
+        } else {
+            note.to_string()
+        };
+        self.inbox.store().append_event_once(
+            id,
+            EventAuthor {
+                caller: Some(credential.as_str().to_string()),
+                ..EventAuthor::operator()
+            },
+            None,
+            InboxEventKind::ProblemForceResolved {
+                problem_id: problem_id.to_string(),
+                note: note.clone(),
+                credential,
+            },
+        )?;
+        let request = if matches!(
+            request.status,
+            RequestStatus::Open | RequestStatus::Proposed | RequestStatus::DeliveryFailed
+        ) {
+            self.inbox
+                .dismiss_request(id, &request.request_id, credential)?
+        } else {
+            request.clone()
+        };
+        self.inbox.record_gated_action(
+            id,
+            "solution.problem.force_resolved",
+            credential,
+            Some(&content_hash(&note)),
         )?;
         Ok(serde_json::to_value(request).unwrap_or_default())
     }
@@ -1542,22 +1628,34 @@ impl SolutionService {
                 ));
             }
             let design = design_hash(&docs);
-            let (_, appended) = store.append_event_once(
-                id,
-                EventAuthor {
-                    caller: Some(credential.as_str().to_string()),
-                    ..EventAuthor::operator()
-                },
-                None,
-                InboxEventKind::HandoverApproved {
-                    project: project.path.clone(),
-                    instruction_hash: current.clone(),
-                    design_hash: design.clone(),
-                    branch: h.branch.clone(),
-                    base: h.base.clone(),
-                    credential,
-                },
-            )?;
+            // Already approved as it stands but not converted: an earlier
+            // conversion failed. Retry it instead of silently doing nothing.
+            // Otherwise record the approval; the state check under the item
+            // lock is what stops a double record, so a re-approval after a
+            // defer of the same text is not swallowed by the event's key.
+            let already = h.status == common::domain::solution::HandoverStatus::Approved
+                && h.approved_hash.as_deref() == Some(current.as_str());
+            let appended = if already {
+                false
+            } else {
+                store.append_event(
+                    id,
+                    EventAuthor {
+                        caller: Some(credential.as_str().to_string()),
+                        ..EventAuthor::operator()
+                    },
+                    None,
+                    InboxEventKind::HandoverApproved {
+                        project: project.path.clone(),
+                        instruction_hash: current.clone(),
+                        design_hash: design.clone(),
+                        branch: h.branch.clone(),
+                        base: h.base.clone(),
+                        credential,
+                    },
+                )?;
+                true
+            };
             let target = ConversionTarget {
                 agent_model: work.model.clone(),
                 reviewer: reviewer.clone(),
@@ -1577,14 +1675,13 @@ impl SolutionService {
             };
             Ok((target, handover, appended))
         })?;
-        if !appended {
-            return Ok(
-                serde_json::json!({ "recorded": false, "instructionHash": handover.instruction_hash }),
-            );
-        }
         self.inbox.record_gated_action(
             id,
-            "solution.handover.approved",
+            if appended {
+                "solution.handover.approved"
+            } else {
+                "solution.handover.conversion_retried"
+            },
             credential,
             Some(&handover.instruction_hash),
         )?;
@@ -1597,8 +1694,18 @@ impl SolutionService {
         let outcome = converter
             .convert(id, &target, &handover)
             .map_err(|e| SolutionError::Agent(RoleJobError::AgentFailed(e)))?;
+        // The approval stands; say why the worktree is missing so the
+        // operator can fix it and approve again to retry.
+        if outcome.outcome != "created" {
+            return Err(SolutionError::ConversionFailed(
+                outcome
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "the worktree was not created".into()),
+            ));
+        }
         Ok(serde_json::json!({
-            "recorded": true,
+            "recorded": appended,
             "instructionHash": handover.instruction_hash,
             "outcome": outcome,
         }))

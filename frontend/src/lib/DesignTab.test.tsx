@@ -90,6 +90,35 @@ describe("DesignTab", () => {
     expect(screen.queryByRole("button", { name: "Approve design" })).toBeNull();
   });
 
+  // An escalated problem can be forced closed, one at a time or all at once.
+  it("force-resolves one problem or every open one", async () => {
+    const escalated = view(
+      { documents: { "solution-design.md": "h2" } },
+      {
+        phase: "escalated",
+        round: 3,
+        problems: [
+          { problemId: "c1-P-1", requestId: "r1", title: "IdP", status: "open" },
+          { problemId: "c1-P-2", requestId: "r2", title: "Currency", status: "open" },
+          { problemId: "c1-P-3", requestId: "r3", title: "Done", status: "resolved" },
+        ],
+      },
+    );
+    const api = fakeApi({ view: vi.fn().mockResolvedValue(escalated) });
+    render(<DesignTab draftId="01ID" api={api} pollMs={60_000} />);
+    const p1 = await screen.findByLabelText("Problem c1-P-1");
+    await userEvent.click(within(p1).getByRole("button", { name: "Force resolve" }));
+    expect(api.resolve).toHaveBeenLastCalledWith("01ID", "c1-P-1", expect.any(String), true);
+    expect(within(screen.getByLabelText("Problem c1-P-3")).queryByRole("button", { name: "Force resolve" })).toBeNull();
+
+    vi.mocked(api.resolve).mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Force resolve all" }));
+    expect(vi.mocked(api.resolve).mock.calls.map((c) => [c[1], c[3]])).toEqual([
+      ["c1-P-1", true],
+      ["c1-P-2", true],
+    ]);
+  });
+
   // TS-17 (UI): the per-item reviewer is saved; a refusal shows its reason.
   it("saves per-item agents and shows a not_independent refusal", async () => {
     const saveItemAgents = vi

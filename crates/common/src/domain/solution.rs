@@ -225,6 +225,9 @@ pub fn idempotency_key(kind: &InboxEventKind) -> Option<String> {
             round.round
         )),
         InboxEventKind::ProblemRaised { problem_id, .. } => Some(format!("problem:{problem_id}")),
+        InboxEventKind::ProblemForceResolved { problem_id, .. } => {
+            Some(format!("problem-forced:{problem_id}"))
+        }
         InboxEventKind::DesignApproved { doc_hashes, .. } => {
             let set: Vec<String> = doc_hashes.iter().map(|(d, h)| format!("{d}={h}")).collect();
             Some(format!("design:{}", set.join(",")))
@@ -473,8 +476,12 @@ pub fn fold_solution(item_id: &str, events: &[InboxEvent]) -> SolutionState {
         cycle: current_cycle(events, ReviewLevel::Solution, item_id),
         ..SolutionState::default()
     };
+    let mut forced: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
     for e in events {
         match &e.kind {
+            InboxEventKind::ProblemForceResolved { problem_id, .. } => {
+                forced.insert(problem_id.as_str());
+            }
             InboxEventKind::NoteUpserted {
                 note_id,
                 by,
@@ -618,13 +625,15 @@ pub fn fold_solution(item_id: &str, events: &[InboxEvent]) -> SolutionState {
     }
     s.round = s.rounds.iter().filter(|r| r.round.cycle == s.cycle).count() as u8;
 
-    // Problems resolve through the request flow they ride on.
+    // Problems resolve through the request flow they ride on, or by the
+    // operator forcing them closed whatever that request's state.
     let requests = fold_requests(events);
     for p in &mut s.problems {
-        let resolved = requests.iter().any(|r| {
-            r.request_id == p.request_id
-                && matches!(r.status, RequestStatus::Confirmed | RequestStatus::Resolved)
-        });
+        let resolved = forced.contains(p.problem_id.as_str())
+            || requests.iter().any(|r| {
+                r.request_id == p.request_id
+                    && matches!(r.status, RequestStatus::Confirmed | RequestStatus::Resolved)
+            });
         if resolved {
             p.status = ProblemStatus::Resolved;
         }
@@ -899,6 +908,42 @@ mod tests {
         assert_eq!(s.problems[0].status, ProblemStatus::Resolved);
         assert_eq!(s.problems[1].status, ProblemStatus::Open);
         assert_eq!(s.open_problems(), 1);
+    }
+
+    // A forced resolution closes the problem whatever its request's state,
+    // even after the request was dismissed (a terminal state).
+    #[test]
+    fn a_forced_resolution_closes_a_problem_whatever_its_request_state() {
+        let log = vec![
+            problem(1, "r1", "p1"),
+            problem(2, "r2", "p2"),
+            ev(
+                3,
+                InboxEventKind::RequestDismissed {
+                    request_id: "r1".into(),
+                    from: RequestStatus::Open,
+                    cancels_redelivery: false,
+                    credential: CredentialClass::OperatorSession,
+                    notice: None,
+                },
+            ),
+            ev(
+                4,
+                InboxEventKind::ProblemForceResolved {
+                    problem_id: "p1".into(),
+                    note: "Accepted as a known risk.".into(),
+                    credential: CredentialClass::OperatorSession,
+                },
+            ),
+        ];
+        let s = fold_solution(ITEM, &log);
+        assert_eq!(s.problems[0].status, ProblemStatus::Resolved);
+        assert_eq!(s.problems[1].status, ProblemStatus::Open);
+        assert_eq!(s.open_problems(), 1);
+        assert!(
+            idempotency_key(&log[3].kind).is_some(),
+            "forcing twice records once"
+        );
     }
 
     // TS-53: a solution-problem request folds as a request with no worktree

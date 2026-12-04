@@ -35,6 +35,9 @@ impl From<SolutionError> for ApiError {
                 ApiError::coded(409, "handover_state", e.to_string())
             }
             SolutionError::Invalid(_) => ApiError::new(400, e.to_string()),
+            SolutionError::ConversionFailed(_) => {
+                ApiError::coded(502, "conversion_failed", e.to_string())
+            }
             SolutionError::Agent(RoleJobError::Refused(_)) => {
                 ApiError::coded(422, "agent_refused", e.to_string())
             }
@@ -191,9 +194,13 @@ pub async fn put_doc(
 pub struct ResolveBody {
     #[serde(default)]
     pub note: String,
+    /// Close the problem whatever state its request is in.
+    #[serde(default)]
+    pub force: bool,
 }
 
-/// `POST /api/inbox/{id}/solution/problems/{pid}/resolve` — operator only.
+/// `POST /api/inbox/{id}/solution/problems/{pid}/resolve {note?, force?}` —
+/// operator only.
 pub async fn resolve_problem(
     State(state): State<AppState>,
     Path((id, pid)): Path<(String, String)>,
@@ -201,9 +208,9 @@ pub async fn resolve_problem(
     body: Option<Json<ResolveBody>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let class = require_operator(&state, &headers, "solution.problem.resolved", Some(&id))?;
-    let note = body.map(|Json(b)| b.note).unwrap_or_default();
+    let (note, force) = body.map(|Json(b)| (b.note, b.force)).unwrap_or_default();
     Ok(Json(serde_json::json!({
-        "request": state.solution.resolve_problem(&id, &pid, &note, class)?
+        "request": state.solution.resolve_problem(&id, &pid, &note, force, class)?
     })))
 }
 
