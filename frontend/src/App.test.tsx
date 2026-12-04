@@ -98,6 +98,26 @@ vi.mock("@xterm/addon-web-links", () => ({
 }));
 
 vi.mock("./lib/OperatorLogins", () => ({ default: () => null }));
+// The create dialog's reviewer picker reads the factory agents; no daemon here.
+vi.mock("./lib/solutionApi", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./lib/solutionApi")>();
+  return {
+    ...actual,
+    solutionApi: {
+      ...actual.solutionApi,
+      agents: vi.fn(async () => ({ agents: [] })),
+      config: vi.fn(async () => ({
+        config: {},
+        effective: {
+          coordinator: { agent: "claude" },
+          designer: { agent: "claude" },
+          solutionReviewer: null,
+          projectReviewer: null,
+        },
+      })),
+    },
+  };
+});
 vi.mock("./lib/api", () => ({
   api: {
     closeWorktree: vi.fn(),
@@ -137,6 +157,11 @@ vi.mock("./lib/api", () => ({
   createWorktreeAgentTab: vi.fn(),
   deleteWorktreeTab: vi.fn(),
   selectWorktreeTab: vi.fn(),
+  setWorktreeReviewer: vi.fn(),
+  fetchTracks: vi.fn(async () => null),
+  fetchTrackFile: vi.fn(),
+  saveTrackFile: vi.fn(),
+  signOffTrack: vi.fn(),
 }));
 
 import App from "./App";
@@ -146,8 +171,10 @@ import {
   createWorktreeAgentTab,
   connectWorktreeConversationStream,
   fetchActiveWorktrees,
+  fetchTracks,
   fetchWorktrees,
   refreshWorktreeAgentTerminal,
+  selectWorktreeTab,
   setWorktreeLabel,
   subscribeNotifications,
 } from "./lib/api";
@@ -1040,6 +1067,40 @@ describe("App create selection", () => {
     await waitFor(() => {
       expect(createWorktreeAgentTab).toHaveBeenCalledWith("feature/x", "codex");
     });
+  });
+
+  it("shows Tracks as the first tab, without swapping the worktree's pane", async () => {
+    const open = createWorktree("feature/x", {
+      mux: "\u2713",
+      agent: "idle",
+      agentName: "claude",
+      agentLabel: "Claude",
+      tabs: [
+        { tabId: "root", kind: "root", label: "Work", seq: null, sessionId: null, agent: "claude", createdAt: "t" },
+        { tabId: "reviewer", kind: "reviewer", label: "Reviewer · Codex", seq: null, sessionId: null, agent: "codex", createdAt: "t" },
+        { tabId: "terminal", kind: "shell", label: "Terminal", seq: null, sessionId: null, createdAt: "t" },
+      ],
+      activeTabId: "root",
+    });
+    vi.mocked(fetchWorktrees).mockResolvedValue([open]);
+
+    render(<App />);
+    await screen.findByTitle("feature/x");
+    const bar = within(document.querySelector(".tab-bar") as HTMLElement);
+    const labels = bar.getAllByRole("button").map((b) => b.textContent);
+    expect(labels.slice(0, 4)).toEqual(["Tracks", "Work", "Reviewer · Codex", "Terminal"]);
+    // The old Terminal | Tracks toggle is gone from the top bar.
+    expect(screen.getAllByRole("button", { name: "Tracks" })).toHaveLength(1);
+
+    fireEvent.click(bar.getByRole("button", { name: "Tracks" }));
+    await waitFor(() => expect(fetchTracks).toHaveBeenCalledWith("feature/x"));
+    expect(selectWorktreeTab).not.toHaveBeenCalled();
+
+    // Back to the tab already in the pane: no swap either.
+    fireEvent.click(bar.getByRole("button", { name: "Work" }));
+    expect(selectWorktreeTab).not.toHaveBeenCalled();
+    fireEvent.click(bar.getByRole("button", { name: "Reviewer · Codex" }));
+    await waitFor(() => expect(selectWorktreeTab).toHaveBeenCalledWith("feature/x", "reviewer"));
   });
 
   it("offers New session but not Fork for a custom-agent worktree", async () => {

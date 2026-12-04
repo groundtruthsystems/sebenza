@@ -6,6 +6,9 @@ import BaseDialog from "./BaseDialog";
 import Btn from "./Btn";
 import Toggle from "./Toggle";
 import type { ProjectSummary } from "./types";
+import AgentPicker from "./AgentPicker";
+import { pairProblem } from "./agentPair";
+import { solutionApi, type AgentProfile, type FactoryAgent } from "./solutionApi";
 
 /** One row of the fan-out. `key` is local only — the server never sees it. */
 export interface TargetDraft {
@@ -25,6 +28,11 @@ export interface ConvertTarget {
   /** The reviewed system instruction; absent, the server drafts one at convert time (or launches with the item note and `prompt` when it cannot). */
   systemInstruction?: string;
   architectFirst?: boolean;
+  /** The work agent; absent uses the project's default agent. */
+  agentId?: string;
+  agentModel?: string;
+  /** The reviewer/test agent; absent uses the configured project reviewer. */
+  reviewer?: AgentProfile;
 }
 
 /** The system agent's instruction for one row, as drafted and as edited.
@@ -118,6 +126,25 @@ export default function ConvertDraftDialog({
   const [outcome, setOutcome] = useState<ConvertInstructionsResponse | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [draftingError, setDraftingError] = useState("");
+  /** One work/reviewer pair for every worktree in this wave; unset, the
+   *  daemon uses the project's default agent and the project reviewer. */
+  const [pairOpen, setPairOpen] = useState(false);
+  const [pairAgents, setPairAgents] = useState<FactoryAgent[]>([]);
+  const [work, setWork] = useState<AgentProfile | null>(null);
+  const [reviewer, setReviewer] = useState<AgentProfile | null>(null);
+  const pairIssue = work && reviewer ? pairProblem(work, reviewer) : null;
+
+  const togglePair = () => {
+    setPairOpen((open) => !open);
+    if (pairAgents.length > 0) return;
+    void Promise.all([solutionApi.agents(), solutionApi.config()])
+      .then(([agents, config]) => {
+        setPairAgents(agents.agents);
+        setWork((w) => w ?? config.effective.designer);
+        setReviewer((r) => r ?? config.effective.projectReviewer);
+      })
+      .catch(() => undefined);
+  };
 
   useEffect(() => {
     const el = firstBranch.current;
@@ -204,7 +231,7 @@ export default function ConvertDraftDialog({
       <form
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          if (!canConvert) return;
+          if (!canConvert || pairIssue) return;
           onconvert(
             targets.map((t) => {
               const { projectPath, branch, baseBranch, prompt } = t;
@@ -220,6 +247,13 @@ export default function ConvertDraftDialog({
                 // The reviewed instruction, exactly as the operator left it.
                 ...(text ? { systemInstruction: text } : {}),
                 ...(instruction ? { architectFirst: instruction.architectFirst } : {}),
+                ...(pairOpen && work
+                  ? {
+                      agentId: work.agent,
+                      ...(work.model ? { agentModel: work.model } : {}),
+                    }
+                  : {}),
+                ...(pairOpen && reviewer ? { reviewer } : {}),
               };
             }),
           );
@@ -388,6 +422,30 @@ export default function ConvertDraftDialog({
           </p>
         )}
 
+        <div className="mb-4">
+          <button
+            type="button"
+            className="text-[11px] text-accent hover:underline"
+            aria-expanded={pairOpen}
+            onClick={togglePair}
+          >
+            {pairOpen ? "Use the default agents" : "Choose the work and reviewer agents"}
+          </button>
+          {pairOpen && (
+            <div aria-label="Worktree agents" className="mt-2 flex flex-col gap-2">
+              <AgentPicker label="Work agent" agents={pairAgents} value={work} onChange={setWork} />
+              <AgentPicker
+                label="Reviewer / test agent"
+                agents={pairAgents}
+                value={reviewer}
+                reviewer
+                onChange={setReviewer}
+              />
+              {pairIssue && <p className="text-[11px] text-warning">{pairIssue}</p>}
+            </div>
+          )}
+        </div>
+
         <div className="flex justify-end gap-2 mt-4">
           {draftId && (
             <Btn
@@ -408,7 +466,7 @@ export default function ConvertDraftDialog({
             type="submit"
             variant="cta"
             className="flex items-center gap-1.5"
-            disabled={!canConvert}
+            disabled={!canConvert || pairIssue !== null}
           >
             {loading && <span className="spinner"></span>}
             Create {targets.length} worktree{targets.length === 1 ? "" : "s"}

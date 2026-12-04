@@ -15,6 +15,7 @@ import {
   BranchListResponseSchema,
   CiLogsResponseSchema,
   CreateAgentTabRequestSchema,
+  WorktreeAgentProfileSchema,
   CreateTabResponseSchema,
   CreateWorktreeRequestSchema,
   CreateWorktreeResponseSchema,
@@ -137,6 +138,7 @@ export const apiPaths = {
   createWorktreeTab: "/api/worktrees/:name/tabs",
   createWorktreeShellTab: "/api/worktrees/:name/shell",
   createWorktreeAgentTab: "/api/worktrees/:name/agent-tabs",
+  setWorktreeReviewer: "/api/worktrees/:name/reviewer",
   selectWorktreeTab: "/api/worktrees/:name/tabs/:tabId/select",
   deleteWorktreeTab: "/api/worktrees/:name/tabs/:tabId",
   mergeWorktree: "/api/worktrees/:name/merge",
@@ -489,6 +491,16 @@ export const apiContract = c.router(
       body: CreateAgentTabRequestSchema,
       responses: {
         201: CreateTabResponseSchema,
+        ...commonErrorResponses,
+      },
+    },
+    setWorktreeReviewer: {
+      method: "PUT",
+      path: apiPaths.setWorktreeReviewer,
+      pathParams: WorktreeNameParamsSchema,
+      body: WorktreeAgentProfileSchema,
+      responses: {
+        200: CreateTabResponseSchema,
         ...commonErrorResponses,
       },
     },

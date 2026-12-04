@@ -748,9 +748,13 @@ def cmd_review(args, stdin, cwd):
     env = clean_env()
     env["SEBENZA_WORKTREE_PATH"] = link.ws.root
     try:
-        res = subprocess.run([link.agentctl, "review", "--level", args.level, "--track", args.track],
-                             capture_output=True, text=True, env=env, cwd=link.ws.root,
-                             timeout=args.timeout + 30)
+        # agentctl picks the wait itself unless told: longer when the
+        # worktree's reviewer pane runs the review rather than a headless job.
+        argv = [link.agentctl, "review", "--level", args.level, "--track", args.track]
+        if args.timeout is not None:
+            argv += ["--timeout", str(args.timeout)]
+        res = subprocess.run(argv, capture_output=True, text=True, env=env, cwd=link.ws.root,
+                             timeout=(args.timeout or 3600) + 30)
     except (OSError, subprocess.SubprocessError) as exc:
         raise InboxError(UNREACHABLE, f"agentctl review failed: {type(exc).__name__}")
     try:
@@ -1157,7 +1161,7 @@ def build_parser():
     v = sub.add_parser("review", help="independent design or code review of this worktree")
     v.add_argument("--level", choices=["design", "code"], required=True)
     v.add_argument("--track", required=True)
-    v.add_argument("--timeout", type=int, default=900)
+    v.add_argument("--timeout", type=int, default=None)
     v.add_argument("--local", action="store_true",
                    help="record an in-session review (unlinked worktree; not independent)")
     v.add_argument("--verdict", help="with --local: agreed or changes")

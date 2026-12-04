@@ -9,8 +9,9 @@
 
 use crate::adapters::terminal::TerminalManager;
 use crate::domain::inbox_events::WorktreeKey;
-use crate::server::{resolve_terminal_target, submit_delay_for_branch};
+use crate::server::{resolve_terminal_target, submit_delay_for_agent, submit_delay_for_branch};
 use crate::services::project_manager::ProjectManager;
+use common::domain::solution::AgentProfile;
 use common::services::resolution_delivery::PaneSink;
 use std::sync::Arc;
 
@@ -63,9 +64,70 @@ impl PaneSink for TmuxPaneSink {
             return Err(format!("{} has no agent pane", worktree.branch));
         }
         let delay = submit_delay_for_branch(&app, &worktree.branch);
-        // Pane 0 is the agent's, as for the conversion's initial prompt.
+        // The work agent's own pane, even while another tab (the reviewer, a
+        // shell) is on-screen; pane 0 for a worktree whose root pane is not
+        // recorded yet.
+        if let Some(pane) = app.lifecycle().work_pane_id(&worktree.branch) {
+            return self.terminal.send_prompt_to_pane(&pane, text, delay);
+        }
         self.terminal
             .send_prompt(&resolved.attach_target, text, 0, None, delay)
+    }
+}
+
+/// A worktree's own work/reviewer pair and its reviewer pane, as the project
+/// review service needs them. A trait so the service can be tested without
+/// tmux.
+pub trait ReviewerPanes: Send + Sync {
+    /// The worktree's work agent and reviewer/test agent, from its meta.
+    fn pair(&self, project: &str, branch: &str) -> Option<(AgentProfile, Option<AgentProfile>)>;
+    /// Paste `text` into the worktree's live reviewer pane and submit it.
+    fn send(&self, project: &str, branch: &str, text: &str) -> Result<(), String>;
+}
+
+/// [`ReviewerPanes`] over the registered projects' tmux sessions.
+pub struct TmuxReviewerPanes {
+    manager: Arc<ProjectManager>,
+    terminal: Arc<TerminalManager>,
+}
+
+impl TmuxReviewerPanes {
+    pub fn new(manager: Arc<ProjectManager>, terminal: Arc<TerminalManager>) -> Self {
+        Self { manager, terminal }
+    }
+
+    fn app(&self, project: &str) -> Option<Arc<crate::services::project_manager::ProjectApp>> {
+        self.manager
+            .list()
+            .into_iter()
+            .find(|app| app.path == project)
+    }
+}
+
+impl ReviewerPanes for TmuxReviewerPanes {
+    fn pair(&self, project: &str, branch: &str) -> Option<(AgentProfile, Option<AgentProfile>)> {
+        let app = self.app(project)?;
+        if app.lifecycle().is_main_branch(branch) {
+            return None;
+        }
+        app.lifecycle().worktree_agents(branch)
+    }
+
+    fn send(&self, project: &str, branch: &str, text: &str) -> Result<(), String> {
+        let app = self
+            .app(project)
+            .ok_or_else(|| format!("no registered project at {project}"))?;
+        let pane = app
+            .lifecycle()
+            .reviewer_pane_id(branch)
+            .ok_or_else(|| format!("{branch} has no live reviewer pane"))?;
+        let delay = app
+            .lifecycle()
+            .worktree_agents(branch)
+            .and_then(|(_, r)| r)
+            .map(|r| submit_delay_for_agent(&app, &r.agent))
+            .unwrap_or(0);
+        self.terminal.send_prompt_to_pane(&pane, text, delay)
     }
 }
 

@@ -397,6 +397,12 @@ impl TmuxGateway {
         Ok(())
     }
 
+    /// Whether a pane id (`%N`) still names a live pane.
+    pub fn pane_exists(&self, pane_id: &str) -> bool {
+        let (out, _e, code) = run_tmux(&["display-message", "-p", "-t", pane_id, "#{pane_id}"]);
+        code == 0 && out.trim() == pane_id
+    }
+
     /// Remove a pane, tolerating an already-gone pane.
     pub fn kill_pane(&self, target: &str) -> Result<(), String> {
         let (_o, stderr, code) = run_tmux(&["kill-pane", "-t", target]);

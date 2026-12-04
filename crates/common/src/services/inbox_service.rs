@@ -2821,6 +2821,8 @@ mod tests {
         (
             draft.id,
             ConversionTarget {
+                agent_model: None,
+                reviewer: None,
                 project_path: "/code/acme".into(),
                 branch: branch.into(),
                 base_branch: None,
@@ -3032,6 +3034,8 @@ mod tests {
         .expect("write");
 
         let target = ConversionTarget {
+            agent_model: None,
+            reviewer: None,
             project_path: "/code/acme".into(),
             branch: "x".into(),
             base_branch: None,
@@ -3165,6 +3169,8 @@ mod collaboration_tests {
     /// Record a created conversion of `id` into `project`/`branch` at `path`.
     fn convert_into(f: &Fixture, id: &str, project: &str, branch: &str, path: &str) {
         let target = ConversionTarget {
+            agent_model: None,
+            reviewer: None,
             project_path: project.into(),
             branch: branch.into(),
             base_branch: None,
@@ -3849,6 +3855,8 @@ mod collaboration_tests {
         let f = fixture();
         let id = f.svc.create("Idea").expect("create").id;
         let target = ConversionTarget {
+            agent_model: None,
+            reviewer: None,
             project_path: "/code/acme-demo".into(),
             branch: "feat-x".into(),
             base_branch: None,
@@ -4212,6 +4220,8 @@ mod resolution_tests {
 
     fn convert_into(f: &Fixture, id: &str, project: &str, branch: &str) {
         let target = ConversionTarget {
+            agent_model: None,
+            reviewer: None,
             project_path: project.into(),
             branch: branch.into(),
             base_branch: None,

@@ -232,6 +232,11 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
         factory.clone(),
         std::env::temp_dir().join(format!("sebenza-review-snapshots-{}", std::process::id())),
     ));
+    // Worktrees with their own reviewer/test agent are reviewed in its pane.
+    reviews.set_reviewer_panes(Arc::new(services::pane_delivery::TmuxReviewerPanes::new(
+        manager.clone(),
+        terminal.clone(),
+    )));
     let state = AppState {
         manager,
         terminal,

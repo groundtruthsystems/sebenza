@@ -19,6 +19,7 @@ import MigrationBanner from "./lib/MigrationBanner";
 import OperatorLogins from "./lib/OperatorLogins";
 import Toggle from "./lib/Toggle";
 import TabBar from "./lib/TabBar";
+import ReviewerDialog from "./lib/ReviewerDialog";
 import { agentCan } from "./lib/agent-capabilities";
 import DiffDialog from "./lib/DiffDialog";
 import TracksBoard from "./lib/TracksBoard";
@@ -51,6 +52,7 @@ import {
   api,
   createWorktreeTab,
   createWorktreeAgentTab,
+  setWorktreeReviewer,
   createWorktreeShellTab,
   deleteWorktreeTab,
   fetchActiveWorktrees,
@@ -123,8 +125,13 @@ export default function App() {
   const [pendingCreateCount, setPendingCreateCount] = useState(0);
   const [pendingCreateBranchHint, setPendingCreateBranchHint] = useState<string | null>(null);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  // "tracks" while the Tracks tab (client-side, first in the tab bar) is on
+  // show; otherwise the worktree's active tmux tab is.
   const [viewMode, setViewMode] = useState<"terminal" | "tracks">("terminal");
-  // Land on the terminal when switching worktrees.
+  const [reviewerDialogBranch, setReviewerDialogBranch] = useState<string | null>(null);
+  const [reviewerSaving, setReviewerSaving] = useState(false);
+  const [reviewerError, setReviewerError] = useState("");
+  // Land on the work agent when switching worktrees.
   useEffect(() => {
     setViewMode("terminal");
   }, [selectedBranch]);
@@ -849,6 +856,9 @@ export default function App() {
   async function handleSelectTab(tabId: string): Promise<void> {
     const branch = selectedBranch;
     if (!branch || tabBusy) return;
+    setViewMode("terminal");
+    // Leaving Tracks for the tab already in the pane needs no swap.
+    if (selectedWorktree?.activeTabId === tabId) return;
     setTabBusy(true);
     try {
       await selectWorktreeTab(branch, tabId);
@@ -871,6 +881,28 @@ export default function App() {
       error(`Failed to delete tab: ${errorMessage(err)}`);
     } finally {
       setTabBusy(false);
+    }
+  }
+
+  function openReviewerDialog(): void {
+    if (!selectedBranch) return;
+    setReviewerError("");
+    setReviewerDialogBranch(selectedBranch);
+  }
+
+  async function handleSetReviewer(reviewer: { agent: string; model?: string | null }) {
+    const branch = reviewerDialogBranch;
+    if (!branch) return;
+    setReviewerSaving(true);
+    setReviewerError("");
+    try {
+      await setWorktreeReviewer(branch, reviewer);
+      setReviewerDialogBranch(null);
+      await refresh();
+    } catch (err) {
+      setReviewerError(errorMessage(err));
+    } finally {
+      setReviewerSaving(false);
     }
   }
 
@@ -1306,36 +1338,59 @@ export default function App() {
             onReviewsClick={(pr) => setCommentReviewPr(pr)}
             onbellopen={() => useStore.getState().clearUnread()}
             onnotificationselect={handleSelectWorktree}
-            activeView={viewMode}
-            onviewchange={setViewMode}
             archiving={isSelectedArchiving}
           />
 
-          {viewMode === "tracks" && selectedWorktree ? (
-            <TracksBoard key={selectedBranch ?? ""} worktree={selectedWorktree} />
-          ) : showWebChat ? (
-            <MobileChatSurface
-              key={selectedBranch ?? ""}
-              worktree={selectedWorktree!}
-              supportsChat={supportsWorktreeChat(selectedWorktree)}
-              onConversationMessageSent={() => void refresh()}
+          {selectedWorktree && !selectedWorktree.creating && (
+            <TabBar
+              tabs={showTabBar ? selectedWorktree.tabs : []}
+              activeTabId={selectedWorktree.activeTabId}
+              clientTabs={[
+                { id: "tracks", label: "Tracks" },
+                // Without tmux tabs, the other view needs a tab of its own.
+                ...(showWebChat
+                  ? [{ id: "chat", label: "Chat" }]
+                  : canConnect
+                    ? []
+                    : [{ id: "overview", label: "Worktree" }]),
+              ]}
+              activeClientTabId={
+                viewMode === "tracks"
+                  ? "tracks"
+                  : showWebChat
+                    ? "chat"
+                    : canConnect
+                      ? null
+                      : "overview"
+              }
+              agents={config.agents}
+              busy={tabBusy}
+              canFork={canFork}
+              canAdd={showTabBar}
+              oncreate={handleCreateTab}
+              oncreateshell={handleCreateShellTab}
+              oncreateagent={handleCreateAgentTab}
+              onselect={handleSelectTab}
+              ondelete={handleDeleteTab}
+              onselectclient={(id) => setViewMode(id === "tracks" ? "tracks" : "terminal")}
+              onsetreviewer={showTabBar && !isMainRepoSelected ? openReviewerDialog : undefined}
             />
+          )}
+          {selectedWorktree && viewMode === "tracks" && !selectedWorktree.creating && (
+            <TracksBoard key={selectedBranch ?? ""} worktree={selectedWorktree} />
+          )}
+          {showWebChat ? (
+            viewMode !== "tracks" && (
+              <MobileChatSurface
+                key={selectedBranch ?? ""}
+                worktree={selectedWorktree!}
+                supportsChat={supportsWorktreeChat(selectedWorktree)}
+                onConversationMessageSent={() => void refresh()}
+              />
+            )
           ) : canConnect ? (
-            <>
-              {showTabBar && selectedWorktree && (
-                <TabBar
-                  tabs={selectedWorktree.tabs}
-                  activeTabId={selectedWorktree.activeTabId}
-                  agents={config.agents}
-                  busy={tabBusy}
-                  canFork={canFork}
-                  oncreate={handleCreateTab}
-                  oncreateshell={handleCreateShellTab}
-                  oncreateagent={handleCreateAgentTab}
-                  onselect={handleSelectTab}
-                  ondelete={handleDeleteTab}
-                />
-              )}
+            // Kept mounted under Tracks so its websocket survives the switch.
+            <div className={viewMode === "tracks" ? "hidden" : "contents"}>
               <Terminal
                 key={selectedTerminalKey}
                 ref={terminalRef}
@@ -1349,8 +1404,8 @@ export default function App() {
                   if (selectedBranch) void handleRefreshAgentTerminal(selectedBranch);
                 }}
               />
-            </>
-          ) : selectedWorktree?.creating ? (
+            </div>
+          ) : viewMode === "tracks" && selectedWorktree && !selectedWorktree.creating ? null : selectedWorktree?.creating ? (
             <div className="flex-1 flex items-center justify-center px-6">
               <div className="flex flex-col items-center gap-3 text-center">
                 <span
@@ -1443,6 +1498,20 @@ export default function App() {
         </main>
         </div>
       </div>
+
+      {reviewerDialogBranch && (
+        <ReviewerDialog
+          branch={reviewerDialogBranch}
+          work={{
+            agent: worktrees.find((w) => w.branch === reviewerDialogBranch)?.agentName ?? "",
+          }}
+          initial={null}
+          loading={reviewerSaving}
+          error={reviewerError}
+          onconfirm={(r) => void handleSetReviewer(r)}
+          oncancel={() => setReviewerDialogBranch(null)}
+        />
+      )}
 
       {showCreateDialog && (
         <CreateWorktreeDialog

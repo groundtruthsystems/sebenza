@@ -283,7 +283,31 @@ impl TerminalManager {
             "{}:{}.{}",
             target.owner_session_name, target.window_name, pane_index
         );
+        self.paste_and_submit(&pane_target, text, preamble, submit_delay_ms)
+    }
 
+    /// Type a prompt into a pane by its tmux id (`%N`) and submit it. Works on
+    /// parked panes too, so a tab need not be on-screen to receive it.
+    pub fn send_prompt_to_pane(
+        &self,
+        pane_id: &str,
+        text: &str,
+        submit_delay_ms: u64,
+    ) -> Result<(), String> {
+        if !pane_id.starts_with('%') {
+            return Err(format!("{pane_id:?} is not a tmux pane id"));
+        }
+        self.paste_and_submit(pane_id, text, None, submit_delay_ms)
+    }
+
+    fn paste_and_submit(
+        &self,
+        pane_target: &str,
+        text: &str,
+        preamble: Option<&str>,
+        submit_delay_ms: u64,
+    ) -> Result<(), String> {
+        let pane_target = pane_target.to_string();
         if let Some(preamble) = preamble {
             tmux_exec(
                 &["send-keys", "-t", &pane_target, "-l", "--", preamble],

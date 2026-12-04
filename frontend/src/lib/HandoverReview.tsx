@@ -11,7 +11,16 @@ import { closeFullscreen, focusOpener, openFullscreen, useInboxRoute } from "./f
 import { renderDraftMarkdown } from "./inboxMarkdown";
 import ReviewControls, { focusRing } from "./ReviewControls";
 import { useHandoverReview } from "./reviewStore";
-import { ApiRefusal, type ChatThread, type HandoverCard, type SolutionApi } from "./solutionApi";
+import AgentPicker from "./AgentPicker";
+import { pairProblem } from "./agentPair";
+import {
+  ApiRefusal,
+  type AgentProfile,
+  type ChatThread,
+  type FactoryAgent,
+  type HandoverCard,
+  type SolutionApi,
+} from "./solutionApi";
 
 function message(e: unknown): string {
   if (e instanceof ApiRefusal) return e.code ? `${e.message} (${e.code})` : e.message;
@@ -40,6 +49,27 @@ export default function HandoverReview({
   /** The chat thread, or null while chat is unavailable (503): no entry point. */
   const [chat, setChat] = useState<ChatThread | null>(null);
   const [chatChecked, setChatChecked] = useState(false);
+  /** The worktree's agent pair, when the operator opens the picker; until
+   *  then the daemon uses the item's designer and project reviewer. */
+  const [pairOpen, setPairOpen] = useState(false);
+  const [pairAgents, setPairAgents] = useState<FactoryAgent[]>([]);
+  const [work, setWork] = useState<AgentProfile | null>(null);
+  const [reviewer, setReviewer] = useState<AgentProfile | null>(null);
+
+  const openPair = async () => {
+    setPairOpen((open) => !open);
+    if (pairOpen || work) return;
+    try {
+      const [agents, item] = await Promise.all([api.agents(), api.itemAgents(draftId)]);
+      setPairAgents(agents.agents);
+      setWork(item.effective?.designer ?? null);
+      setReviewer(item.effective?.projectReviewer ?? null);
+    } catch (e) {
+      setError(message(e));
+    }
+  };
+  const canApprove = h.status === "drafted" || h.status === "deferred";
+  const pairIssue = work && reviewer ? pairProblem(work, reviewer) : null;
 
   useEffect(() => {
     let live = true;
@@ -100,7 +130,20 @@ export default function HandoverReview({
       handover={h}
       designApprovalValid={designApprovalValid}
       busy={busy}
-      onapprove={() => void act(() => api.approveHandover(draftId, h.slug, h.instructionHash))}
+      onapprove={() => {
+        if (pairIssue) {
+          setError(pairIssue);
+          return;
+        }
+        void act(() =>
+          pairOpen && work
+            ? api.approveHandover(draftId, h.slug, h.instructionHash, {
+                work,
+                ...(reviewer ? { reviewer } : {}),
+              })
+            : api.approveHandover(draftId, h.slug, h.instructionHash),
+        );
+      }}
       ondefer={() => void act(() => api.deferHandover(draftId, h.slug))}
       onreject={(reason, comment) =>
         void act(
@@ -109,6 +152,32 @@ export default function HandoverReview({
         )
       }
     />
+  );
+
+  const pairButton = (
+    <button
+      type="button"
+      className={`px-2 py-0.5 rounded border border-edge ${focusRing}`}
+      aria-expanded={pairOpen}
+      title="Choose the worktree's work agent and its reviewer/test agent"
+      onClick={() => void openPair()}
+    >
+      Agents
+    </button>
+  );
+
+  const pairPanel = pairOpen && (
+    <div aria-label="Worktree agents" className="flex flex-col gap-2 border border-edge rounded-md p-2">
+      <AgentPicker label="Work agent" agents={pairAgents} value={work} onChange={setWork} />
+      <AgentPicker
+        label="Reviewer / test agent"
+        agents={pairAgents}
+        value={reviewer}
+        reviewer
+        onChange={setReviewer}
+      />
+      {pairIssue && <p className="m-0 text-warning text-xs">{pairIssue}</p>}
+    </div>
   );
 
   const chatButton = chat ? (
@@ -193,12 +262,14 @@ export default function HandoverReview({
                 </button>
                 {fullButton}
                 {chatButton}
+                {canApprove && pairButton}
                 {controls}
               </>
             )}
             {full && <span className="text-muted">Open full screen</span>}
           </div>
         </div>
+        {!full && pairPanel}
         {!full && error && <p role="alert" className="m-0 text-danger">{error}</p>}
         {!full && chatPanel}
         {!full && body}
@@ -214,9 +285,11 @@ export default function HandoverReview({
             <div className="ml-auto flex flex-wrap gap-2">
               {fullButton}
               {chatButton}
+              {canApprove && pairButton}
               {controls}
             </div>
           </div>
+          {pairPanel}
           {error && <p role="alert" className="m-0 text-danger">{error}</p>}
           <div className="flex-1 min-h-0 flex gap-3">
             <div className="flex-1 min-h-0 flex flex-col">{body}</div>

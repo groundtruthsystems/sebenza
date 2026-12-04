@@ -29,6 +29,15 @@ pub fn read_worktree_meta(git_dir: &str) -> Option<WorktreeMeta> {
     Some(normalize_worktree_meta(meta))
 }
 
+/// The root tab's label: the work agent, or the main checkout's login shell.
+pub fn root_tab_label(agent: &str) -> &'static str {
+    if agent == crate::domain::model::MAIN_REPO_AGENT_SENTINEL {
+        "Terminal"
+    } else {
+        crate::domain::model::ROOT_TAB_LABEL
+    }
+}
+
 /// Backfill a single root tab for worktrees created before tabs existed, stamp
 /// the owning agent onto agent-bearing tabs written before that field existed,
 /// and normalize an empty/whitespace label to `None`.
@@ -49,7 +58,7 @@ fn normalize_worktree_meta(mut meta: WorktreeMeta) -> WorktreeMeta {
         let root_tab = WorktreeTab {
             tab_id: ROOT_TAB_ID.to_string(),
             kind: WorktreeTabKind::Root,
-            label: "Root".to_string(),
+            label: root_tab_label(&meta.agent).to_string(),
             seq: None,
             session_id,
             pane_id: None,
@@ -72,6 +81,10 @@ fn normalize_worktree_meta(mut meta: WorktreeMeta) -> WorktreeMeta {
         meta.tabs = Some(
             tabs.into_iter()
                 .map(|mut tab| {
+                    // Pre-pairing metas called the root tab "Root".
+                    if tab.kind == WorktreeTabKind::Root && tab.label == "Root" {
+                        tab.label = root_tab_label(&agent).to_string();
+                    }
                     if tab.agent.is_none() && tab.kind != WorktreeTabKind::Shell {
                         tab.agent = Some(agent.clone());
                     }
@@ -975,6 +988,27 @@ mod meta_normalization_tests {
         assert_eq!(by_id("fork-1").agent.as_deref(), Some("codex"));
         // ...but a shell runs no agent and must stay unstamped.
         assert_eq!(by_id("shell-1").agent, None);
+        // The old "Root" label reads as the work agent's tab.
+        assert_eq!(by_id("root").label, "Work");
+        // Metas from before work/reviewer pairs load without either field.
+        assert_eq!(meta.reviewer, None);
+        assert_eq!(meta.agent_model, None);
+    }
+
+    #[test]
+    fn reviewer_and_model_round_trip_and_are_omitted_when_unset() {
+        let mut meta: WorktreeMeta = serde_json::from_str(LEGACY_META_JSON).unwrap();
+        let json = serde_json::to_string(&meta).unwrap();
+        assert!(!json.contains("reviewer") && !json.contains("agentModel"));
+        meta.agent_model = Some("gpt-5".into());
+        meta.reviewer = Some(crate::domain::solution::AgentProfile::new(
+            "claude",
+            Some("claude-opus-5-5"),
+        ));
+        let back: WorktreeMeta =
+            serde_json::from_str(&serde_json::to_string(&meta).unwrap()).unwrap();
+        assert_eq!(back.agent_model.as_deref(), Some("gpt-5"));
+        assert_eq!(back.reviewer, meta.reviewer);
     }
 
     #[test]

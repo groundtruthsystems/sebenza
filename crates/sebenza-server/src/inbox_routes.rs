@@ -2088,6 +2088,8 @@ mod tests {
 
     fn convert_into(f: &Fixture, id: &str, project: &str, branch: &str, path: &str) {
         let target = crate::services::inbox_convert::ConversionTarget {
+            agent_model: None,
+            reviewer: None,
             project_path: project.into(),
             branch: branch.into(),
             base_branch: None,

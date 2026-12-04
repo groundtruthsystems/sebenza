@@ -218,3 +218,80 @@ describe("TabBar", () => {
     expect(props.ondelete).toHaveBeenCalledWith("agent-goose-1");
   });
 });
+
+describe("TabBar fixed tabs (Tracks | Work | Reviewer | Terminal)", () => {
+  const fixed = [
+    tab({ label: "Work" }),
+    tab({ tabId: "reviewer", kind: "reviewer", label: "Reviewer · Codex", agent: "codex" }),
+    tab({ tabId: "terminal", kind: "shell", label: "Terminal" }),
+    tab({ tabId: "fork-1", kind: "fork", label: "Fork 1", seq: 1 }),
+  ];
+
+  it("renders the Tracks client tab first and selects it without touching the worktree tabs", async () => {
+    const props = baseProps();
+    const onselectclient = vi.fn();
+    render(
+      <TabBar
+        {...props}
+        tabs={fixed}
+        clientTabs={[{ id: "tracks", label: "Tracks" }]}
+        onselectclient={onselectclient}
+      />,
+    );
+    const labels = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(labels.slice(0, 4)).toEqual(["Tracks", "Work", "Reviewer · Codex", "Terminal"]);
+    await userEvent.click(screen.getByRole("button", { name: "Tracks" }));
+    expect(onselectclient).toHaveBeenCalledWith("tracks");
+    expect(props.onselect).not.toHaveBeenCalled();
+  });
+
+  it("only lets the extra tabs be closed", () => {
+    render(<TabBar {...baseProps()} tabs={fixed} />);
+    expect(screen.queryByRole("button", { name: "Close Work" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close Reviewer · Codex" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Close Terminal" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close Fork 1" })).toBeTruthy();
+  });
+
+  it("highlights no worktree tab while a client tab is on show", () => {
+    render(
+      <TabBar
+        {...baseProps()}
+        tabs={fixed}
+        clientTabs={[{ id: "tracks", label: "Tracks" }]}
+        activeClientTabId="tracks"
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Tracks" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Work" }).closest(".tab-active")).toBeNull();
+  });
+
+  it("offers to set a reviewer after Work when there is none", async () => {
+    const onsetreviewer = vi.fn();
+    render(
+      <TabBar
+        {...baseProps()}
+        tabs={[tab({ label: "Work" }), tab({ tabId: "terminal", kind: "shell", label: "Terminal" })]}
+        onsetreviewer={onsetreviewer}
+      />,
+    );
+    const labels = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(labels.slice(0, 3)).toEqual(["Work", "Reviewer (set…)", "Terminal"]);
+    await userEvent.click(screen.getByRole("button", { name: "Reviewer (set…)" }));
+    expect(onsetreviewer).toHaveBeenCalled();
+  });
+
+  it("offers to change an existing reviewer from the + menu", async () => {
+    const onsetreviewer = vi.fn();
+    render(<TabBar {...baseProps()} tabs={fixed} onsetreviewer={onsetreviewer} />);
+    expect(screen.queryByRole("button", { name: "Reviewer (set…)" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "New tab" }));
+    await userEvent.click(screen.getByRole("button", { name: "Change reviewer…" }));
+    expect(onsetreviewer).toHaveBeenCalled();
+  });
+
+  it("hides the + menu when the worktree cannot take new tabs", () => {
+    render(<TabBar {...baseProps()} tabs={[]} canAdd={false} clientTabs={[{ id: "tracks", label: "Tracks" }]} />);
+    expect(screen.queryByRole("button", { name: "New tab" })).toBeNull();
+  });
+});

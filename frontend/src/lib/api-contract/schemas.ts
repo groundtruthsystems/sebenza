@@ -115,6 +115,12 @@ export const BranchListResponseSchema = z.object({
 
 export const WorktreeSourceSchema = z.enum(["ui", "oneshot"]);
 
+/** An agent and, optionally, the model it runs (`AgentProfile` in Rust). */
+export const WorktreeAgentProfileSchema = z.object({
+  agent: AgentIdSchema,
+  model: z.string().nullable().optional(),
+});
+
 export const CreateWorktreeRequestSchema = z.object({
   mode: WorktreeCreateModeSchema.optional(),
   branch: z.string().optional(),
@@ -122,6 +128,10 @@ export const CreateWorktreeRequestSchema = z.object({
   profile: z.string().optional(),
   agent: AgentIdSchema.optional(),
   agents: z.array(AgentIdSchema).min(1).optional(),
+  /** The work agent's model; unset uses the agent's default. */
+  agentModel: z.string().optional(),
+  /** The reviewer/test agent paired with the work agent. */
+  reviewer: WorktreeAgentProfileSchema.optional(),
   prompt: z.string().optional(),
   envOverrides: z.record(z.string()).optional(),
   source: WorktreeSourceSchema.optional(),
@@ -271,7 +281,7 @@ export const WorktreeTabSchema = z.object({
   tabId: z.string(),
   /** `agent` is a fresh session of any configured provider, unlike `fork` which
    *  continues the root conversation with the worktree's own agent. */
-  kind: z.enum(["root", "fork", "shell", "agent"]),
+  kind: z.enum(["root", "fork", "shell", "agent", "reviewer"]),
   label: z.string(),
   seq: z.number().nullable(),
   sessionId: z.string().nullable(),
@@ -1616,6 +1626,10 @@ export const ConversionTargetSchema = z.object({
   branch: z.string(),
   baseBranch: z.string().nullish(),
   agentId: z.string().nullish(),
+  /** The work agent's model; unset uses the agent's default. */
+  agentModel: z.string().nullish(),
+  /** The reviewer/test agent paired with the work agent. */
+  reviewer: WorktreeAgentProfileSchema.nullish(),
   prompt: z.string(),
   systemInstruction: z.string().nullish(),
   architectFirst: z.boolean().optional(),

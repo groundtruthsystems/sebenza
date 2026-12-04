@@ -76,6 +76,8 @@ fn reviewer_reply(verdict: &str, findings: &[(&str, &str)]) -> String {
 
 fn record_conversion(d: &Daemon, item: &str, project: &Path, worktree: &Path, branch: &str) {
     let target = ConversionTarget {
+        agent_model: None,
+        reviewer: None,
         project_path: project.to_string_lossy().to_string(),
         branch: branch.into(),
         base_branch: None,
@@ -475,4 +477,181 @@ async fn unlinked_and_foreign_worktrees_are_not_reviewed_by_the_daemon() {
     assert_eq!(code, 1, "{out}");
     assert_eq!(out["httpStatus"], 403);
     assert!(logged(&s.log, "argv.").is_empty(), "no reviewer ran");
+}
+
+/// A worktree whose meta pairs claude (opus) with a codex reviewer, and a
+/// "pane" that records what was pasted into it.
+#[derive(Default)]
+struct FakePanes {
+    sent: std::sync::Mutex<Vec<String>>,
+}
+
+impl crate::services::pane_delivery::ReviewerPanes for FakePanes {
+    fn pair(
+        &self,
+        _project: &str,
+        _branch: &str,
+    ) -> Option<(
+        common::domain::solution::AgentProfile,
+        Option<common::domain::solution::AgentProfile>,
+    )> {
+        use common::domain::solution::AgentProfile;
+        Some((
+            AgentProfile::new("claude", Some("claude-opus-5-5")),
+            Some(AgentProfile::new("codex", None)),
+        ))
+    }
+
+    fn send(&self, _project: &str, _branch: &str, text: &str) -> Result<(), String> {
+        self.sent.lock().unwrap().push(text.to_string());
+        Ok(())
+    }
+}
+
+/// Run `sebenza-agentctl review-verdict` as the reviewer pane would.
+async fn agentctl_verdict(s: &Setup, job: &str, verdict: &str) -> (i32, serde_json::Value) {
+    let script = s.ctl_dir.join("sebenza-agentctl.py");
+    let wt = s.worktree.clone();
+    let file = s.dir.join(format!("verdict-{job}.json"));
+    std::fs::write(&file, verdict).unwrap();
+    let job = job.to_string();
+    tokio::task::spawn_blocking(move || {
+        let out = Command::new("python3")
+            .arg(&script)
+            .args(["review-verdict", "--job", &job, "--file"])
+            .arg(&file)
+            .current_dir(&wt)
+            .env("SEBENZA_WORKTREE_PATH", &wt)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        (
+            out.status.code().unwrap_or(-1),
+            serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text)),
+        )
+    })
+    .await
+    .unwrap()
+}
+
+/// Wait for the review request to reach the fake pane; return its job id.
+async fn pasted_job(panes: &FakePanes) -> (String, String) {
+    for _ in 0..200 {
+        if let Some(text) = panes.sent.lock().unwrap().first().cloned() {
+            let id = text
+                .lines()
+                .next()
+                .and_then(|l| l.strip_prefix("SEBENZA REVIEW JOB "))
+                .expect("header line")
+                .to_string();
+            return (id, text);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("nothing reached the reviewer pane");
+}
+
+// A worktree with its own reviewer pane is reviewed there: the request is
+// pasted into the pane, the verdict comes back through agentctl, and the
+// round is recorded with the worktree's own reviewer. A late verdict is refused.
+#[tokio::test]
+async fn a_paired_worktree_is_reviewed_in_its_reviewer_pane() {
+    let d = Daemon::start().await;
+    let s = setup(&d, "pane1", &[], &[]).await;
+    let panes = std::sync::Arc::new(FakePanes::default());
+    d.state.reviews.set_reviewer_panes(panes.clone());
+
+    let review = {
+        let wt = s.worktree.clone();
+        let s = Setup {
+            item: s.item.clone(),
+            worktree: s.worktree.clone(),
+            ctl_dir: s.ctl_dir.clone(),
+            log: s.log.clone(),
+            dir: s.dir.clone(),
+        };
+        tokio::spawn(async move { agentctl_review(&s, &wt, "code").await })
+    };
+    let (job, text) = pasted_job(&panes).await;
+    assert!(
+        text.contains("LEVEL: code") && text.contains(TRACK),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("review-verdict --job {job}")),
+        "{text}"
+    );
+    assert!(
+        logged(&s.log, "argv.").is_empty(),
+        "no headless reviewer ran"
+    );
+
+    let (code, body) = agentctl_verdict(
+        &s,
+        &job,
+        &reviewer_reply("changes", &[("F-1", "phase-1-task-1")]),
+    )
+    .await;
+    assert_eq!(code, 0, "{body}");
+    let (code, done) = review.await.unwrap();
+    assert_eq!(code, 0, "{done}");
+    assert_eq!(done["mode"], "pane");
+    assert_eq!(done["status"], "succeeded");
+    assert_eq!(
+        done["reviewer"]["agent"], "codex",
+        "the worktree's own reviewer"
+    );
+    assert_eq!(done["findings"][0]["task"], "phase-1-task-1");
+    let events = d.store.read_events(&s.item).unwrap();
+    assert_eq!(
+        rounds_used(&events, ReviewLevel::Code, &scope(&s)),
+        1,
+        "the round is recorded on the item"
+    );
+
+    let (code, late) = agentctl_verdict(&s, &job, &reviewer_reply("agreed", &[])).await;
+    assert_ne!(code, 0, "{late}");
+    assert_eq!(late["code"], "not_waiting");
+}
+
+// An invalid verdict can be corrected and resent; an edited tree voids the
+// round even when the pane says "agreed".
+#[tokio::test]
+async fn a_pane_verdict_is_validated_and_an_edited_tree_voids_it() {
+    let d = Daemon::start().await;
+    let s = setup(&d, "pane2", &[], &[]).await;
+    let panes = std::sync::Arc::new(FakePanes::default());
+    d.state.reviews.set_reviewer_panes(panes.clone());
+    let review = {
+        let wt = s.worktree.clone();
+        let s = Setup {
+            item: s.item.clone(),
+            worktree: s.worktree.clone(),
+            ctl_dir: s.ctl_dir.clone(),
+            log: s.log.clone(),
+            dir: s.dir.clone(),
+        };
+        tokio::spawn(async move { agentctl_review(&s, &wt, "design").await })
+    };
+    let (job, _) = pasted_job(&panes).await;
+
+    let (code, bad) = agentctl_verdict(&s, &job, "{\"role\": \"coordinator\"}").await;
+    assert_ne!(code, 0);
+    assert_eq!(bad["code"], "invalid_verdict", "{bad}");
+
+    std::fs::write(s.worktree.join("src/main.rs"), "fn main() { edited() }\n").unwrap();
+    let (code, voided) = agentctl_verdict(&s, &job, &reviewer_reply("agreed", &[])).await;
+    assert_eq!(code, 5, "{voided}");
+    assert_eq!(voided["status"], "voided");
+    let (code, done) = review.await.unwrap();
+    assert_eq!(
+        (code, done["status"].as_str()),
+        (5, Some("voided")),
+        "{done}"
+    );
+    let events = d.store.read_events(&s.item).unwrap();
+    assert_eq!(
+        rounds_used(&events, ReviewLevel::ProjectDesign, &scope(&s)),
+        0
+    );
 }

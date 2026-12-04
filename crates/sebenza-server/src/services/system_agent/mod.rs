@@ -1471,6 +1471,8 @@ mod tests {
         h.inbox.set_request_observer(h.svc.observer());
         let draft = h.item("Importer");
         let target = ConversionTarget {
+            agent_model: None,
+            reviewer: None,
             project_path: "/repos/acme-demo".into(),
             branch: "feat/importer".into(),
             base_branch: None,

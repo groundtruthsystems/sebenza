@@ -175,8 +175,21 @@ export const solutionApi = {
   draftHandovers: (id: string) => call("POST", `${item(id)}/handover/draft`, {}, true),
   editHandover: (id: string, slug: string, content: string, expectedHash: string) =>
     call<{ instructionHash: string }>("PUT", `${item(id)}/handover/${slug}`, { content, expectedHash }, true),
-  approveHandover: (id: string, slug: string, instructionHash: string) =>
-    call("POST", `${item(id)}/handover/${slug}/approve`, { instructionHash }, true),
+  /** Approve and create the worktree. `agents` picks its work and
+   *  reviewer/test agents; unset ones default to the item's designer and
+   *  project reviewer. */
+  approveHandover: (
+    id: string,
+    slug: string,
+    instructionHash: string,
+    agents?: { work?: AgentProfile; reviewer?: AgentProfile },
+  ) =>
+    call(
+      "POST",
+      `${item(id)}/handover/${slug}/approve`,
+      { instructionHash, ...(agents ?? {}) },
+      true,
+    ),
   deferHandover: (id: string, slug: string) => call("POST", `${item(id)}/handover/${slug}/defer`, {}, true),
   /** A handover's chat thread; 503 (`chat_unavailable`) while chat is off. */
   chat: (id: string, slug: string) =>

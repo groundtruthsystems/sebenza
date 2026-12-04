@@ -270,6 +270,12 @@ pub async fn edit_handover(
 pub struct ApproveBody {
     /// The instruction hash the operator was shown.
     pub instruction_hash: String,
+    /// The worktree's work agent; defaults to the item's designer.
+    #[serde(default)]
+    pub work: Option<common::domain::solution::AgentProfile>,
+    /// The worktree's reviewer/test agent; defaults to the project reviewer.
+    #[serde(default)]
+    pub reviewer: Option<common::domain::solution::AgentProfile>,
 }
 
 /// `POST /api/inbox/{id}/handover/{project}/approve` — operator only;
@@ -284,7 +290,11 @@ pub async fn approve_handover(
     let svc = state.solution.clone();
     Ok(Json(
         tokio::task::spawn_blocking(move || {
-            svc.approve_handover(&id, &project, &body.instruction_hash, class)
+            let agents = crate::services::solution::HandoverAgents {
+                work: body.work,
+                reviewer: body.reviewer,
+            };
+            svc.approve_handover(&id, &project, &body.instruction_hash, agents, class)
         })
         .await
         .map_err(|_| ApiError::new(500, "task panicked".into()))??,
@@ -454,6 +464,39 @@ pub async fn poll_review(
         .job(&job)
         .ok_or_else(|| ApiError::new(404, format!("no review job {job}")))?;
     Ok(Json(serde_json::to_value(job).unwrap_or_default()))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerdictBody {
+    pub worktree_path: String,
+    pub branch: String,
+    /// The reviewer's JSON verdict object, as text.
+    pub verdict: String,
+}
+
+/// `POST /api/runtime/review/{job}/verdict` — `sebenza-agentctl
+/// review-verdict`: a worktree's reviewer pane answers a pane-mode review.
+pub async fn submit_review_verdict(
+    State(state): State<AppState>,
+    Path(job): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<VerdictBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use crate::services::project_review::VerdictError as V;
+    control_only(&headers)?;
+    let reviews = state.reviews.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        reviews.submit_verdict(&job, &body.worktree_path, &body.branch, &body.verdict)
+    })
+    .await
+    .map_err(|_| ApiError::new(500, "task panicked".into()))?
+    .map_err(|e| match e {
+        V::NotWaiting(_) => ApiError::coded(409, "not_waiting", e.to_string()),
+        V::WrongWorktree(_) => ApiError::coded(403, "wrong_worktree", e.to_string()),
+        V::Invalid(_) => ApiError::coded(400, "invalid_verdict", e.to_string()),
+    })?;
+    Ok(Json(serde_json::to_value(done).unwrap_or_default()))
 }
 
 /// `GET /api/factory/agents` — agents for the pickers: installed, and how

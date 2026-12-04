@@ -106,7 +106,15 @@ def build_parser():
     review = subparsers.add_parser("review", help="ask the daemon for an independent review of this worktree")
     review.add_argument("--level", choices=["design", "code"], required=True)
     review.add_argument("--track", required=True, help="the track id under .ai/sebenza/tracks/")
-    review.add_argument("--timeout", type=int, default=900, help="seconds to wait for the verdict")
+    review.add_argument("--timeout", type=int, default=None,
+                        help="seconds to wait for the verdict (default 900, or 3600 when the worktree's reviewer pane runs it)")
+
+    # The worktree's reviewer/test agent answers a review routed to its pane.
+    # The daemon checks the job is waiting on this worktree and that the tree
+    # did not change; it records the round, not the reviewer.
+    verdict = subparsers.add_parser("review-verdict", help="submit the verdict of a review routed to this worktree's reviewer pane")
+    verdict.add_argument("--job", required=True, help="the job id from the SEBENZA REVIEW JOB header")
+    verdict.add_argument("--file", required=True, help="a file holding the JSON verdict object, or - for stdin")
 
     # The daemon owns completion: it records the event and the review job,
     # then marks the track done in tracks.json. Skills never write `done`.
@@ -447,7 +455,10 @@ def send_review(args, control_env, sleep=None, clock=None):
         code = job.get("code", "")
         print(json.dumps({"status": "refused", "httpStatus": status, "code": code, "error": job.get("error", "")}))
         return REVIEW_EXIT.get(code, 1)
-    deadline = clock() + args.timeout
+    timeout = args.timeout
+    if timeout is None:
+        timeout = 3600 if job.get("mode") == "pane" else 900
+    deadline = clock() + timeout
     while job.get("status") == "running" and clock() < deadline:
         sleep(2)
         status, polled = http_json(review_url(control_env, f"/{job['jobId']}"), control_env)
@@ -463,6 +474,25 @@ def send_review(args, control_env, sleep=None, clock=None):
     if job.get("status") == "voided":
         return REVIEW_EXIT["voided"]
     return 1
+
+
+def send_review_verdict(args, control_env):
+    """Submit a reviewer pane's verdict; print the recorded job."""
+    try:
+        text = sys.stdin.read() if args.file == "-" else open(args.file, encoding="utf-8").read()
+    except OSError as error:
+        print(json.dumps({"status": "refused", "error": f"cannot read {args.file}: {error}"}))
+        return 1
+    status, body = http_json(review_url(control_env, f"/{urllib.parse.quote(args.job, safe='')}/verdict"),
+                             control_env, {
+                                 "worktreePath": resolve_worktree_path(),
+                                 "branch": control_env["SEBENZA_BRANCH"],
+                                 "verdict": text,
+                             })
+    print(json.dumps(body, indent=2))
+    if status != 200:
+        return 1
+    return REVIEW_EXIT["voided"] if body.get("status") == "voided" else 0
 
 
 def main():
@@ -490,6 +520,9 @@ def main():
 
     if parsed.command == "review":
         return send_review(parsed, control_env)
+
+    if parsed.command == "review-verdict":
+        return send_review_verdict(parsed, control_env)
 
     if parsed.command == "complete":
         return send_complete(parsed, control_env)

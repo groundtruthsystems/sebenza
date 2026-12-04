@@ -30,8 +30,6 @@ export default function TopBar({
   ondirtyclick,
   onbellopen,
   onnotificationselect,
-  activeView = "terminal",
-  onviewchange,
   archiving = false,
 }: {
   name: string | null;
@@ -50,8 +48,6 @@ export default function TopBar({
   ondirtyclick?: () => void;
   onbellopen?: () => void;
   onnotificationselect?: (branch: string) => void;
-  activeView?: "terminal" | "tracks";
-  onviewchange?: (view: "terminal" | "tracks") => void;
   archiving?: boolean;
 }) {
   const launchers = useStore((s) => s.config.launchers);
@@ -265,24 +261,6 @@ export default function TopBar({
 
         {/* Right: action buttons (pinned, vertically centered) */}
         <div className="shrink-0 flex gap-2 items-center px-4">
-          {worktree && onviewchange && (
-            <div className="flex rounded-md border border-edge overflow-hidden mr-1">
-              {(["terminal", "tracks"] as const).map((view) => (
-                <button
-                  key={view}
-                  type="button"
-                  className={`px-2.5 py-1 text-[11px] cursor-pointer transition-colors ${
-                    activeView === view
-                      ? "bg-active text-primary"
-                      : "bg-surface text-muted hover:bg-hover hover:text-primary"
-                  }`}
-                  onClick={() => onviewchange(view)}
-                >
-                  {view === "terminal" ? (isMobile ? "Term" : "Terminal") : "Tracks"}
-                </button>
-              ))}
-            </div>
-          )}
           {worktree && (
             <>
               {worktree.mux === "✓" && (

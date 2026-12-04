@@ -68,6 +68,8 @@ impl ConversionRunner for ServerConversionRunner {
             profile: None,
             agent: target.agent_id.clone(),
             agents: None,
+            agent_model: target.agent_model.clone(),
+            reviewer: target.reviewer.clone(),
             env_overrides: None,
             source: None,
             oneshot: None,

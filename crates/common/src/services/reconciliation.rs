@@ -323,6 +323,8 @@ mod tests {
             }]),
             active_tab_id: Some("root".to_string()),
             fork_counter: Some(0),
+            agent_model: None,
+            reviewer: None,
         }
     }
 
