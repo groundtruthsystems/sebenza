@@ -176,6 +176,8 @@ pub mod conformance {
     /// (agent, egress verified, evidence) for standards-review runs (D-04):
     /// verified means the CLI runs with no network tools and its traffic
     /// goes through the daemon's allowlisting proxy. Launch is `claude` only.
+    /// A CLI with no automated egress probe may be marked verified only after
+    /// the signed manual checklist in `.ai/sebenza/review-egress-checklist.md`.
     pub const REVIEW_EGRESS: [(&str, bool, &str); 3] = [
         (
             "claude",

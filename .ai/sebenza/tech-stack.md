@@ -87,6 +87,17 @@ empty scratch cwd and a timeout. A capability probe (init `tools: []`, no `tool_
 only thing that enables chat; it re-runs when `claude --version` changes. `chat:` holds only
 limits; there is no `enabled` key.
 
+**Standards review at track completion (dated 2026-11-19).** No new crates or npm packages.
+Track completion is a `track-completed` event in a per-project append-only review log under
+`~/.ai/sebenza/reviews/` (one `write` plus `sync_data` under a per-log lock; a torn final line
+is discarded on open), and `tracks.json` is a projection of it written under a file lock with
+a content-hash CAS. Standards are read from git objects at the merge-base, never the working
+tree; git children run with timeouts and no daemon lock is held across a git call. Method
+length is measured by in-tree scanners for Rust, TS/JS and Python, and other languages fall
+back to the independent second run. The review agent's egress goes through the daemon's
+allowlisting proxy, and only CLIs marked in `conformance::REVIEW_EGRESS` are dispatched;
+enabling another needs the manual checklist in `review-egress-checklist.md`.
+
 `sebenza-cli init` reports each tool's detected version, so a session-format or hook change
 that breaks history can be diagnosed against the version actually installed rather than
 guessed at. opencode moves fast — 1.18.7 → 1.18.9 was observed within a day — so the

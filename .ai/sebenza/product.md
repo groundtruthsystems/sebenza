@@ -21,7 +21,8 @@ coordinator chat and designed by analyst, architect and independent reviewer age
 review capped at three rounds. Each project gets implementation only after the operator approves
 its handover. Inside each worktree, the Sebenza skills plugin (shipped from `skills/`) designs in
 ordered architect waves, waits for an `[approval]` request and runs independent code-review
-rounds, also capped at three.
+rounds, also capped at three. When a track completes, the daemon records it and runs a
+standards review against the project's own guidelines before the work can be signed off.
 
 ## Core goal — agent-agnostic parallelism
 
