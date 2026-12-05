@@ -1,5 +1,9 @@
 ## Change Log
 
+### 2026-11-15 — Sebenza Polishing: request lifecycle, handover reject, full-screen reader and handover chat (sebenza_polishing_20261114)
+
+Inbox requests gained a lifecycle: the operator can dismiss an open, proposed or failed request (cancelling redelivery and sending the agent a durable dismissal notice retried with backoff), archive answered ones, filter by unanswered, answered or dismissed, and read a title-only summary and full event history, with a startup backfill giving older requests a `migrated` event. Handovers can be rejected with a reason and comment; a `wrong_project` rejection sends the solution back to revising, and a rejected handover can never be approved or converted. Handover review controls are one component shared by the card and a new full-screen reader, where Esc closes the innermost layer first and review input and scroll survive mode changes. A read-only handover chat runs `claude` headless with zero tools and stays off until a capability probe passes, and a runtime guard aborts the turn and turns chat off on any tool event.
+
 ### 2026-11-19 — Skills: design drafts land in the document, not the terminal
 
 The design and planning skills used to ask the user, one question at a time, to describe actors and use cases, and asked them to approve ASCII sketches of each diagram in the terminal. Now the agent writes the first version into the track document itself. `design.md` gets a numbered use-case table (actor, trigger, main flow, alternate flows, what each covers) and a Mermaid diagram, built from the request, the inbox notes and the code, with inferred items marked `_(assumption)_`. The user then reviews and edits the file in the worktree, where Mermaid renders. The chat shows only a short summary, the file path and the assumptions to check. Architecture documents, the test plan and `spec.md` follow the same rule, and no diagram is drawn in chat any more.
