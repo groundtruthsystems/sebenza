@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { InboxRequest, InboxRequestHistory } from "./api-contract";
 import { isStale, lineDiff, sha1Hex, worktreeLabel } from "./inbox-collab";
+import { isOperatorRequired } from "./operator";
 import { renderCommentMarkdown } from "./inboxMarkdown";
 import { WarningBadges } from "./InboxComments";
 import Btn from "./Btn";
@@ -130,6 +131,9 @@ export default function InboxRequestCard({
       setRejecting(false);
       setReason("");
     } catch (err) {
+      // The requests pane opens the sign-in dialog for this and resubmits.
+      // Leave the draft text in place and do not repeat the server sentence.
+      if (isOperatorRequired(err)) return;
       setError(
         isStale(err)
           ? "This request changed since you opened it. Review the refreshed card and decide again."

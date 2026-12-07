@@ -24,7 +24,9 @@ import { isStale, type WorktreeRef } from "./inbox-collab";
 import { closeFullscreen, openFullscreen, useInboxRoute } from "./fullscreenRoute";
 import InboxComments from "./InboxComments";
 import InboxRequestCard from "./InboxRequestCard";
+import OperatorSignInDialog from "./OperatorSignInDialog";
 import RequestItemFullscreen from "./RequestItemFullscreen";
+import { isOperatorRequired } from "./operator";
 
 type Tab = "requests" | "comments";
 
@@ -61,6 +63,11 @@ export default function InboxActivity({
   const [requests, setRequests] = useState<InboxRequest[]>([]);
   const [filter, setFilter] = useState<InboxRequestFilter>("all");
   const [error, setError] = useState("");
+  /** A confirm the server refused until the operator signs in. */
+  const [signIn, setSignIn] = useState<{
+    requestId: string;
+    confirm: { contentHash: string; body?: string };
+  } | null>(null);
   /** Requests with a triage job queued or running. */
   const [triaging, setTriaging] = useState<Set<string>>(new Set());
   // Held in a ref so a new callback identity never replays a stream frame.
@@ -82,6 +89,7 @@ export default function InboxActivity({
     setGroups(EMPTY);
     setRequests([]);
     setTriaging(new Set());
+    setSignIn(null);
     void load();
   }, [load]);
 
@@ -119,11 +127,49 @@ export default function InboxActivity({
   const route = useInboxRoute();
   const fullRequestId = route.full && route.item === draftId ? route.request : null;
 
+  /** Confirm, using the operator token for a solution problem. A missing
+   *  session opens the sign-in dialog and leaves the card's text in place.
+   *  A worktree confirm omits the operator option so it keeps the control token. */
+  const submitConfirm = async (
+    requestId: string,
+    confirm: { contentHash: string; body?: string },
+    origin?: InboxRequest["origin"],
+  ) => {
+    try {
+      if (origin === "solution_problem") {
+        await confirmInboxRequest(draftId, requestId, confirm, { operator: true });
+      } else {
+        await confirmInboxRequest(draftId, requestId, confirm);
+      }
+    } catch (err) {
+      if (isOperatorRequired(err)) setSignIn({ requestId, confirm });
+      throw err;
+    }
+  };
+
+  /** After the dialog has a session, resubmit that confirm with the operator token. */
+  const resubmitAfterSignIn = async () => {
+    if (!signIn) return;
+    const pending = signIn;
+    await confirmInboxRequest(draftId, pending.requestId, pending.confirm, {
+      operator: true,
+    });
+    setSignIn(null);
+    try {
+      await load();
+      changed.current();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   /** The operator's decisions for one request, shared by the sidebar card and
    *  its full-screen view. */
   const actions = (requestId: string) => ({
     onconfirm: (c: { contentHash: string; body?: string }) =>
-      decide(() => confirmInboxRequest(draftId, requestId, c)),
+      decide(() =>
+        submitConfirm(requestId, c, requests.find((r) => r.requestId === requestId)?.origin),
+      ),
     onreject: (reason: string) => decide(() => rejectInboxRequest(draftId, requestId, reason)),
     onredeliver: () => decide(() => redeliverInboxRequest(draftId, requestId)),
     onretry: () =>
@@ -257,6 +303,9 @@ export default function InboxActivity({
             }}
           />
         </div>
+      )}
+      {signIn && (
+        <OperatorSignInDialog onclose={() => setSignIn(null)} onsignedin={resubmitAfterSignIn} />
       )}
     </aside>
   );

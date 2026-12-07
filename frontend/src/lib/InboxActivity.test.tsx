@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InboxRequest } from "./api-contract";
+import { OperatorRequired } from "./operator";
 
 const req = (requestId: string, status: InboxRequest["status"], over: Partial<InboxRequest> = {}): InboxRequest => ({
   requestId,
@@ -173,5 +174,129 @@ describe("InboxActivity request full screen", () => {
     const full = await screen.findByRole("region", { name: "Full-screen request" });
     expect(await within(full).findByRole("alert")).toHaveTextContent(/not found/i);
     expect(within(full).getByRole("button", { name: "Close full screen" })).toBeInTheDocument();
+  });
+});
+
+describe("solution problem sign-in", () => {
+  const problem = req("R-prob", "proposed", {
+    origin: "solution_problem",
+    worktree: undefined,
+    proposal: "Use OIDC.",
+    proposalId: "01P",
+    proposalHash: "ph",
+  });
+
+  beforeAll(() => {
+    if (!HTMLDialogElement.prototype.showModal) {
+      HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+        this.open = true;
+      };
+      HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+        this.open = false;
+      };
+    }
+  });
+
+  beforeEach(() => {
+    cleanup();
+    api.fetchInboxRequests.mockResolvedValue({ requests: [problem] });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  async function confirmProblem() {
+    const user = userEvent.setup();
+    render(<InboxActivity draftId="01D" worktrees={[]} lastJob={null} onchanged={() => {}} />);
+    const card = await screen.findByRole("article", { name: "Request: Title R-prob" });
+    await user.click(within(card).getByRole("button", { name: "Confirm" }));
+    return user;
+  }
+
+  it("opens a sign-in dialog and resubmits with the operator token", async () => {
+    api.confirmInboxRequest
+      .mockRejectedValueOnce(new OperatorRequired())
+      .mockResolvedValueOnce({ request: problem });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ token: "op_fresh", expiresAt: 4_000_000_000 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const user = await confirmProblem();
+
+    expect(await screen.findByRole("heading", { name: "Sign in as the operator" })).toBeInTheDocument();
+    expect(screen.queryByText(/sebenza-cli login/)).toBeNull();
+    expect(within(screen.getByRole("article", { name: "Request: Title R-prob" })).getByRole("button", { name: "Confirm" })).toBeEnabled();
+    expect(api.confirmInboxRequest).toHaveBeenCalledTimes(1);
+    expect(api.confirmInboxRequest).toHaveBeenLastCalledWith(
+      "01D",
+      "R-prob",
+      { contentHash: "ph" },
+      { operator: true },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(api.confirmInboxRequest).toHaveBeenCalledTimes(2);
+    expect(api.confirmInboxRequest).toHaveBeenLastCalledWith(
+      "01D",
+      "R-prob",
+      { contentHash: "ph" },
+      { operator: true },
+    );
+    expect(screen.queryByRole("heading", { name: "Sign in as the operator" })).toBeNull();
+  });
+
+  it("leaves the response in place when sign-in is cancelled", async () => {
+    api.confirmInboxRequest.mockRejectedValue(new OperatorRequired());
+    const user = await confirmProblem();
+    expect(await screen.findByRole("heading", { name: "Sign in as the operator" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("heading", { name: "Sign in as the operator" })).toBeNull();
+    expect(api.confirmInboxRequest).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/sebenza-cli login/)).toBeNull();
+    expect(within(screen.getByRole("article", { name: "Request: Title R-prob" })).getByRole("button", { name: "Confirm" })).toBeEnabled();
+  });
+
+  it("stays open and explains when the dashboard cannot issue a session", async () => {
+    api.confirmInboxRequest.mockRejectedValueOnce(new OperatorRequired());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ code: "same_origin_required", error: "refused" }), {
+          status: 403,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const user = await confirmProblem();
+    await user.click(await screen.findByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/sebenza-cli login/);
+    expect(screen.getByRole("heading", { name: "Sign in as the operator" })).toBeInTheDocument();
+    expect(api.confirmInboxRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not ask a worktree request to sign in", async () => {
+    const worktree = req("R-wt", "proposed", {
+      proposal: "Use the loader.",
+      proposalId: "01P",
+      proposalHash: "ph",
+    });
+    api.fetchInboxRequests.mockResolvedValue({ requests: [worktree] });
+    api.confirmInboxRequest.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<InboxActivity draftId="01D" worktrees={[]} lastJob={null} onchanged={() => {}} />);
+    const card = await screen.findByRole("article", { name: "Request: Title R-wt" });
+    await user.click(within(card).getByRole("button", { name: "Confirm" }));
+
+    expect(api.confirmInboxRequest).toHaveBeenCalledWith("01D", "R-wt", { contentHash: "ph" });
+    expect(screen.queryByRole("heading", { name: "Sign in as the operator" })).toBeNull();
   });
 });

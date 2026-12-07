@@ -465,6 +465,76 @@ describe("inbox priority, comments and requests", () => {
     });
   });
 
+  it("confirms a solution problem with the operator token, not the control token", async () => {
+    const { clearOperatorToken } = await import("./operator");
+    clearOperatorToken();
+    const seen = recordFetch({
+      token: "op_1",
+      expiresAt: 4_000_000_000,
+      request,
+    });
+    window.__SEBENZA_CONTROL_TOKEN__ = "tok";
+    const api = await loadApiAt("/inbox");
+
+    const got = await api.confirmInboxRequest(
+      draft.id,
+      "01REQ",
+      { contentHash: "abc" },
+      { operator: true },
+    );
+    expect(got.request.status).toBe("resolved");
+    const session = seen.find((s) => s.url.includes("/api/operator/session"));
+    const confirm = seen.find((s) => s.url.includes("/confirm"));
+    expect(session?.method).toBe("POST");
+    expect(confirm?.auth).toBe("Bearer op_1");
+    expect(confirm?.auth).not.toBe("Bearer tok");
+    expect(JSON.parse(confirm?.body ?? "")).toEqual({ contentHash: "abc" });
+  });
+
+  it("does not post a solution-problem confirm when the dashboard has no operator session", async () => {
+    const api = await loadApiAt("/inbox");
+    const { clearOperatorToken, OperatorRequired } = await import("./operator");
+    clearOperatorToken();
+    const seen = recordFetch(
+      { code: "same_origin_required", error: "The operator token is only issued to the dashboard itself." },
+      403,
+    );
+    window.__SEBENZA_CONTROL_TOKEN__ = "tok";
+
+    await expect(
+      api.confirmInboxRequest(draft.id, "01REQ", { contentHash: "abc" }, { operator: true }),
+    ).rejects.toBeInstanceOf(OperatorRequired);
+    expect(seen.some((s) => s.url.includes("/confirm"))).toBe(false);
+    expect(seen.some((s) => s.url.includes("/api/operator/session"))).toBe(true);
+  });
+
+  it("turns the operator_required refusal into OperatorRequired", async () => {
+    const api = await loadApiAt("/inbox");
+    const { OperatorRequired } = await import("./operator");
+    window.__SEBENZA_CONTROL_TOKEN__ = "tok";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        const url = urlOf(input);
+        if (url.includes("/confirm")) {
+          return new Response(
+            JSON.stringify({
+              code: "operator_required",
+              error:
+                "This action needs the operator: sign in from the dashboard, or run `sebenza-cli login`.",
+            }),
+            { status: 403, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response("{}", { status: 500 });
+      }),
+    );
+
+    await expect(
+      api.confirmInboxRequest(draft.id, "01REQ", { contentHash: "abc" }),
+    ).rejects.toBeInstanceOf(OperatorRequired);
+  });
+
   it("surfaces a stale-hash 409 as the server's message", async () => {
     recordFetch(
       {
