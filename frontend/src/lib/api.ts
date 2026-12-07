@@ -14,7 +14,7 @@ import type {
   SaveTrackFileResponse,
   SubmitReviewRunRequest,
 } from "./api-contract";
-import { operatorToken } from "./operator";
+import { isOperatorRequired, OperatorRequired, operatorToken } from "./operator";
 import type {
   ActiveProjectWorktrees,
   AgentDetails,
@@ -899,17 +899,31 @@ export async function fetchInboxRequestHistory(id: string, requestId: string) {
 /** Confirm a request's resolution and deliver it to its worktree.
  *  `contentHash` must be the hash of the text the operator was shown (the
  *  proposal, or `body` when authoring one); `body` with a proposal is an
- *  edit. A stale hash is a 409 and nothing is delivered. */
+ *  edit. A stale hash is a 409 and nothing is delivered.
+ *
+ *  A worktree request takes the control token. A solution problem takes the
+ *  operator token (`options.operator`): the control token is refused with
+ *  `operator_required`, and an operator token would be refused on a worktree
+ *  confirm. With no operator session this throws {@link OperatorRequired}
+ *  before the POST, so the control token is not sent in its place. */
 export async function confirmInboxRequest(
   id: string,
   requestId: string,
   confirm: { contentHash: string; body?: string },
+  options?: { operator?: boolean },
 ) {
-  return hubApi.confirmInboxRequest({
-    params: { id, rid: requestId },
-    body: confirm,
-    extraHeaders: inboxAuthHeaders(),
-  });
+  const headers = options?.operator ? await operatorHeaders() : inboxAuthHeaders();
+  if (options?.operator && !headers.authorization) throw new OperatorRequired();
+  try {
+    return await hubApi.confirmInboxRequest({
+      params: { id, rid: requestId },
+      body: confirm,
+      extraHeaders: headers,
+    });
+  } catch (err) {
+    if (isOperatorRequired(err)) throw new OperatorRequired();
+    throw err;
+  }
 }
 
 /** Reject a proposal (or a request) with a reason; it reopens. */

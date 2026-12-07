@@ -5,6 +5,27 @@
 
 let cached: { token: string; expiresAt: number } | null = null;
 
+/** The server's `operator_required` sentence. Confirm of a solution problem
+ *  returns it when the control token is presented. */
+export const OPERATOR_REQUIRED_MESSAGE =
+  "This action needs the operator: sign in from the dashboard, or run `sebenza-cli login`.";
+
+/** Thrown when an inbox confirm needs an operator session and does not have one. */
+export class OperatorRequired extends Error {
+  constructor(message = OPERATOR_REQUIRED_MESSAGE) {
+    super(message);
+    this.name = "OperatorRequired";
+  }
+}
+
+/** True for {@link OperatorRequired} and for the plain Error the API client
+ *  throws when the server answers with that sentence. */
+export function isOperatorRequired(err: unknown): boolean {
+  if (err instanceof OperatorRequired) return true;
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  return message.includes("needs the operator");
+}
+
 /** The operator token, fetched once and re-fetched after it expires. */
 export async function operatorToken(): Promise<string | null> {
   const now = Math.floor(Date.now() / 1000);
