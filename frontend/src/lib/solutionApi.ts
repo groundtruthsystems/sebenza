@@ -3,7 +3,9 @@
 // edits a document or decides something carries the operator token
 // (./operator), never the shared control token.
 
+import { AgentsUiConversationEventSchema } from "./api-contract/schemas";
 import { operatorToken } from "./operator";
+import type { AgentsUiConversationEvent } from "./types";
 
 export type AgentProfile = { agent: string; model?: string | null };
 
@@ -81,6 +83,124 @@ export interface ChatThread {
   messages: ChatMessage[];
 }
 
+export type JobStatus = "running" | "succeeded" | "failed" | "interrupted";
+
+/** What a finished agent run left behind for diagnosis. */
+export interface RunDetail {
+  exitCode: number | null;
+  signal: number | null;
+  timedOut: boolean;
+  elapsedMs: number;
+  limitSecs: number;
+  resultSubtype: string | null;
+  numTurns: number | null;
+  agentError: string | null;
+  stderrTail: string | null;
+  unparsedLines: number;
+  lastUnparsedLine: string | null;
+  replyExcerpt: string | null;
+}
+
+/** One attempt at a step; attempt 2 is the repair retry. */
+export interface JobRun {
+  runId: string;
+  attempt: number;
+  repairReason: string | null;
+  agent: string;
+  model: string | null;
+  limitSecs: number;
+  status: JobStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  detail: RunDetail | null;
+  loggedMessages: number;
+}
+
+export interface JobStep {
+  /** analyst, architect, reviewer, report, coordinator, handover */
+  step: string;
+  status: JobStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  runs: JobRun[];
+}
+
+export interface JobFailure {
+  code: string;
+  step: string | null;
+  summary: string;
+  hint: string | null;
+  detail: RunDetail | null;
+}
+
+export interface SolutionJob {
+  jobId: string;
+  itemId: string;
+  /** start_design, next_round, new_cycle, coordinator, draft_handovers */
+  action: string;
+  status: JobStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  steps: JobStep[];
+  failure: JobFailure | null;
+  warnings: string[];
+}
+
+/** One message of a finished run, as the daemon kept it. */
+export interface RunLogMessage {
+  id?: string;
+  role?: string;
+  kind: "text" | "thinking" | "toolUse" | "toolResult" | "truncated";
+  text: string;
+  status?: string;
+  createdAt?: string | null;
+  toolName?: string | null;
+  toolCallId?: string | null;
+}
+
+/** A frame of the solution stream. */
+export type SolutionStreamFrame =
+  | { type: "solution.job"; job: SolutionJob | null }
+  | { type: "run.event"; runId: string; event: AgentsUiConversationEvent };
+
+export interface SolutionStreamCallbacks {
+  onJob: (job: SolutionJob | null) => void;
+  onRunEvent: (runId: string, event: AgentsUiConversationEvent) => void;
+  /** The stream failed or closed; the caller falls back to polling. */
+  onDown: () => void;
+}
+
+/** Follow an item's solution jobs: the latest record on connect and every
+ *  change, plus the running agent's activity. Returns a function that closes it. */
+export function connectSolutionStream(id: string, cb: SolutionStreamCallbacks): () => void {
+  const scheme = window.location.protocol === "https:" ? "wss" : "ws";
+  const socket = new WebSocket(`${scheme}://${window.location.host}${item(id)}/solution/stream`);
+  let closedByClient = false;
+  socket.addEventListener("message", (event) => {
+    if (typeof event.data !== "string") return;
+    let frame: { type?: string; job?: SolutionJob | null; runId?: string; event?: unknown };
+    try {
+      frame = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    if (frame.type === "solution.job") cb.onJob(frame.job ?? null);
+    else if (frame.type === "run.event" && typeof frame.runId === "string") {
+      const parsed = AgentsUiConversationEventSchema.safeParse(frame.event);
+      if (parsed.success) cb.onRunEvent(frame.runId, parsed.data);
+    }
+  });
+  const down = () => {
+    if (!closedByClient) cb.onDown();
+  };
+  socket.addEventListener("error", down);
+  socket.addEventListener("close", down);
+  return () => {
+    closedByClient = true;
+    socket.close();
+  };
+}
+
 export interface SolutionView {
   kind: string;
   state: {
@@ -98,6 +218,8 @@ export interface SolutionView {
   designApprovalValid: boolean;
   handovers: HandoverCard[];
   job: { running: boolean; step?: string | null; errorCode?: string | null; error?: string | null };
+  /** The latest job in full: steps, runs and an explained failure. */
+  jobRecord?: SolutionJob | null;
   profiles: EffectiveProfiles | null;
 }
 
@@ -113,6 +235,11 @@ export interface TranscriptEntry {
   index?: number;
   code?: string;
   error?: string;
+  /** On a job failure: what the operator can do about it. */
+  hint?: string | null;
+  /** On a job failure: the step that failed (analyst, reviewer, ...). */
+  step?: string | null;
+  jobId?: string;
   round?: number;
   verdict?: string;
 }
@@ -209,6 +336,15 @@ export const solutionApi = {
     call<{ overrides: FactoryOverrides; effective: EffectiveProfiles }>("GET", `${item(id)}/factory/agents`),
   saveItemAgents: (id: string, overrides: FactoryOverrides) =>
     call<{ effective: EffectiveProfiles }>("PUT", `${item(id)}/factory/agents`, overrides, true),
+  /** The item's design/review jobs, newest first. */
+  jobs: (id: string) => call<{ jobs: SolutionJob[] }>("GET", `${item(id)}/solution/jobs`),
+  /** One finished run's activity, as kept when it ended. */
+  runLog: (id: string, jobId: string, runId: string) =>
+    call<{ messages: RunLogMessage[] }>(
+      "GET",
+      `${item(id)}/solution/jobs/${encodeURIComponent(jobId)}/runs/${encodeURIComponent(runId)}`,
+    ),
+  stream: connectSolutionStream,
 };
 
 export type SolutionApi = typeof solutionApi;

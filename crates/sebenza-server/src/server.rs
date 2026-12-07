@@ -461,6 +461,18 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::solution_routes::review),
         )
         .route(
+            "/api/inbox/{id}/solution/stream",
+            get(crate::solution_routes::ws_solution_stream),
+        )
+        .route(
+            "/api/inbox/{id}/solution/jobs",
+            get(crate::solution_routes::list_jobs),
+        )
+        .route(
+            "/api/inbox/{id}/solution/jobs/{job}/runs/{run}",
+            get(crate::solution_routes::run_log),
+        )
+        .route(
             "/api/inbox/{id}/solution/docs/{*name}",
             get(crate::solution_routes::get_doc).put(crate::solution_routes::put_doc),
         )
@@ -2059,7 +2071,7 @@ async fn agents_interrupt(
 
 /// Per-subscriber ordering: assigns a monotonic `revision` to every event and a
 /// stable `order` per item id (continuing after the history message count).
-struct AgentsStreamSession {
+pub(crate) struct AgentsStreamSession {
     conversation_id: String,
     revision: u64,
     next_order: u64,
@@ -2067,7 +2079,7 @@ struct AgentsStreamSession {
 }
 
 impl AgentsStreamSession {
-    fn new(conversation_id: String, next_order: u64) -> Self {
+    pub(crate) fn new(conversation_id: String, next_order: u64) -> Self {
         AgentsStreamSession {
             conversation_id,
             revision: 0,
@@ -2092,7 +2104,7 @@ impl AgentsStreamSession {
     }
 
     /// Convert a live stream event into a wire JSON frame.
-    fn frame_for(
+    pub(crate) fn frame_for(
         &mut self,
         event: crate::services::agent_stream::StreamEvent,
     ) -> serde_json::Value {
@@ -2111,6 +2123,7 @@ impl AgentsStreamSession {
             StreamEvent::Delta {
                 turn_id,
                 item_id,
+                kind,
                 delta,
             } => {
                 let order = self.reserve_order(&item_id);
@@ -2120,6 +2133,7 @@ impl AgentsStreamSession {
                     "conversationId": self.conversation_id,
                     "turnId": turn_id,
                     "itemId": item_id,
+                    "kind": kind,
                     "order": order,
                     "delta": delta,
                 })

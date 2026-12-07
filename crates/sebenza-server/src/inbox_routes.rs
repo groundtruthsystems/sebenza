@@ -1253,7 +1253,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
 /// The read-side guard for routes that carry agent output: the Host
 /// allowlist and, when a browser names an origin, the same-origin check.
 /// Reads need no token, like every other inbox GET.
-fn check_read(headers: &HeaderMap) -> Result<(), ApiError> {
+pub(crate) fn check_read(headers: &HeaderMap) -> Result<(), ApiError> {
     let header = |name: axum::http::HeaderName| -> Option<String> {
         headers.get(name)?.to_str().ok().map(str::to_string)
     };

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { renderCommentMarkdown } from "./inboxMarkdown";
+import { stepLabel } from "./SolutionActivity";
 import NotesPanel from "./NotesPanel";
 import type { InboxNote } from "./api";
 import { ApiRefusal, solutionApi, type SolutionApi, type TranscriptEntry } from "./solutionApi";
@@ -112,13 +113,14 @@ export default function CoordinatorTab({
                 className={`rounded-md border p-2 text-xs ${e.kind === "operator" ? "border-edge self-end bg-surface" : e.kind === "error" ? "border-danger" : "border-edge bg-sidebar"}`}
               >
                 <div className="text-[10px] text-muted mb-1">
-                  {e.kind === "operator" ? "You" : e.kind === "report" ? `Coordinator report (${e.agent ?? ""})` : e.kind === "review" ? `Review round ${e.round ?? ""}: ${e.verdict ?? ""}` : e.kind === "error" ? `Failed (${e.code ?? "error"})` : `Coordinator (${e.agent ?? ""}${e.model ? ` ${e.model}` : ""})`}
+                  {e.kind === "operator" ? "You" : e.kind === "report" ? `Coordinator report (${e.agent ?? ""})` : e.kind === "review" ? `Review round ${e.round ?? ""}: ${e.verdict ?? ""}` : e.kind === "error" ? `Failed${e.step ? `: ${stepLabel(e.step)}` : ""} (${e.code ?? "error"})` : `Coordinator (${e.agent ?? ""}${e.model ? ` ${e.model}` : ""})`}
                 </div>
                 <div
                   className="inbox-comment md-body"
                   // Sanitized by renderCommentMarkdown (DOMPurify).
                   dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(e.text ?? e.error ?? "") }}
                 />
+                {e.kind === "error" && e.hint && <p className="m-0 mt-1 text-muted">{e.hint}</p>}
                 {e.noteProposals?.map((p, idx) => (
                   <div key={idx} className="mt-2 border-t border-edge pt-2" aria-label={`Proposed note: ${p.title}`}>
                     <div className="text-[10px] text-muted">

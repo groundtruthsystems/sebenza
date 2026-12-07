@@ -280,18 +280,34 @@ pub struct ClaudeStreamBlock {
 }
 
 /// The salient fields of a single `stream-json` line.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct ParsedClaudeStreamLine {
     pub session_id: Option<String>,
     pub message_start: Option<String>,
     pub block_start: Option<i64>,
     /// (delta text, block index)
     pub assistant_delta: Option<(String, i64)>,
+    /// (thinking text, block index): the model's reasoning as it streams.
+    pub thinking_delta: Option<(String, i64)>,
     pub blocks: Vec<ClaudeStreamBlock>,
     pub complete_session_id: Option<String>,
     /// The final assistant message a successful `result` line carries.
     pub result_text: Option<String>,
     pub error: Option<String>,
+    /// What the `result` line says about how the run ended, success or not.
+    pub result_detail: Option<ClaudeResultDetail>,
+}
+
+/// The diagnostic fields of a `result` line: why a run stopped, how long it
+/// took and how many turns it used.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ClaudeResultDetail {
+    /// `success`, `error_max_turns`, `error_during_execution`, ...
+    pub subtype: Option<String>,
+    pub is_error: bool,
+    pub num_turns: Option<u64>,
+    pub duration_ms: Option<u64>,
+    pub total_cost_usd: Option<f64>,
 }
 
 fn stream_blocks_from_assistant(raw: &Value) -> Vec<ClaudeStreamBlock> {
@@ -313,6 +329,21 @@ fn stream_blocks_from_assistant(raw: &Value) -> Vec<ClaudeStreamBlock> {
     content
         .iter()
         .filter_map(|block| match block.get("type").and_then(Value::as_str) {
+            Some("thinking") => {
+                let text = block.get("thinking").and_then(Value::as_str)?.trim();
+                if text.is_empty() {
+                    return None;
+                }
+                Some(ClaudeStreamBlock {
+                    role: "assistant".into(),
+                    kind: "thinking".into(),
+                    text: text.to_string(),
+                    created_at: created_at.clone(),
+                    message_id: message_id.clone(),
+                    tool_name: None,
+                    tool_call_id: None,
+                })
+            }
             Some("text") => {
                 let text = block.get("text").and_then(Value::as_str)?.trim();
                 if text.is_empty() {
@@ -413,14 +444,27 @@ pub fn parse_claude_stream_line(line: &str) -> Option<ParsedClaudeStreamLine> {
                         out.block_start = event.get("index").and_then(Value::as_i64);
                     }
                     Some("content_block_delta") => {
-                        if let Some(delta) = event.get("delta")
-                            && delta.get("type").and_then(Value::as_str) == Some("text_delta")
-                            && let (Some(text), Some(index)) = (
-                                delta.get("text").and_then(read_string),
-                                event.get("index").and_then(Value::as_i64),
-                            )
-                        {
-                            out.assistant_delta = Some((text, index));
+                        let delta = event.get("delta");
+                        let index = event.get("index").and_then(Value::as_i64);
+                        match (
+                            delta.and_then(|d| d.get("type")).and_then(Value::as_str),
+                            index,
+                        ) {
+                            (Some("text_delta"), Some(index)) => {
+                                if let Some(text) =
+                                    delta.and_then(|d| d.get("text")).and_then(read_string)
+                                {
+                                    out.assistant_delta = Some((text, index));
+                                }
+                            }
+                            (Some("thinking_delta"), Some(index)) => {
+                                if let Some(text) =
+                                    delta.and_then(|d| d.get("thinking")).and_then(read_string)
+                                {
+                                    out.thinking_delta = Some((text, index));
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     _ => {}
@@ -431,6 +475,13 @@ pub fn parse_claude_stream_line(line: &str) -> Option<ParsedClaudeStreamLine> {
         Some("user") => out.blocks = stream_blocks_from_user(&parsed),
         Some("result") => {
             let is_error = parsed.get("is_error").and_then(Value::as_bool) == Some(true);
+            out.result_detail = Some(ClaudeResultDetail {
+                subtype: parsed.get("subtype").and_then(read_string),
+                is_error,
+                num_turns: parsed.get("num_turns").and_then(Value::as_u64),
+                duration_ms: parsed.get("duration_ms").and_then(Value::as_u64),
+                total_cost_usd: parsed.get("total_cost_usd").and_then(Value::as_f64),
+            });
             if is_error {
                 out.error = Some(
                     parsed
@@ -713,5 +764,43 @@ mod tests {
         let jsonl = r#"{"type":"assistant","uuid":"a1","message":{"role":"assistant","id":"m1","content":[{"type":"text","text":"orphan"}]}}"#;
         let session = build_claude_session_from_text("/p", "s", jsonl);
         assert!(session.messages.is_empty());
+    }
+
+    #[test]
+    fn thinking_deltas_and_blocks_are_kept() {
+        let delta = r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Weighing the options"}}}"#;
+        let parsed = parse_claude_stream_line(delta).unwrap();
+        assert_eq!(
+            parsed.thinking_delta,
+            Some(("Weighing the options".to_string(), 0))
+        );
+        assert_eq!(parsed.assistant_delta, None);
+
+        let block = r#"{"type":"assistant","message":{"role":"assistant","id":"m1","content":[{"type":"thinking","thinking":"Weighing the options","signature":"x"},{"type":"text","text":"Done"}]}}"#;
+        let parsed = parse_claude_stream_line(block).unwrap();
+        let kinds: Vec<&str> = parsed.blocks.iter().map(|b| b.kind.as_str()).collect();
+        assert_eq!(kinds, ["thinking", "text"]);
+        assert_eq!(parsed.blocks[0].text, "Weighing the options");
+    }
+
+    #[test]
+    fn the_result_line_keeps_its_diagnostics() {
+        let failed = r#"{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":12,"duration_ms":91000,"total_cost_usd":0.42,"session_id":"s"}"#;
+        let parsed = parse_claude_stream_line(failed).unwrap();
+        assert!(parsed.error.is_some());
+        let detail = parsed.result_detail.unwrap();
+        assert_eq!(detail.subtype.as_deref(), Some("error_max_turns"));
+        assert!(detail.is_error);
+        assert_eq!(detail.num_turns, Some(12));
+        assert_eq!(detail.duration_ms, Some(91000));
+        assert_eq!(detail.total_cost_usd, Some(0.42));
+
+        let ok = r#"{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"pong","session_id":"s"}"#;
+        let parsed = parse_claude_stream_line(ok).unwrap();
+        assert_eq!(parsed.result_text.as_deref(), Some("pong"));
+        assert_eq!(
+            parsed.result_detail.unwrap().subtype.as_deref(),
+            Some("success")
+        );
     }
 }

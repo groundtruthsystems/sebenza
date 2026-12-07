@@ -145,6 +145,18 @@ pub enum InboxEventKind {
     SolutionPhaseChanged {
         phase: SolutionPhase,
     },
+    /// A solution job (design, review round, coordinator turn) ended. The
+    /// job record and each run's activity live under `<id>/jobs/`; this marks
+    /// the outcome in the log so it survives the record being pruned.
+    SolutionJobFinished {
+        job_id: String,
+        /// `succeeded`, `failed` or `interrupted`.
+        status: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure_code: Option<String>,
+    },
     /// Operator only: the one thing that resets a scope's round count.
     ReviewCycleStarted {
         level: ReviewLevel,
@@ -895,6 +907,15 @@ mod tests {
                 "solution_phase_changed",
                 InboxEventKind::SolutionPhaseChanged {
                     phase: SolutionPhase::Reviewing,
+                },
+            ),
+            (
+                "solution_job_finished",
+                InboxEventKind::SolutionJobFinished {
+                    job_id: "j".into(),
+                    status: "failed".into(),
+                    step: Some("reviewer".into()),
+                    failure_code: Some("timeout".into()),
                 },
             ),
             (

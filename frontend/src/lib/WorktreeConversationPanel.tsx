@@ -1,10 +1,18 @@
 import { useEffect, useRef, type ChangeEvent, type KeyboardEvent } from "react";
 import AskUserQuestionCard from "./AskUserQuestionCard";
-import { ASK_USER_QUESTION_TOOL_NAME, parseAskUserQuestion } from "./ask-user-question";
+import {
+  buildTranscriptItems,
+  exitCodeLabel,
+  formatDuration,
+  isVisibleTranscriptMessage,
+  messageKind,
+  showToolInputFade,
+  toolStatusLabel,
+  type TranscriptItem,
+} from "./transcript-items";
 import type {
   AgentsUiConversationMessage,
   AgentsUiConversationState,
-  AskUserQuestionInput,
   WorktreeInfo,
 } from "./types";
 
@@ -25,96 +33,6 @@ interface Props {
   onRefresh: () => void;
   onSend: () => void;
   onAnswerQuestion: (text: string) => void;
-}
-
-type TranscriptItem =
-  | { type: "message"; key: string; message: AgentsUiConversationMessage }
-  | {
-      type: "question";
-      key: string;
-      tool: AgentsUiConversationMessage;
-      input: AskUserQuestionInput;
-      answered: boolean;
-    }
-  | {
-      type: "tool";
-      key: string;
-      tool: AgentsUiConversationMessage;
-      result: AgentsUiConversationMessage | null;
-    };
-
-function messageKind(message: AgentsUiConversationMessage): NonNullable<AgentsUiConversationMessage["kind"]> {
-  return message.kind ?? "text";
-}
-
-function isVisibleTranscriptMessage(message: AgentsUiConversationMessage): boolean {
-  const kind = messageKind(message);
-  if ((kind === "text" || kind === "thinking") && message.text.trim().length === 0) {
-    return false;
-  }
-  return true;
-}
-
-function toolStatusLabel(message: AgentsUiConversationMessage): string {
-  if (message.status === "inProgress") return "Running";
-  if (message.status === "failed") return "Failed";
-  return "Completed";
-}
-
-function exitCodeLabel(message: AgentsUiConversationMessage): string | null {
-  return message.exitCode === null || message.exitCode === undefined ? null : `exit ${message.exitCode}`;
-}
-
-function formatDuration(durationMs: number | null | undefined): string | null {
-  if (durationMs === null || durationMs === undefined) return null;
-  if (durationMs < 1000) return `${durationMs}ms`;
-  return `${(durationMs / 1000).toFixed(1)}s`;
-}
-
-function showToolInputFade(text: string): boolean {
-  return text.split("\n").length > 2 || text.length > 160;
-}
-
-function buildTranscriptItems(messages: AgentsUiConversationMessage[]): TranscriptItem[] {
-  const toolUseCallIds = new Set(
-    messages
-      .filter((message) => messageKind(message) === "toolUse" && message.toolCallId)
-      .map((message) => message.toolCallId as string),
-  );
-  const resultByCallId = new Map<string, AgentsUiConversationMessage>();
-
-  for (const message of messages) {
-    if (messageKind(message) === "toolResult" && message.toolCallId && !resultByCallId.has(message.toolCallId)) {
-      resultByCallId.set(message.toolCallId, message);
-    }
-  }
-
-  return messages.flatMap((message): TranscriptItem[] => {
-    const kind = messageKind(message);
-    if (kind === "toolUse") {
-      if (message.toolName === ASK_USER_QUESTION_TOOL_NAME) {
-        const input = parseAskUserQuestion(message.text);
-        if (input) {
-          const answered = messages.some((other) =>
-            other.role === "user" && messageKind(other) === "text" && other.order > message.order
-          );
-          return [{ type: "question", key: message.id, tool: message, input, answered }];
-        }
-      }
-      return [{
-        type: "tool",
-        key: message.id,
-        tool: message,
-        result: message.toolCallId ? resultByCallId.get(message.toolCallId) ?? null : null,
-      }];
-    }
-
-    if (kind === "toolResult" && message.toolCallId && toolUseCallIds.has(message.toolCallId)) {
-      return [];
-    }
-
-    return [{ type: "message", key: message.id, message }];
-  });
 }
 
 function SendIcon() {

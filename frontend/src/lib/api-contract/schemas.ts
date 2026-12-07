@@ -495,6 +495,8 @@ export const AgentsUiConversationMessageDeltaEventSchema = z.object({
   conversationId: z.string(),
   turnId: z.string(),
   itemId: z.string(),
+  /** Which kind of message the delta grows; older servers send none (text). */
+  kind: AgentsUiConversationMessageKindSchema.optional(),
   order: z.number().int().nonnegative(),
   delta: z.string(),
 });

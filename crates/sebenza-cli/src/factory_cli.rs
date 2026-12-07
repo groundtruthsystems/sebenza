@@ -69,6 +69,7 @@ pub fn usage() -> &'static str {
   sebenza-cli inbox solution show <id>             Phase, round n of 3, problems, documents
   sebenza-cli inbox solution start <id>            Start design (operator)
   sebenza-cli inbox solution review <id> [--new-cycle]   Next review round (operator)
+  sebenza-cli inbox solution jobs <id>             Recent design/review jobs: steps, runs, failures
   sebenza-cli inbox solution doc <id> <name>       Print a solution document
   sebenza-cli inbox solution resolve <id> <problem> [note]   Resolve a problem by hand (operator)
   sebenza-cli inbox solution reject <id> <project> <wrong_project|other> <comment>
@@ -108,6 +109,10 @@ pub fn parse(args: &[String], current: Option<&Value>) -> Result<Call> {
             format!("/api/inbox/{}/solution/review", a(2, "item id")?),
             json!({"newCycle": has("--new-cycle")}),
         )),
+        ("solution", "jobs") => Ok(get(format!(
+            "/api/inbox/{}/solution/jobs",
+            a(2, "item id")?
+        ))),
         ("solution", "doc") => Ok(get(format!(
             "/api/inbox/{}/solution/docs/{}",
             a(2, "item id")?,
@@ -266,6 +271,9 @@ mod tests {
 
     #[test]
     fn solution_and_coordinator_commands_map_to_routes() {
+        let jobs = parse(&v(&["solution", "jobs", "01ID"]), None).unwrap();
+        assert_eq!(jobs.path, "/api/inbox/01ID/solution/jobs");
+        assert!(!jobs.operator);
         let c = parse(&v(&["solution", "review", "01ID", "--new-cycle"]), None).unwrap();
         assert_eq!(c.path, "/api/inbox/01ID/solution/review");
         assert_eq!(c.body.unwrap()["newCycle"], true);

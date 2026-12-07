@@ -226,6 +226,12 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
         roles.clone(),
         factory.clone(),
     ));
+    let interrupted = solution.recover_interrupted();
+    if interrupted > 0 {
+        tracing::warn!(
+            "{interrupted} solution job(s) were interrupted by the last shutdown; marked failed"
+        );
+    }
     let reviews = Arc::new(services::project_review::ProjectReviewService::new(
         inbox.clone(),
         roles,

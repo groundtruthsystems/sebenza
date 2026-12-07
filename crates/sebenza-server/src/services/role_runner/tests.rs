@@ -348,9 +348,9 @@ async fn a_hung_job_times_out() {
             "hang",
         ))
         .await;
-    assert_eq!(res, Err(RoleJobError::Timeout("system-analyst")));
+    assert_eq!(res, Err(RoleJobError::Timeout("system-analyst", 0)));
     assert!(started.elapsed() < Duration::from_secs(10));
-    assert_eq!(RoleJobError::Timeout("x").code(), "timeout");
+    assert_eq!(RoleJobError::Timeout("x", 1).code(), "timeout");
 }
 
 #[tokio::test]

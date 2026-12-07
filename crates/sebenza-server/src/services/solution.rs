@@ -20,9 +20,13 @@
 //! item lock with an expected hash, and nothing an agent says is executed.
 
 use crate::operator_routes::FactorySettings;
+use crate::services::agent_stream::{DraftMessage, RunOutcome};
 use crate::services::inbox_service::InboxService;
 use crate::services::role_runner::output::RoleOutput;
-use crate::services::role_runner::{Role, RoleJob, RoleJobError, RoleRunner};
+use crate::services::role_runner::{
+    Role, RoleJob, RoleJobError, RoleRunner, RunObserver, RunStart,
+};
+use crate::services::solution_jobs::{SolutionJob, SolutionJobStore, failure_for};
 use crate::services::system_agent::prompt::fence;
 use common::adapters::inbox_store::{EventAuthor, NotePatch};
 use common::domain::factory::{EffectiveProfiles, IndependenceError, reviewer_for};
@@ -37,7 +41,7 @@ use common::services::content_scan::scan_hits;
 use common::services::inbox_convert::{ConversionOutcome, ConversionTarget, SolutionHandover};
 use common::services::inbox_service::InboxServiceError;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 /// Largest operator chat message (FT-13, TS-47).
@@ -137,7 +141,7 @@ pub struct SolutionService {
     inbox: Arc<InboxService>,
     roles: Arc<RoleRunner>,
     factory: Arc<FactorySettings>,
-    jobs: Mutex<HashMap<String, JobState>>,
+    jobs: Arc<SolutionJobStore>,
     converter: Mutex<Option<Arc<dyn HandoverConverter>>>,
 }
 
@@ -160,6 +164,24 @@ pub fn design_hash(docs: &BTreeMap<String, String>) -> String {
 
 fn now() -> String {
     chrono::Utc::now().to_rfc3339()
+}
+
+/// Feeds one item's role runs into its job record.
+struct JobObserver {
+    jobs: Arc<SolutionJobStore>,
+    item: String,
+    known: Vec<String>,
+}
+
+impl RunObserver for JobObserver {
+    fn started(&self, start: &RunStart) {
+        self.jobs.run_started(&self.item, start);
+    }
+
+    fn finished(&self, run_id: &str, outcome: &RunOutcome, messages: &[DraftMessage]) {
+        self.jobs
+            .run_finished(&self.item, run_id, outcome, messages, &self.known);
+    }
 }
 
 /// The registered project names a design may cite (name and path basename).
@@ -199,11 +221,12 @@ impl SolutionService {
         roles: Arc<RoleRunner>,
         factory: Arc<FactorySettings>,
     ) -> Self {
+        let jobs = Arc::new(SolutionJobStore::new(inbox.store().dir()));
         Self {
             inbox,
             roles,
             factory,
-            jobs: Mutex::new(HashMap::new()),
+            jobs,
             converter: Mutex::new(None),
         }
     }
@@ -249,55 +272,120 @@ impl SolutionService {
         Ok(fold_solution(id, &self.inbox.events(id)?))
     }
 
-    pub fn job(&self, id: &str) -> JobState {
-        self.jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(id)
-            .cloned()
-            .unwrap_or_default()
+    /// Where the item's agent runs stream while they run.
+    pub fn streams(&self) -> &Arc<crate::services::agent_stream::AgentStreamManager> {
+        self.roles.stream()
     }
 
-    /// Mark `id` busy with `step`, or refuse if it already is.
-    fn begin(&self, id: &str, step: &str) -> Result<(), SolutionError> {
-        let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        let j = jobs.entry(id.to_string()).or_default();
-        if j.running {
-            return Err(SolutionError::Busy);
-        }
-        *j = JobState {
-            running: true,
-            step: Some(step.to_string()),
-            error_code: None,
-            error: None,
+    /// The item's job records (live viewers subscribe here).
+    pub fn jobs(&self) -> &Arc<SolutionJobStore> {
+        &self.jobs
+    }
+
+    /// The summary the solution view has always carried, from the latest job.
+    pub fn job(&self, id: &str) -> JobState {
+        let Some(job) = self.jobs.latest(id) else {
+            return JobState::default();
         };
-        Ok(())
+        JobState {
+            running: job.running(),
+            step: job.current_step().map(|s| s.step.clone()),
+            error_code: job.failure.as_ref().map(|f| f.code.clone()),
+            error: job.failure.as_ref().map(|f| f.summary.clone()),
+        }
+    }
+
+    /// Mark `id` busy with `action`, starting at `step`, or refuse if it
+    /// already is.
+    fn begin(&self, id: &str, action: &str, step: &str) -> Result<(), SolutionError> {
+        self.jobs
+            .begin(id, action, step)
+            .map(|_| ())
+            .ok_or(SolutionError::Busy)
     }
 
     fn step(&self, id: &str, step: &str) {
-        if let Some(j) = self
-            .jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_mut(id)
+        self.jobs.step(id, step);
+    }
+
+    /// End the job: record the outcome (explained, for a failure) in the job,
+    /// the event log and, for a pipeline failure, the coordinator transcript.
+    fn end(&self, id: &str, failure: Option<&RoleJobError>) {
+        let current = self.jobs.latest(id).filter(SolutionJob::running);
+        let explained = failure.map(|e| failure_for(e, current.as_ref()));
+        let Some(job) = self.jobs.end(id, explained) else {
+            return;
+        };
+        self.record_job_end(&job);
+    }
+
+    /// The log event, and for a pipeline failure the transcript entry, that
+    /// mark a job's end.
+    fn record_job_end(&self, job: &SolutionJob) {
+        let id = &job.item_id;
+        let store = self.inbox.store();
+        let step = job
+            .failure
+            .as_ref()
+            .and_then(|f| f.step.clone())
+            .or_else(|| job.current_step().map(|s| s.step.clone()));
+        if let Err(e) = store.append_event(
+            id,
+            EventAuthor::system_agent(),
+            None,
+            InboxEventKind::SolutionJobFinished {
+                job_id: job.job_id.clone(),
+                status: job.status.as_str().to_string(),
+                step: step.clone(),
+                failure_code: job.failure.as_ref().map(|f| f.code.clone()),
+            },
+        ) {
+            tracing::warn!(item = %id, "recording the end of job {} failed: {e}", job.job_id);
+        }
+        // A coordinator chat turn writes its own error entry.
+        if let Some(f) = &job.failure
+            && job.action != "coordinator"
+            && let Err(e) = store.append_transcript(
+                id,
+                &serde_json::json!({
+                    "kind": "error", "code": f.code, "error": f.summary, "hint": f.hint,
+                    "step": step, "jobId": job.job_id, "at": now(),
+                }),
+            )
         {
-            j.step = Some(step.to_string());
+            tracing::warn!(item = %id, "adding job {}'s failure to the transcript failed: {e}", job.job_id);
         }
     }
 
-    fn end(&self, id: &str, failure: Option<&RoleJobError>) {
-        if let Some(j) = self
-            .jobs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_mut(id)
-        {
-            j.running = false;
-            if let Some(e) = failure {
-                j.error_code = Some(e.code().to_string());
-                j.error = Some(e.to_string());
-            }
+    /// Keep going after a non-fatal write failed, but say so on the job.
+    fn keep<T, E: std::fmt::Display>(&self, id: &str, what: &str, res: Result<T, E>) {
+        if let Err(e) = res {
+            self.jobs.warn(id, &format!("{what} failed: {e}"));
         }
+    }
+
+    /// Run a role job, reporting each attempt to the item's job record.
+    async fn run_role(&self, job: RoleJob) -> Result<RoleOutput, RoleJobError> {
+        let observer = Arc::new(JobObserver {
+            jobs: self.jobs.clone(),
+            item: job.item_id.clone(),
+            known: self.roles.known_secrets(),
+        });
+        self.roles.run_observed(job, Some(observer)).await
+    }
+
+    /// Finish what a previous daemon left running: each such job is marked
+    /// interrupted, and an item stranded in `reviewing` goes back to
+    /// `revising` so the operator's next review retries it.
+    pub fn recover_interrupted(&self) -> usize {
+        let recovered = self.jobs.recover();
+        for job in &recovered {
+            if self.fold(&job.item_id).map(|s| s.phase).ok() == Some(SolutionPhase::Reviewing) {
+                let _ = self.phase_to(&job.item_id, SolutionPhase::Revising);
+            }
+            self.record_job_end(job);
+        }
+        recovered.len()
     }
 
     /// Close a pipeline job. A failure consumed no round; a review step that
@@ -427,7 +515,7 @@ impl SolutionService {
             return Err(SolutionError::ScanWarning(hits.join(", ")));
         }
         let profile = self.profiles(id)?.coordinator;
-        self.begin(id, "coordinator")?;
+        self.begin(id, "coordinator", "coordinator")?;
         let turn_id = common::util::id::random_ulid();
         let entry = serde_json::json!({
             "turnId": turn_id, "kind": "operator", "text": message, "at": now(),
@@ -510,7 +598,7 @@ impl SolutionService {
         );
         let prompt = format!("{context}\n{ask}");
         let job = self.job_for(id, Role::Coordinator, profile.clone(), prompt);
-        match self.roles.run(job).await {
+        match self.run_role(job).await {
             Ok(out) => {
                 self.record_coordinator(id, turn_id, &profile, &out, kind);
                 Ok(())
@@ -699,7 +787,7 @@ impl SolutionService {
             });
         }
         let (designer, reviewer) = self.reviewer(id)?;
-        self.begin(id, "analyst")?;
+        self.begin(id, "start_design", "analyst")?;
         if let Err(e) = self.phase_to(id, SolutionPhase::Designing) {
             self.end(id, None);
             return Err(e);
@@ -727,6 +815,9 @@ impl SolutionService {
         self.require_solution(id)?;
         let events = self.inbox.events(id)?;
         let state = fold_solution(id, &events);
+        // A daemon that stopped mid-round (before job records existed to
+        // recover it) left the item reviewing with nothing running.
+        let stranded = state.phase == SolutionPhase::Reviewing && !self.job(id).running;
         if new_cycle {
             if !matches!(
                 state.phase,
@@ -751,6 +842,8 @@ impl SolutionService {
                 },
             )?;
             self.phase_to(id, SolutionPhase::Revising)?;
+        } else if stranded {
+            self.phase_to(id, SolutionPhase::Revising)?;
         } else if state.phase != SolutionPhase::Revising {
             if state.phase == SolutionPhase::Escalated
                 || next_round(&events, ReviewLevel::Solution, id).is_err()
@@ -771,7 +864,11 @@ impl SolutionService {
             });
         }
         let (designer, reviewer) = self.reviewer(id)?;
-        self.begin(id, "architect")?;
+        self.begin(
+            id,
+            if new_cycle { "new_cycle" } else { "next_round" },
+            "architect",
+        )?;
         self.inbox.record_gated_action(
             id,
             if new_cycle {
@@ -859,8 +956,7 @@ impl SolutionService {
                 self.notes_block(id).unwrap_or_default()
             );
             let out = self
-                .roles
-                .run(self.job_for(id, Role::SystemAnalyst, designer.clone(), prompt))
+                .run_role(self.job_for(id, Role::SystemAnalyst, designer.clone(), prompt))
                 .await?;
             self.write_docs(id, &out).await?;
         }
@@ -879,11 +975,14 @@ impl SolutionService {
             self.docs_block(id).unwrap_or_default(),
         );
         let out = self
-            .roles
-            .run(self.job_for(id, Role::SolutionsArchitect, designer, prompt))
+            .run_role(self.job_for(id, Role::SolutionsArchitect, designer, prompt))
             .await?;
         self.write_docs(id, &out).await?;
-        let _ = self.phase_to(id, SolutionPhase::Reviewing);
+        self.keep(
+            id,
+            "moving the solution to reviewing",
+            self.phase_to(id, SolutionPhase::Reviewing),
+        );
         self.review_round(id, reviewer).await
     }
 
@@ -965,8 +1064,7 @@ impl SolutionService {
             round.round
         );
         let out = self
-            .roles
-            .run(self.job_for(id, Role::SolutionReviewer, reviewer.clone(), prompt))
+            .run_role(self.job_for(id, Role::SolutionReviewer, reviewer.clone(), prompt))
             .await?;
         // Only now, with a valid verdict, is the round consumed.
         let mut problems = out.problems.clone().unwrap_or_default();
@@ -994,26 +1092,34 @@ impl SolutionService {
             .filter_map(|p| p.problem_id.clone())
             .collect();
         let store = self.inbox.store();
-        let _ = store.append_event_once(
+        // Without this event the round is not counted and its verdict is
+        // lost, so it fails the job rather than carrying on.
+        store
+            .append_event_once(
+                id,
+                EventAuthor::system_agent(),
+                None,
+                InboxEventKind::ReviewRoundRecorded {
+                    round: round.clone(),
+                    verdict,
+                    reviewer,
+                    doc_hashes,
+                    problem_ids,
+                },
+            )
+            .map_err(|e| RoleJobError::AgentFailed(format!("recording the review round: {e}")))?;
+        self.keep(
             id,
-            EventAuthor::system_agent(),
-            None,
-            InboxEventKind::ReviewRoundRecorded {
-                round: round.clone(),
-                verdict,
-                reviewer,
-                doc_hashes,
-                problem_ids,
-            },
+            "adding the review to the transcript",
+            store.append_transcript(
+                id,
+                &serde_json::json!({
+                    "kind": "review", "round": round.round, "cycle": round.cycle, "verdict": verdict,
+                    "problems": problems, "report": out.report, "at": now(),
+                }),
+            ),
         );
-        let _ = store.append_transcript(
-            id,
-            &serde_json::json!({
-                "kind": "review", "round": round.round, "cycle": round.cycle, "verdict": verdict,
-                "problems": problems, "report": out.report, "at": now(),
-            }),
-        );
-        let _ = self.inbox.add_comment(
+        let comment = self.inbox.add_comment(
             id,
             EventAuthor::system_agent(),
             Thread::Overall,
@@ -1032,16 +1138,25 @@ impl SolutionService {
                 }
             ),
         );
+        self.keep(id, "posting the review comment", comment);
         let designer = self.profiles(id).map(|p| p.coordinator).ok();
         if verdict == ReviewVerdict::Agreed {
-            let _ = self.phase_to(id, SolutionPhase::Agreed);
+            self.keep(
+                id,
+                "moving the solution to agreed",
+                self.phase_to(id, SolutionPhase::Agreed),
+            );
         } else if round.round < MAX_REVIEW_ROUNDS {
-            let _ = self.phase_to(id, SolutionPhase::Revising);
+            self.keep(
+                id,
+                "moving the solution to revising",
+                self.phase_to(id, SolutionPhase::Revising),
+            );
             return Ok(());
         } else {
             // Round 3 without agreement: one request per problem (FR-18).
             for p in &problems {
-                let _ = store.append_event_once(
+                let raised = store.append_event_once(
                     id,
                     EventAuthor::system_agent(),
                     None,
@@ -1058,8 +1173,13 @@ impl SolutionService {
                         warnings: scan_hits(&p.detail),
                     },
                 );
+                self.keep(id, "raising an escalated problem", raised);
             }
-            let _ = self.phase_to(id, SolutionPhase::Escalated);
+            self.keep(
+                id,
+                "moving the solution to escalated",
+                self.phase_to(id, SolutionPhase::Escalated),
+            );
         }
         // The coordinator reports on agreement or escalation (FR-19).
         if let Some(coordinator) = designer {
@@ -1077,6 +1197,10 @@ impl SolutionService {
                 .await
                 .is_err()
             {
+                self.jobs.warn(
+                    id,
+                    "the coordinator's report failed; a fallback comment was posted instead",
+                );
                 let _ = self.inbox.add_comment(
                     id,
                     EventAuthor::system_agent(),
@@ -1267,6 +1391,8 @@ impl SolutionService {
             "designApprovalValid": state.design_approval_valid(&design),
             "handovers": handovers,
             "job": self.job(id),
+            // The full record: steps, runs, and an explained failure.
+            "jobRecord": self.jobs.latest(id),
             "profiles": self.profiles(id).ok(),
         }))
     }
@@ -1431,7 +1557,7 @@ impl SolutionService {
             ));
         }
         let designer = self.profiles(id)?.designer;
-        self.begin(id, "handover")?;
+        self.begin(id, "draft_handovers", "handover")?;
         self.inbox.record_gated_action(
             id,
             "solution.handover.drafted",
@@ -1474,8 +1600,7 @@ impl SolutionService {
             project.path,
         );
         let out = self
-            .roles
-            .run(self.job_for(id, Role::SolutionsArchitect, designer, prompt))
+            .run_role(self.job_for(id, Role::SolutionsArchitect, designer, prompt))
             .await?;
         let doc = out
             .documents

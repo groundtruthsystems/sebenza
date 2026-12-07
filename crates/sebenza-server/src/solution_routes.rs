@@ -4,8 +4,11 @@
 
 use crate::inbox_routes::check;
 use crate::operator_routes::require_operator;
+use crate::server::AgentsStreamSession;
 use crate::server::{ApiError, AppState};
+use crate::services::agent_stream::StreamEvent;
 use crate::services::solution::SolutionError;
+use crate::services::solution_jobs::{JobStatus, SolutionJob};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -527,4 +530,170 @@ pub async fn factory_agents(headers: HeaderMap) -> Result<Json<serde_json::Value
         })
         .collect();
     Ok(Json(serde_json::json!({ "agents": agents })))
+}
+
+/// `GET /api/inbox/{id}/solution/jobs`: the item's job records, newest first.
+pub async fn list_jobs(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    check(&headers, "GET")?;
+    state.solution.inbox().get(&id)?;
+    Ok(Json(
+        serde_json::json!({ "jobs": state.solution.jobs().list(&id) }),
+    ))
+}
+
+/// `GET /api/inbox/{id}/solution/jobs/{job}/runs/{run}`: one finished run's
+/// activity (reasoning, text, tool calls), as persisted when it ended.
+pub async fn run_log(
+    State(state): State<AppState>,
+    Path((id, job, run)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    check(&headers, "GET")?;
+    state.solution.inbox().get(&id)?;
+    let messages = state
+        .solution
+        .jobs()
+        .run_log(&id, &job, &run)
+        .ok_or_else(|| ApiError::new(404, format!("no run {run} in job {job}")))?;
+    Ok(Json(serde_json::json!({ "messages": messages })))
+}
+
+/// `GET /api/inbox/{id}/solution/stream`: a WebSocket that follows the item's
+/// jobs. It sends `solution.job` with the latest record on connect and on
+/// every change, and `run.event` frames (the worktree chat's frame shapes,
+/// tagged with `runId`) for the agent run in progress: reasoning, text and
+/// tool calls as they happen.
+pub async fn ws_solution_stream(
+    ws: axum::extract::ws::WebSocketUpgrade,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    State(state): State<AppState>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if let Err(e) = crate::inbox_routes::check_read(&headers) {
+        return e.into_response();
+    }
+    let solution = state.solution.clone();
+    let streams = state.solution.streams().clone();
+    ws.on_upgrade(move |socket| solution_socket(socket, solution, streams, id))
+}
+
+/// The run a viewer should be watching: the job's latest, while it runs.
+fn live_run(job: Option<&SolutionJob>) -> Option<String> {
+    let job = job.filter(|j| j.running())?;
+    job.last_run()
+        .filter(|r| r.status == JobStatus::Running)
+        .map(|r| r.run_id.clone())
+}
+
+struct Watch {
+    run_id: String,
+    receiver: tokio::sync::broadcast::Receiver<StreamEvent>,
+    session: AgentsStreamSession,
+}
+
+fn run_frame(run_id: &str, session: &mut AgentsStreamSession, event: StreamEvent) -> String {
+    serde_json::json!({
+        "type": "run.event",
+        "runId": run_id,
+        "event": session.frame_for(event),
+    })
+    .to_string()
+}
+
+async fn solution_socket(
+    mut socket: axum::extract::ws::WebSocket,
+    solution: std::sync::Arc<crate::services::solution::SolutionService>,
+    streams: std::sync::Arc<crate::services::agent_stream::AgentStreamManager>,
+    id: String,
+) {
+    use axum::extract::ws::Message;
+    use tokio::sync::broadcast::error::RecvError;
+
+    let job_frame = |job: &Option<SolutionJob>| {
+        serde_json::json!({ "type": "solution.job", "job": job }).to_string()
+    };
+    // Subscribe before the snapshot, so a change between the two is not lost.
+    let mut jobs = solution.jobs().subscribe();
+    let mut latest = solution.jobs().latest(&id);
+    if socket
+        .send(Message::Text(job_frame(&latest).into()))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let mut watch: Option<Watch> = None;
+    // A run is recorded just before its process starts, so the first
+    // subscribe can be early; retry until the run exists.
+    let mut retry = tokio::time::interval(std::time::Duration::from_millis(250));
+    loop {
+        // Follow the job's live run: replay what it has so far, then stream.
+        let wanted = live_run(latest.as_ref());
+        if wanted.as_deref() != watch.as_ref().map(|w| w.run_id.as_str()) {
+            watch = None;
+            if let Some(run_id) = wanted
+                && let Some(sub) = streams.subscribe(&run_id)
+            {
+                let mut session = AgentsStreamSession::new(run_id.clone(), 0);
+                for event in sub.replay {
+                    let text = run_frame(&run_id, &mut session, event);
+                    if socket.send(Message::Text(text.into())).await.is_err() {
+                        return;
+                    }
+                }
+                watch = Some(Watch {
+                    run_id,
+                    receiver: sub.receiver,
+                    session,
+                });
+            }
+        }
+        let waiting = watch.is_none() && live_run(latest.as_ref()).is_some();
+        tokio::select! {
+            update = jobs.recv() => match update {
+                Ok(job) if job.item_id == id => {
+                    latest = Some(job);
+                    if socket.send(Message::Text(job_frame(&latest).into())).await.is_err() {
+                        return;
+                    }
+                }
+                Ok(_) => {}
+                Err(RecvError::Lagged(_)) => {
+                    latest = solution.jobs().latest(&id);
+                    if socket.send(Message::Text(job_frame(&latest).into())).await.is_err() {
+                        return;
+                    }
+                }
+                Err(RecvError::Closed) => return,
+            },
+            event = async {
+                match watch.as_mut() {
+                    Some(w) => w.receiver.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => match event {
+                Ok(event) => {
+                    let w = watch.as_mut().expect("watching");
+                    let text = run_frame(&w.run_id, &mut w.session, event);
+                    if socket.send(Message::Text(text.into())).await.is_err() {
+                        return;
+                    }
+                }
+                // Lagged: the viewer missed events; the run log has them all.
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => watch = None,
+            },
+            _ = retry.tick(), if waiting => {}
+            incoming = socket.recv() => {
+                if !matches!(incoming, Some(Ok(_))) {
+                    return;
+                }
+            }
+        }
+    }
 }

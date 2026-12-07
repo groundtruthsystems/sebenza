@@ -3,7 +3,8 @@
 # model and is never written at test time (so no ETXTBSY races). The child gets
 # a clean env, so its behaviour comes from lines in the prompt:
 #   STUB-LOG: <dir>     record argv, env and cwd there
-#   STUB-MODE: reply | hang | exit | write | slow   (default reply)
+#   STUB-MODE: reply | hang | exit | write | slow | think   (default reply)
+#                       think: stream some reasoning first, then reply
 #   STUB-REPLY: <file>  the assistant's final text
 #   STUB-REPAIR: <file> the reply to a repair retry
 #   STUB-REPLY-<role>[-<round>]: <file>  per role (and review round), from the
@@ -64,6 +65,13 @@ if [ "$flavour" = "codex" ]; then
   printf '{"type":"turn.completed","usage":{}}\n'
 else
   printf '{"type":"system","subtype":"init","session_id":"stub-session"}\n'
+  if [ "$mode" = "think" ]; then
+    printf '{"type":"stream_event","event":{"type":"message_start","message":{"id":"stub-msg"}}}\n'
+    printf '{"type":"stream_event","event":{"type":"content_block_start","index":0}}\n'
+    printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Reading the brief"}}}\n'
+    printf '{"type":"assistant","message":{"role":"assistant","id":"stub-msg","content":[{"type":"thinking","thinking":"Reading the brief"}]}}\n'
+    sleep 1
+  fi
   printf '{"type":"result","subtype":"success","is_error":false,"result":%s,"session_id":"stub-session"}\n' "$text"
 fi
 finish

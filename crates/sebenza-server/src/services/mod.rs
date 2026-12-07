@@ -24,6 +24,7 @@ pub mod review_snapshot;
 pub mod review_test_repo;
 pub mod role_runner;
 pub mod solution;
+pub mod solution_jobs;
 pub mod standards_review;
 pub mod system_agent;
 pub mod track_completion;

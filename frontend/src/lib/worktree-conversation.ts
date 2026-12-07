@@ -65,7 +65,7 @@ export function applyConversationMessageDelta(
     turnId: event.turnId,
     order: event.order,
     role: "assistant",
-    kind: "text",
+    kind: event.kind ?? "text",
     text: event.delta,
     status: "inProgress",
     createdAt: null,

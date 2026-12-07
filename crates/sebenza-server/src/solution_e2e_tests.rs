@@ -1972,3 +1972,212 @@ fn the_chat_api_has_no_mutation_route() {
         .collect();
     assert_eq!(handlers.len(), 2);
 }
+
+// --- Job visibility: live activity, explained failures, restart recovery ---
+
+/// Every frame the solution stream sends until the item's job ends.
+async fn stream_until_done(
+    d: &Daemon,
+    id: &str,
+    start: impl std::future::Future<Output = ()>,
+) -> Vec<serde_json::Value> {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let url = format!("ws://127.0.0.1:{}/api/inbox/{id}/solution/stream", d.port);
+    let mut req = url.into_client_request().unwrap();
+    req.headers_mut().insert(
+        "Origin",
+        format!("http://127.0.0.1:{}", d.port).parse().unwrap(),
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.expect("ws");
+    let first = ws.next().await.unwrap().unwrap();
+    let mut frames: Vec<serde_json::Value> =
+        vec![serde_json::from_str(first.to_text().unwrap()).unwrap()];
+    start.await;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let next = tokio::time::timeout_at(deadline, ws.next())
+            .await
+            .expect("the job ended before the deadline");
+        let Some(Ok(msg)) = next else { break };
+        let Ok(text) = msg.to_text() else { continue };
+        let frame: serde_json::Value = serde_json::from_str(text).unwrap();
+        let done = frame["type"] == "solution.job"
+            && frame["job"]["status"] != "running"
+            && !frame["job"].is_null();
+        frames.push(frame);
+        if done {
+            break;
+        }
+    }
+    frames
+}
+
+// The operator watches the analyst think, live, and can reopen the run after.
+#[tokio::test]
+async fn a_running_job_streams_its_reasoning_and_keeps_it() {
+    let d = daemon().await;
+    let it = Item::new(
+        &d,
+        &[
+            ("system-analyst", ANALYST.into()),
+            ("solutions-architect", architect(&["acme-billing"])),
+            ("solution-reviewer", reviewer("agreed", &[])),
+            ("solution-coordinator", COORD.into()),
+        ],
+        "think",
+    )
+    .await;
+    let frames = stream_until_done(&d, &it.id, async {
+        let (code, v) = it
+            .post(&d, "solution/start-design", serde_json::json!({}))
+            .await;
+        assert_eq!(code, 202, "{v}");
+    })
+    .await;
+
+    // The first frame is the (empty) snapshot; then the job's own records.
+    assert_eq!(frames[0]["type"], "solution.job");
+    let steps: Vec<String> = frames
+        .iter()
+        .filter(|f| f["type"] == "solution.job" && !f["job"].is_null())
+        .flat_map(|f| f["job"]["steps"].as_array().cloned().unwrap_or_default())
+        .map(|s| s["step"].as_str().unwrap().to_string())
+        .collect();
+    for step in ["analyst", "architect", "reviewer"] {
+        assert!(steps.iter().any(|s| s == step), "{step} in {steps:?}");
+    }
+    let thinking = frames.iter().any(|f| {
+        f["type"] == "run.event"
+            && (f["event"]["message"]["kind"] == "thinking" || f["event"]["kind"] == "thinking")
+    });
+    assert!(
+        thinking,
+        "a reasoning frame reached the viewer: {frames:#?}"
+    );
+
+    // Afterwards the job and the analyst's run are on record.
+    let v = it.settle(&d).await;
+    let job = &v["jobRecord"];
+    assert_eq!(job["status"], "succeeded", "{job}");
+    let analyst = &job["steps"][0];
+    assert_eq!(analyst["step"], "analyst");
+    let run_id = analyst["runs"][0]["runId"].as_str().unwrap();
+    let path = format!(
+        "/api/inbox/{}/solution/jobs/{}/runs/{}",
+        it.id,
+        job["jobId"].as_str().unwrap(),
+        run_id
+    );
+    let (code, log) = d.send(d.spa("GET", &path, TOKEN)).await;
+    assert_eq!(code, 200, "{log}");
+    let kinds: Vec<&str> = log["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["kind"].as_str().unwrap())
+        .collect();
+    assert!(kinds.contains(&"thinking"), "{kinds:?}");
+    let (code, jobs) = d
+        .send(d.spa("GET", &format!("/api/inbox/{}/solution/jobs", it.id), TOKEN))
+        .await;
+    assert_eq!(code, 200);
+    assert_eq!(jobs["jobs"][0]["jobId"], job["jobId"]);
+}
+
+// A CLI that fails says which step, why, and what it printed.
+#[tokio::test]
+async fn a_failed_job_explains_itself() {
+    let d = daemon().await;
+    let it = Item::new(&d, &[("system-analyst", ANALYST.into())], "exit").await;
+    it.post(&d, "solution/start-design", serde_json::json!({}))
+        .await;
+    let v = it.settle(&d).await;
+    let failure = &v["jobRecord"]["failure"];
+    assert_eq!(failure["code"], "agent_failed", "{v}");
+    assert_eq!(failure["step"], "analyst");
+    assert_eq!(
+        failure["summary"],
+        "The system analyst failed: the CLI exited with status 3; stderr: stub failing on purpose."
+    );
+    assert_eq!(failure["detail"]["exitCode"], 3);
+    assert_eq!(failure["detail"]["stderrTail"], "stub failing on purpose");
+    // The old summary fields carry the explanation too.
+    assert_eq!(v["job"]["errorCode"], "agent_failed");
+    assert_eq!(v["job"]["error"], failure["summary"]);
+
+    let errors: Vec<serde_json::Value> = it
+        .transcript(&d)
+        .await
+        .into_iter()
+        .filter(|e| e["kind"] == "error")
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["jobId"], v["jobRecord"]["jobId"]);
+    let finished = d
+        .store
+        .read_events(&it.id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            InboxEventKind::SolutionJobFinished {
+                status,
+                failure_code,
+                ..
+            } => Some((status, failure_code)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        finished,
+        [("failed".to_string(), Some("agent_failed".to_string()))]
+    );
+}
+
+// A daemon that died mid-review leaves nothing stuck: the job reads as
+// interrupted and the operator's next review is accepted.
+#[tokio::test]
+async fn a_review_interrupted_by_a_restart_can_be_retried() {
+    use crate::services::solution_jobs::SolutionJobStore;
+    let d = daemon().await;
+    let it = Item::new(
+        &d,
+        &[
+            ("solutions-architect", architect(&["acme-billing"])),
+            ("solution-reviewer", reviewer("agreed", &[])),
+            ("solution-coordinator", COORD.into()),
+        ],
+        "reply",
+    )
+    .await;
+    for phase in [
+        SolutionPhase::Designing,
+        SolutionPhase::Reviewing,
+        SolutionPhase::Revising,
+        SolutionPhase::Reviewing,
+    ] {
+        d.store
+            .append_event(
+                &it.id,
+                common::adapters::inbox_store::EventAuthor::system_agent(),
+                None,
+                InboxEventKind::SolutionPhaseChanged { phase },
+            )
+            .unwrap();
+    }
+    // What the previous daemon left on disk: a reviewer step still running.
+    let old = SolutionJobStore::new(d.store.dir());
+    old.begin(&it.id, "next_round", "architect").unwrap();
+    old.step(&it.id, "reviewer");
+
+    assert_eq!(d.state.solution.recover_interrupted(), 1);
+    let v = it.settle(&d).await;
+    assert_eq!(v["state"]["phase"], "revising", "{v}");
+    assert_eq!(v["job"]["errorCode"], "interrupted");
+    assert_eq!(v["jobRecord"]["failure"]["step"], "reviewer");
+
+    let (code, v) = it.post(&d, "solution/review", serde_json::json!({})).await;
+    assert_eq!(code, 202, "{v}");
+    let v = it.settle(&d).await;
+    assert_eq!(v["jobRecord"]["status"], "succeeded", "{v}");
+}

@@ -75,6 +75,8 @@ pub enum StreamEvent {
     Delta {
         turn_id: String,
         item_id: String,
+        /// `text` or `thinking`: which kind of message the delta grows.
+        kind: String,
         delta: String,
     },
     Upsert {
@@ -138,7 +140,7 @@ pub struct ToolPolicy {
 }
 
 /// How a run ended, for callers that await it rather than stream it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunOutcome {
     pub turn_id: String,
     /// The CLI's session id, from any line that carried one.
@@ -150,6 +152,83 @@ pub struct RunOutcome {
     /// `None` when the child was killed or never started.
     pub exit_code: Option<i32>,
     pub timed_out: bool,
+    /// The signal that ended the child, when one did (9 for a kill).
+    pub signal: Option<i32>,
+    /// Wall-clock time from spawn to the end of the run.
+    pub elapsed_ms: u64,
+    /// The `result` line's diagnostics: subtype, turns, the agent's own timing.
+    pub result: Option<crate::adapters::claude_cli::ClaudeResultDetail>,
+    /// The last few KiB of the child's stderr, whole lines only.
+    pub stderr_tail: Option<String>,
+    /// stdout lines that were not valid JSON events, and the last of them.
+    pub unparsed_lines: u32,
+    pub last_unparsed_line: Option<String>,
+}
+
+/// The most stderr a run keeps: enough for an auth error or a stack trace's
+/// head, small enough to carry in a job record.
+pub const STDERR_TAIL_BYTES: usize = 8 * 1024;
+const UNPARSED_LINE_CHARS: usize = 500;
+
+/// Keep the last `max` bytes of `buf`, cut at a line start so no line is
+/// half-shown (a single line longer than `max` keeps its tail).
+pub fn tail_bytes(buf: &[u8], max: usize) -> String {
+    if buf.len() <= max {
+        return String::from_utf8_lossy(buf).into_owned();
+    }
+    let start = buf.len() - max;
+    let cut = buf[start..]
+        .iter()
+        .position(|b| *b == b'\n')
+        .map(|i| start + i + 1)
+        .filter(|i| *i < buf.len())
+        .unwrap_or(start);
+    String::from_utf8_lossy(&buf[cut..]).into_owned()
+}
+
+/// Read `stderr` to the end, keeping a bounded tail.
+async fn drain_stderr<R: tokio::io::AsyncRead + Unpin>(mut stderr: R) -> String {
+    use tokio::io::AsyncReadExt;
+    let mut kept: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match stderr.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                kept.extend_from_slice(&chunk[..n]);
+                if kept.len() > STDERR_TAIL_BYTES * 2 {
+                    kept.drain(..kept.len() - STDERR_TAIL_BYTES);
+                }
+            }
+        }
+    }
+    tail_bytes(&kept, STDERR_TAIL_BYTES)
+}
+
+/// Collect the stderr reader's tail into the outcome, waiting briefly: a
+/// grandchild that kept the pipe open must not hold the run open.
+async fn collect_stderr(run: &RunState, reader: Option<tokio::task::JoinHandle<String>>) {
+    let Some(reader) = reader else {
+        return;
+    };
+    if let Ok(Ok(tail)) = tokio::time::timeout(std::time::Duration::from_secs(2), reader).await {
+        let tail = tail.trim_end().to_string();
+        if !tail.is_empty() {
+            run.outcome.lock().unwrap().stderr_tail = Some(tail);
+        }
+    }
+}
+
+fn record_unparsed(run: &RunState, line: &str) {
+    let mut outcome = run.outcome.lock().unwrap();
+    outcome.unparsed_lines += 1;
+    outcome.last_unparsed_line = Some(line.chars().take(UNPARSED_LINE_CHARS).collect());
+}
+
+#[cfg(unix)]
+fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal()
 }
 
 impl RunOutcome {
@@ -256,11 +335,13 @@ impl AgentStreamManager {
         // that connects mid/just-after the turn can replay it; the next turn for
         // the same conversation replaces it, keeping the map bounded.
         tokio::spawn(async move {
+            let started = std::time::Instant::now();
             match input.provider {
                 StreamProvider::Claude => run_claude(input, run.clone()).await,
                 StreamProvider::Grok => run_grok(input, run.clone()).await,
                 StreamProvider::Codex => run_codex(input, run.clone()).await,
             }
+            run.outcome.lock().unwrap().elapsed_ms = started.elapsed().as_millis() as u64;
             finish_run(&run, "completed");
             let _ = done_tx.send(run.outcome.lock().unwrap().clone());
         });
@@ -308,6 +389,25 @@ impl AgentStreamManager {
             });
         }
         Some(Subscription { replay, receiver })
+    }
+
+    /// The run's messages so far, in order (empty when there is no run).
+    pub fn messages(&self, conversation_id: &str) -> Vec<DraftMessage> {
+        let run = self.runs.lock().unwrap().get(conversation_id).cloned();
+        run.map(|r| r.live.lock().unwrap().values().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Drop a finished run. Role jobs use a fresh conversation id per run and
+    /// persist their own activity, so keeping them would only grow the map.
+    pub fn forget(&self, conversation_id: &str) {
+        let mut runs = self.runs.lock().unwrap();
+        if runs
+            .get(conversation_id)
+            .is_some_and(|r| r.completed.load(Ordering::Relaxed))
+        {
+            runs.remove(conversation_id);
+        }
     }
 }
 
@@ -381,12 +481,8 @@ async fn run_messages_stream_agent(
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        // Nothing reads stderr; a piped one could fill and wedge the child.
-        .stderr(if input.isolated {
-            Stdio::null()
-        } else {
-            Stdio::piped()
-        });
+        // Drained into a bounded tail below, so a chatty child cannot wedge.
+        .stderr(Stdio::piped());
     if input.isolated {
         // Only what the caller allowlisted, and a group of its own so a
         // timeout reaches everything the agent started.
@@ -406,6 +502,7 @@ async fn run_messages_stream_agent(
         }
     };
     let group = if input.isolated { child.id() } else { None };
+    let stderr_reader = child.stderr.take().map(|e| tokio::spawn(drain_stderr(e)));
     let deadline = input.timeout.map(|t| tokio::time::Instant::now() + t);
 
     // Feed the prompt on stdin, then close it.
@@ -477,9 +574,11 @@ async fn run_messages_stream_agent(
         let _ = child.start_kill();
         let _ = child.wait().await;
     }
+    collect_stderr(&run, stderr_reader).await;
     let mut outcome = run.outcome.lock().unwrap();
     outcome.timed_out = timed_out;
     outcome.exit_code = status.and_then(|s| s.code());
+    outcome.signal = status.as_ref().and_then(exit_signal);
 }
 
 /// `spawn`, retried briefly on ETXTBSY ("text file busy"). Exec fails with it
@@ -696,10 +795,14 @@ fn handle_stream_line(
     block_index: &mut i64,
 ) {
     let Some(parsed) = parse_claude_stream_line(line) else {
+        record_unparsed(run, line);
         return;
     };
     {
         let mut outcome = run.outcome.lock().unwrap();
+        if let Some(detail) = &parsed.result_detail {
+            outcome.result = Some(detail.clone());
+        }
         if let Some(sid) = &parsed.session_id {
             outcome.session_id = Some(sid.clone());
         }
@@ -718,7 +821,12 @@ fn handle_stream_line(
         *block_index = index;
     }
 
-    if let Some((delta, delta_block)) = parsed.assistant_delta {
+    let deltas = parsed
+        .thinking_delta
+        .map(|(d, i)| (d, i, "thinking"))
+        .into_iter()
+        .chain(parsed.assistant_delta.map(|(d, i)| (d, i, "text")));
+    for (delta, delta_block, kind) in deltas {
         let item_id = format!("{}:{delta_block}", message_id.as_deref().unwrap_or("msg"));
         // Accumulate into the live draft so a late subscriber sees full text.
         {
@@ -727,7 +835,7 @@ fn handle_stream_line(
                 id: item_id.clone(),
                 turn_id: run.turn_id.clone(),
                 role: "assistant".to_string(),
-                kind: "text".to_string(),
+                kind: kind.to_string(),
                 text: String::new(),
                 status: "inProgress".to_string(),
                 created_at: None,
@@ -739,6 +847,7 @@ fn handle_stream_line(
         let _ = run.tx.send(StreamEvent::Delta {
             turn_id: run.turn_id.clone(),
             item_id,
+            kind: kind.to_string(),
             delta,
         });
     }
@@ -795,11 +904,7 @@ async fn run_codex(input: StartRunInput, run: Arc<RunState>) {
         .current_dir(&input.cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(if input.isolated {
-            Stdio::null()
-        } else {
-            Stdio::piped()
-        });
+        .stderr(Stdio::piped());
     if input.isolated {
         command.env_clear().process_group(0).kill_on_drop(true);
     }
@@ -817,6 +922,7 @@ async fn run_codex(input: StartRunInput, run: Arc<RunState>) {
         }
     };
     let group = if input.isolated { child.id() } else { None };
+    let stderr_reader = child.stderr.take().map(|e| tokio::spawn(drain_stderr(e)));
     let deadline = input.timeout.map(|t| tokio::time::Instant::now() + t);
     let stdout = child.stdout.take();
     let (int_tx, mut int_rx) = tokio::sync::oneshot::channel::<()>();
@@ -854,9 +960,11 @@ async fn run_codex(input: StartRunInput, run: Arc<RunState>) {
         let _ = child.start_kill();
         let _ = child.wait().await;
     }
+    collect_stderr(&run, stderr_reader).await;
     let mut outcome = run.outcome.lock().unwrap();
     outcome.timed_out = timed_out;
     outcome.exit_code = status.and_then(|s| s.code());
+    outcome.signal = status.as_ref().and_then(exit_signal);
 }
 
 /// What a `codex exec --json` event says about how the run ends: the thread id
@@ -898,6 +1006,7 @@ pub fn record_codex_outcome(event: &Value, outcome: &mut RunOutcome) {
 /// Apply one `codex exec --json` event line to the run.
 fn handle_codex_line(line: &str, run: &RunState) {
     let Ok(event) = serde_json::from_str::<Value>(line) else {
+        record_unparsed(run, line);
         return;
     };
     record_codex_outcome(&event, &mut run.outcome.lock().unwrap());
@@ -1194,6 +1303,74 @@ mod run_outcome_tests {
         assert!(keys.contains(&"ONLY_ME"), "{env}");
         assert!(!keys.contains(&"HOME"), "{env}");
         assert!(!keys.contains(&"CARGO_MANIFEST_DIR"), "{env}");
+    }
+
+    #[test]
+    fn the_stderr_tail_is_bounded_and_starts_on_a_line() {
+        assert_eq!(tail_bytes(b"short\n", 64), "short\n");
+        let mut buf = Vec::new();
+        for i in 0..100 {
+            buf.extend_from_slice(format!("line {i:03}\n").as_bytes());
+        }
+        let tail = tail_bytes(&buf, 40);
+        assert!(tail.len() <= 40, "{tail}");
+        assert!(tail.starts_with("line "), "{tail}");
+        assert!(tail.ends_with("line 099\n"), "{tail}");
+    }
+
+    #[tokio::test]
+    async fn an_isolated_failure_keeps_stderr_and_the_exit_code() {
+        let (dir, bin) = stub("cat >/dev/null\necho 'Invalid API key' >&2\nexit 1");
+        let mut run = input(Some(bin), &dir);
+        run.isolated = true;
+        run.env.insert("PATH".into(), "/usr/bin:/bin".into());
+        let outcome = AgentStreamManager::new()
+            .run_to_completion(run)
+            .await
+            .unwrap();
+        assert_eq!(outcome.exit_code, Some(1));
+        assert_eq!(outcome.stderr_tail.as_deref(), Some("Invalid API key"));
+        assert_eq!(outcome.signal, None);
+    }
+
+    #[tokio::test]
+    async fn a_killed_child_reports_its_signal_and_junk_lines_are_counted() {
+        let (dir, bin) = stub("cat >/dev/null\necho 'not json'\nkill -9 $$");
+        let outcome = AgentStreamManager::new()
+            .run_to_completion(input(Some(bin), &dir))
+            .await
+            .unwrap();
+        assert_eq!(outcome.exit_code, None);
+        assert_eq!(outcome.signal, Some(9));
+        assert_eq!(outcome.unparsed_lines, 1);
+        assert_eq!(outcome.last_unparsed_line.as_deref(), Some("not json"));
+    }
+
+    #[tokio::test]
+    async fn thinking_streams_as_its_own_kind() {
+        let lines = [
+            r#"{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}"#,
+            r#"{"type":"stream_event","event":{"type":"content_block_start","index":0}}"#,
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}}"#,
+            r#"{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"ok","session_id":"s"}"#,
+        ];
+        let body = format!("cat >/dev/null\ncat <<'EOF'\n{}\nEOF", lines.join("\n"));
+        let (dir, bin) = stub(&body);
+        let manager = AgentStreamManager::new();
+        let run = input(Some(bin), &dir);
+        let conversation = run.conversation_id.clone();
+        let outcome = manager.run_to_completion(run).await.unwrap();
+        assert_eq!(outcome.result.as_ref().unwrap().num_turns, Some(2));
+        let replay = manager.subscribe(&conversation).unwrap().replay;
+        let thinking = replay.iter().find_map(|e| match e {
+            StreamEvent::Upsert { message, .. } if message.kind == "thinking" => {
+                Some(message.text.clone())
+            }
+            _ => None,
+        });
+        assert_eq!(thinking.as_deref(), Some("hmm"));
+        manager.forget(&conversation);
+        assert!(manager.subscribe(&conversation).is_none());
     }
 
     // TS-52: one turn at a time per conversation is still enforced.

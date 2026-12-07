@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import AgentPicker from "./AgentPicker";
 import HandoverReview from "./HandoverReview";
+import SolutionActivity, { FailureCard, stepLabel } from "./SolutionActivity";
 import { renderDraftMarkdown } from "./inboxMarkdown";
 import {
   ApiRefusal,
@@ -14,6 +15,8 @@ import {
 } from "./solutionApi";
 
 const POLL_MS = 1500;
+/** While the live stream is up, polling only keeps the phase and documents fresh. */
+const STREAM_POLL_FACTOR = 4;
 
 function message(e: unknown): string {
   if (e instanceof ApiRefusal) return e.code ? `${e.message} (${e.code})` : e.message;
@@ -99,6 +102,8 @@ export default function DesignTab({
   const [agents, setAgents] = useState<FactoryAgent[]>([]);
   const [overrides, setOverrides] = useState<FactoryOverrides>({});
   const [settingsMsg, setSettingsMsg] = useState("");
+  const [streamUp, setStreamUp] = useState(false);
+  const [pending, setPending] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -120,16 +125,19 @@ export default function DesignTab({
   const running = view?.job?.running ?? false;
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => void load(), pollMs);
+    const t = setInterval(() => void load(), streamUp ? pollMs * STREAM_POLL_FACTOR : pollMs);
     return () => clearInterval(t);
-  }, [running, load, pollMs]);
+  }, [running, load, pollMs, streamUp]);
 
   const act = async (fn: () => Promise<unknown>) => {
     setError("");
+    setPending(true);
     try {
       await fn();
     } catch (e) {
       setError(message(e));
+    } finally {
+      setPending(false);
     }
     await load();
   };
@@ -171,31 +179,33 @@ export default function DesignTab({
           Round {state.round} of {view.roundOf}
           {state.cycle > 1 ? ` (cycle ${state.cycle})` : ""}
         </span>
-        {running && <span className="text-accent">Working: {view.job.step}…</span>}
-        {!running && view.job.errorCode && (
-          <span className="text-danger" role="status">
-            Last job failed ({view.job.errorCode}): {view.job.error}
+        {running && (
+          <span className="text-accent flex items-center gap-1">
+            <span className="spinner" aria-hidden="true" />
+            Working: {view.job.step ? stepLabel(view.job.step) : "starting"}…
           </span>
         )}
+        {pending && !running && <span className="text-muted">Sending…</span>}
         <div className="ml-auto flex gap-2">
           {(phase === "requirements" || (phase === "designing" && !running)) && (
-            <button type="button" className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.startDesign(draftId))}>
+            <button type="button" disabled={pending} className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.startDesign(draftId))}>
               Start design
             </button>
           )}
           {phase === "revising" && !running && (
-            <button type="button" className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.review(draftId))}>
+            <button type="button" disabled={pending} className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.review(draftId))}>
               Next review round
             </button>
           )}
           {(phase === "escalated" || phase === "agreed") && !running && (
-            <button type="button" className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.review(draftId, true))}>
+            <button type="button" disabled={pending} className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.review(draftId, true))}>
               New review cycle
             </button>
           )}
           {phase === "escalated" && !running && open_problems.length > 0 && (
             <button
               type="button"
+              disabled={pending}
               className="px-2 py-1 rounded border border-warning text-warning"
               title="Close every open problem as it stands, so the design can be approved"
               onClick={() =>
@@ -212,12 +222,12 @@ export default function DesignTab({
           {(phase === "agreed" || phase === "escalated" || phase === "approved" || phase === "handover") &&
             !view.designApprovalValid &&
             open_problems.length === 0 && (
-              <button type="button" className="px-2 py-1 rounded border border-accent text-accent" onClick={() => void act(() => api.approveDesign(draftId))}>
+              <button type="button" disabled={pending} className="px-2 py-1 rounded border border-accent text-accent" onClick={() => void act(() => api.approveDesign(draftId))}>
                 Approve design
               </button>
             )}
           {view.designApprovalValid && !running && (
-            <button type="button" className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.draftHandovers(draftId))}>
+            <button type="button" disabled={pending} className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.draftHandovers(draftId))}>
               Draft handovers
             </button>
           )}
@@ -227,6 +237,28 @@ export default function DesignTab({
         <p role="alert" className="m-0 text-danger">
           {error}
         </p>
+      )}
+      {view.jobRecord ? (
+        <SolutionActivity
+          draftId={draftId}
+          api={api}
+          initial={view.jobRecord}
+          onJobEnded={() => void load()}
+          onStreamState={setStreamUp}
+        />
+      ) : (
+        !running &&
+        view.job.errorCode && (
+          <FailureCard
+            failure={{
+              code: view.job.errorCode,
+              step: view.job.step ?? null,
+              summary: view.job.error ?? "The last job failed.",
+              hint: null,
+              detail: null,
+            }}
+          />
+        )
       )}
       {view.designApprovalValid ? (
         <p className="m-0 text-success">Design approved as it stands.</p>

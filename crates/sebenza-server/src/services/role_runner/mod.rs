@@ -16,7 +16,7 @@
 pub mod output;
 
 use crate::services::agent_stream::{
-    AgentStreamManager, StartRunInput, StreamProvider, ToolPolicy,
+    AgentStreamManager, DraftMessage, RunOutcome, StartRunInput, StreamProvider, ToolPolicy,
 };
 use crate::services::system_agent::isolation::{child_env, prepare_scratch_dir};
 use common::domain::solution::AgentProfile;
@@ -344,8 +344,8 @@ pub struct RoleJob {
 pub enum RoleJobError {
     #[error(transparent)]
     Refused(#[from] RoleRefusal),
-    #[error("the {0} job timed out")]
-    Timeout(&'static str),
+    #[error("the {0} job timed out after {1} s")]
+    Timeout(&'static str, u64),
     #[error("the agent failed: {0}")]
     AgentFailed(String),
     #[error(transparent)]
@@ -359,7 +359,7 @@ impl RoleJobError {
     pub fn code(&self) -> &'static str {
         match self {
             RoleJobError::Refused(_) => "refused",
-            RoleJobError::Timeout(_) => "timeout",
+            RoleJobError::Timeout(..) => "timeout",
             RoleJobError::AgentFailed(_) => "agent_failed",
             RoleJobError::InvalidOutput(_) => "invalid_output",
             RoleJobError::PromptTooLarge => "too_large",
@@ -408,6 +408,68 @@ pub fn build_launch(
         isolated: true,
         timeout: Some(timeout),
     })
+}
+
+/// One attempt of a role job, as it starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunStart {
+    /// The stream conversation id: subscribe to it to watch the run live.
+    pub run_id: String,
+    /// 1, or 2 for the repair retry.
+    pub attempt: u32,
+    /// Why the previous reply was rejected, on a repair attempt.
+    pub repair_reason: Option<String>,
+    pub agent: String,
+    pub model: Option<String>,
+    pub limit_secs: u64,
+}
+
+/// Watches a role job's attempts: when each starts, and how it ended with
+/// everything it produced. The runner drops the live run right after
+/// `finished`, so an observer that wants the activity keeps `messages`.
+pub trait RunObserver: Send + Sync {
+    fn started(&self, start: &RunStart);
+    fn finished(&self, run_id: &str, outcome: &RunOutcome, messages: &[DraftMessage]);
+}
+
+/// Why a finished run is unusable, in words an operator can act on, or
+/// `None` when it succeeded.
+pub fn describe_run_failure(outcome: &RunOutcome) -> Option<String> {
+    let mut why = if let Some(err) = &outcome.error {
+        match outcome.result.as_ref().and_then(|r| r.subtype.as_deref()) {
+            Some(sub) if sub != "success" => format!("the agent reported {sub}: {err}"),
+            _ => format!("the agent reported an error: {err}"),
+        }
+    } else if let Some(sig) = outcome.signal {
+        format!("the CLI was killed by signal {sig}")
+    } else if outcome.exit_code.is_none() {
+        "the CLI ended without an exit status".to_string()
+    } else if outcome.exit_code != Some(0) {
+        format!(
+            "the CLI exited with status {}",
+            outcome.exit_code.unwrap_or_default()
+        )
+    } else if outcome.final_message.is_none() {
+        let mut s = "the CLI exited cleanly but never sent its final result".to_string();
+        if outcome.unparsed_lines > 0 {
+            s.push_str(&format!(
+                " ({} output line(s) were not JSON events; the last was: {})",
+                outcome.unparsed_lines,
+                outcome.last_unparsed_line.as_deref().unwrap_or("")
+            ));
+        }
+        s
+    } else {
+        return None;
+    };
+    if let Some(line) = outcome
+        .stderr_tail
+        .as_deref()
+        .and_then(|t| t.lines().rev().find(|l| !l.trim().is_empty()))
+    {
+        why.push_str(&format!("; stderr: {}", line.trim()));
+    }
+    Some(why)
 }
 
 /// The repair prompt for a reply that was not a valid envelope.
@@ -489,6 +551,19 @@ impl RoleRunner {
         }
     }
 
+    /// Where this runner's agent runs stream (subscribe to watch one live).
+    pub fn stream(&self) -> &Arc<AgentStreamManager> {
+        &self.stream
+    }
+
+    /// The exact strings redacted from anything a job keeps.
+    pub fn known_secrets(&self) -> Vec<String> {
+        self.known_secrets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     fn installed(&self, agent: &str) -> bool {
         self.binaries.contains_key(agent)
             || self
@@ -502,6 +577,15 @@ impl RoleRunner {
     /// taken; a timeout, a failed agent or invalid output (after one repair
     /// retry) is an error and nothing is kept.
     pub async fn run(&self, job: RoleJob) -> Result<RoleOutput, RoleJobError> {
+        self.run_observed(job, None).await
+    }
+
+    /// [`Self::run`], reporting each attempt to `observer`.
+    pub async fn run_observed(
+        &self,
+        job: RoleJob,
+        observer: Option<Arc<dyn RunObserver>>,
+    ) -> Result<RoleOutput, RoleJobError> {
         if job.prompt.len() > MAX_PROMPT_BYTES {
             return Err(RoleJobError::PromptTooLarge);
         }
@@ -541,8 +625,17 @@ impl RoleRunner {
         };
 
         let mut attempt_job = job.clone();
+        let mut repair_reason = None;
         for attempt in 0..2 {
-            let text = self.run_once(&attempt_job, timeout).await?;
+            let text = self
+                .run_once(
+                    &attempt_job,
+                    timeout,
+                    attempt + 1,
+                    repair_reason.take(),
+                    observer.as_deref(),
+                )
+                .await?;
             let known = self
                 .known_secrets
                 .lock()
@@ -552,6 +645,7 @@ impl RoleRunner {
                 Ok(out) => return Ok(out),
                 Err(e) if attempt == 0 && e.repairable() => {
                     attempt_job.prompt = repair_prompt(&job, &e);
+                    repair_reason = Some(e.to_string());
                 }
                 Err(e) => return Err(RoleJobError::InvalidOutput(e)),
             }
@@ -559,7 +653,14 @@ impl RoleRunner {
         unreachable!("the loop returns on its second attempt")
     }
 
-    async fn run_once(&self, job: &RoleJob, timeout: Duration) -> Result<String, RoleJobError> {
+    async fn run_once(
+        &self,
+        job: &RoleJob,
+        timeout: Duration,
+        attempt: u32,
+        repair_reason: Option<String>,
+        observer: Option<&dyn RunObserver>,
+    ) -> Result<String, RoleJobError> {
         // A review snapshot when the job names one; otherwise an empty
         // per-item scratch directory.
         let scratch = match &job.cwd {
@@ -577,26 +678,36 @@ impl RoleRunner {
             self.binaries.get(&job.profile.agent).cloned(),
             std::env::vars(),
         )?;
-        let outcome = self
-            .stream
-            .run_to_completion(launch)
-            .await
-            .map_err(RoleJobError::AgentFailed)?;
+        let run_id = launch.conversation_id.clone();
+        if let Some(o) = observer {
+            o.started(&RunStart {
+                run_id: run_id.clone(),
+                attempt,
+                repair_reason,
+                agent: job.profile.agent.clone(),
+                model: job.profile.model.clone(),
+                limit_secs: timeout.as_secs(),
+            });
+        }
+        let outcome = match self.stream.run_to_completion(launch).await {
+            Ok(outcome) => outcome,
+            Err(e) => RunOutcome {
+                error: Some(e),
+                ..RunOutcome::default()
+            },
+        };
+        let messages = self.stream.messages(&run_id);
+        if let Some(o) = observer {
+            o.finished(&run_id, &outcome, &messages);
+        }
+        self.stream.forget(&run_id);
         if outcome.timed_out {
-            return Err(RoleJobError::Timeout(job.role.as_str()));
+            return Err(RoleJobError::Timeout(job.role.as_str(), timeout.as_secs()));
         }
-        if let Some(err) = outcome.error {
-            return Err(RoleJobError::AgentFailed(err));
+        if let Some(why) = describe_run_failure(&outcome) {
+            return Err(RoleJobError::AgentFailed(why));
         }
-        if outcome.exit_code != Some(0) {
-            return Err(RoleJobError::AgentFailed(format!(
-                "exited with {:?}",
-                outcome.exit_code
-            )));
-        }
-        outcome
-            .final_message
-            .ok_or_else(|| RoleJobError::AgentFailed("no final message".into()))
+        Ok(outcome.final_message.unwrap_or_default())
     }
 }
 

@@ -25,3 +25,6 @@ chrono = { workspace = true }
 futures-util = { workspace = true }
 portable-pty = { workspace = true }
 rust-embed = { workspace = true }
+
+[dev-dependencies]
+tokio-tungstenite = { workspace = true }

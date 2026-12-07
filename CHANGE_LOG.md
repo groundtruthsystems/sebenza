@@ -1,5 +1,9 @@
 ## Change Log
 
+### 2026-12-07 — Live activity and explained failures for solution design and review jobs
+
+Starting design or a review round on a solution showed only "Working: step…", and a failure was one vague line such as `exited with None`. Each job is now a durable record under the item's `jobs/` folder: its steps (analyst, architect, reviewer, report), each agent run with its attempt and repair reason, and a failure explained in words with a hint and the evidence (exit code or signal, elapsed time against the limit, the agent's result subtype and turns, a stderr tail, a rejected reply's start), redacted before it is kept. The Design tab shows the steps with timers and streams the running agent's reasoning, replies and tool calls over a new `GET /api/inbox/{id}/solution/stream` WebSocket; finished runs reopen from their saved activity, and the last 20 jobs are listed. Failures also reach the coordinator transcript and the event log (`solution_job_finished`). A daemon restart mid-job no longer strands an item in `reviewing`: the job is marked interrupted and the item can be reviewed again. Thinking now also streams in worktree chat.
+
 ### 2026-12-07 — Worktrees in repositories whose main branch is not `main`
 
 When `.ai/sebenza.yaml` did not set `workspace.mainBranch`, Sebenza assumed `main`, so creating a worktree in a `master` repository failed because the default base branch did not exist. The main branch is now detected from the repository when the config does not name one: the remote default branch (`origin/HEAD`), then a local `main`, then `master`, then the current branch. A configured `mainBranch` still wins. Detection is shared with `sebenza init`, and a remote default branch containing slashes (such as `release/2026`) is no longer truncated.

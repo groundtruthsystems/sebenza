@@ -1590,6 +1590,7 @@ dependencies = [
  "serde_yaml",
  "thiserror 2.0.19",
  "tokio",
+ "tokio-tungstenite 0.30.0",
  "tower-http 0.7.0",
  "tracing",
  "tracing-subscriber",

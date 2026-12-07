@@ -62,6 +62,10 @@ export function fakeApi(over: Partial<Record<keyof SolutionApi, unknown>> = {}):
     saveConfig: vi.fn().mockResolvedValue({}),
     itemAgents: vi.fn().mockResolvedValue({ overrides: {}, effective: null }),
     saveItemAgents: vi.fn().mockResolvedValue({ effective: null }),
+    jobs: vi.fn().mockResolvedValue({ jobs: [] }),
+    runLog: vi.fn().mockResolvedValue({ messages: [] }),
+    // No live stream by default: returns its close function.
+    stream: vi.fn().mockReturnValue(() => {}),
   };
   return { ...base, ...over } as unknown as SolutionApi;
 }
