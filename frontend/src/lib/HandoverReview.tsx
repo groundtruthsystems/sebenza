@@ -45,7 +45,7 @@ export default function HandoverReview({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const route = useInboxRoute();
-  const full = route.full && route.item === draftId && route.handover === h.slug;
+  const full = route.full && route.item === draftId && route.handover === h.slug && !route.request;
   /** The chat thread, or null while chat is unavailable (503): no entry point. */
   const [chat, setChat] = useState<ChatThread | null>(null);
   const [chatChecked, setChatChecked] = useState(false);

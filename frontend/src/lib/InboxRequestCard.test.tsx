@@ -55,6 +55,19 @@ function setup(r: InboxRequest, over: Record<string, unknown> = {}) {
 }
 
 describe("InboxRequestCard", () => {
+  it("has no full screen button until a parent provides one", () => {
+    setup(request());
+    expect(screen.queryByRole("button", { name: /full screen/i })).toBeNull();
+  });
+
+  it("opens full screen from the header control", async () => {
+    const user = userEvent.setup();
+    const onOpenFullscreen = vi.fn();
+    setup(request(), { onOpenFullscreen });
+    await user.click(screen.getByRole("button", { name: "Open Which loader? full screen" }));
+    expect(onOpenFullscreen).toHaveBeenCalledOnce();
+  });
+
   it("shows the request, its worktree and its status", () => {
     setup(request());
     expect(screen.getByText("Which loader?")).toBeInTheDocument();

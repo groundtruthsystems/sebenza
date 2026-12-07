@@ -15,6 +15,8 @@ export interface InboxRoute {
   doc: string | null;
   /** A handover of a solution item, by slug. */
   handover: string | null;
+  /** One request card of the item (a worktree or solution-problem request). */
+  request: string | null;
 }
 
 /** Where a full-screen view was opened from, kept in its history entry. */
@@ -24,10 +26,12 @@ export interface FullscreenOrigin {
   scroll: number;
 }
 
-/** What a full-screen view shows besides the request itself. */
+/** What a full-screen view shows besides the item itself. */
 export interface FullscreenTarget {
   doc?: string;
   handover?: string;
+  /** A request card of the item, by id. */
+  request?: string;
 }
 
 type OriginProvider = () => Omit<FullscreenOrigin, "route">;
@@ -51,13 +55,15 @@ export function parseInboxRoute(search: string): InboxRoute {
     full: !!item && q.get("view") === "full",
     doc: q.get("doc"),
     handover: q.get("handover"),
+    request: q.get("request"),
   };
 }
 
-/** The full-screen URL for a request, one of its documents, or a handover. */
+/** The full-screen URL for an item, one of its documents, a handover, or one request card. */
 export function fullscreenUrl(item: string, target: FullscreenTarget = {}): string {
   const q = new URLSearchParams({ item });
   if (target.handover) q.set("handover", target.handover);
+  if (target.request) q.set("request", target.request);
   q.set("view", "full");
   if (target.doc) q.set("doc", target.doc);
   return `/inbox?${q.toString()}`;
