@@ -1,5 +1,9 @@
 ## Change Log
 
+### 2026-12-07 — Worktrees in repositories whose main branch is not `main`
+
+When `.ai/sebenza.yaml` did not set `workspace.mainBranch`, Sebenza assumed `main`, so creating a worktree in a `master` repository failed because the default base branch did not exist. The main branch is now detected from the repository when the config does not name one: the remote default branch (`origin/HEAD`), then a local `main`, then `master`, then the current branch. A configured `mainBranch` still wins. Detection is shared with `sebenza init`, and a remote default branch containing slashes (such as `release/2026`) is no longer truncated.
+
 ### 2026-11-19 — Full-screen request view, URL-addressable with context restore (fullscreen_request_20261119)
 
 Inbox requests, and the brief, requirements and notes inside one, could not be opened full screen, and the handover full screen was local state the URL did not carry, so a reload or Back lost it. Full screen is now `view=full` on the request's own route (`&doc=<key>` for one document or note, `&handover=<slug>` for a handover), built on the History API with no router library. Entry from the list or detail pushes the originating route, selection and scroll, which Close, Esc and Back restore; after a direct URL or reload, Close and Esc go to the selected request while Back follows browser history. Unknown ids show the not-found state, nested overlays still close innermost first, and real-browser scroll restore was checked by hand (TS-12) because jsdom has no layout.

@@ -134,6 +134,50 @@ pub fn project_root(dir: &str) -> String {
     }
 }
 
+/// Work out the repository's main branch when the config does not name one:
+/// the remote's default branch (`origin/HEAD`), else a local `main`, else a
+/// local `master`, else whatever HEAD is on, else `main`.
+pub fn detect_main_branch(git_root: &str) -> String {
+    let git = |args: &[&str]| -> Option<String> {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(git_root)
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (out.status.success() && !text.is_empty()).then_some(text)
+    };
+
+    if let Some(head) = git(&[
+        "symbolic-ref",
+        "--quiet",
+        "--short",
+        "refs/remotes/origin/HEAD",
+    ]) && let Some(branch) = head.strip_prefix("origin/")
+        && !branch.is_empty()
+    {
+        return branch.to_string();
+    }
+    for candidate in ["main", "master"] {
+        if git(&["branch", "--list", candidate]).is_some() {
+            return candidate.to_string();
+        }
+    }
+    if let Some(branch) = git(&["rev-parse", "--abbrev-ref", "HEAD"])
+        && branch != "HEAD"
+    {
+        return branch;
+    }
+    "main".to_string()
+}
+
+fn configured_main_branch(val: &serde_yaml::Value) -> bool {
+    val.get("workspace")
+        .and_then(|w| w.get("mainBranch"))
+        .and_then(|v| v.as_str())
+        .is_some()
+}
+
 /// Expand ${VAR} placeholders in a template string using an env map.
 pub fn expand_template(template: &str, env: &HashMap<String, String>) -> String {
     let mut result = String::new();
@@ -329,7 +373,11 @@ pub fn load_config(dir: &str) -> ProjectConfig {
         }
     }
 
+    let main_branch_configured = configured_main_branch(&project_val);
     let mut config = parse_project_config(project_val);
+    if !main_branch_configured {
+        config.workspace.main_branch = detect_main_branch(&root);
+    }
 
     // Apply local overlay if present
     if local_path.exists() {
@@ -814,6 +862,86 @@ pub fn remove_local_custom_agent(dir: &str, agent_id: &str) -> Result<()> {
 
     write_local_config_document(&local_path, &doc)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod main_branch_tests {
+    use super::*;
+
+    fn git(args: &[&str], dir: &Path) {
+        let ok = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    fn repo(name: &str, initial_branch: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("sebenza-main-branch-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        git(&["init", "-q", "-b", initial_branch], &dir);
+        git(
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+            &dir,
+        );
+        dir
+    }
+
+    #[test]
+    fn a_master_repo_without_config_uses_master() {
+        let dir = repo("master", "master");
+        let config = load_config(dir.to_str().unwrap());
+        assert_eq!(config.workspace.main_branch, "master");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_configured_main_branch_wins_over_detection() {
+        let dir = repo("configured", "master");
+        fs::create_dir_all(dir.join(".ai")).unwrap();
+        fs::write(
+            dir.join(".ai/sebenza.yaml"),
+            "workspace:\n  mainBranch: trunk\n",
+        )
+        .unwrap();
+        let config = load_config(dir.to_str().unwrap());
+        assert_eq!(config.workspace.main_branch, "trunk");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_remote_default_branch_keeps_its_slashes() {
+        let dir = repo("remote-head", "master");
+        git(
+            &["update-ref", "refs/remotes/origin/release/2026", "HEAD"],
+            &dir,
+        );
+        git(
+            &[
+                "symbolic-ref",
+                "refs/remotes/origin/HEAD",
+                "refs/remotes/origin/release/2026",
+            ],
+            &dir,
+        );
+        assert_eq!(detect_main_branch(dir.to_str().unwrap()), "release/2026");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use crate::util::shell::{detect_project_name, run, which};
+use crate::util::shell::{detect_project_name, which};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -63,42 +63,6 @@ fn detect_package_manager(git_root: &str) -> PackageManager {
     }
 }
 
-fn detect_main_branch(git_root: &str) -> String {
-    let cwd = Some(Path::new(git_root));
-    let trimmed = |r: crate::util::shell::RunResult| -> Option<String> {
-        r.success
-            .then(|| String::from_utf8_lossy(&r.stdout).trim().to_string())
-            .filter(|s| !s.is_empty())
-    };
-
-    if let Some(head) = trimmed(run(
-        "git",
-        &[
-            "symbolic-ref",
-            "--quiet",
-            "--short",
-            "refs/remotes/origin/HEAD",
-        ],
-        cwd,
-    )) && let Some(branch) = head.rsplit('/').next()
-        && !branch.is_empty()
-    {
-        return branch.to_string();
-    }
-    if trimmed(run("git", &["branch", "--list", "main"], cwd)).is_some() {
-        return "main".to_string();
-    }
-    if trimmed(run("git", &["branch", "--list", "master"], cwd)).is_some() {
-        return "master".to_string();
-    }
-    if let Some(branch) = trimmed(run("git", &["rev-parse", "--abbrev-ref", "HEAD"], cwd))
-        && branch != "HEAD"
-    {
-        return branch;
-    }
-    "main".to_string()
-}
-
 fn run_script_command(pm: PackageManager, script: &str) -> String {
     match pm {
         PackageManager::Bun => format!("bun run {script}"),
@@ -112,7 +76,7 @@ pub fn detect_init_project_context(git_root: &str, default_agent: InitAgent) -> 
     InitProjectContext {
         git_root: git_root.to_string(),
         project_name: detect_project_name(git_root),
-        main_branch: detect_main_branch(git_root),
+        main_branch: crate::config::detect_main_branch(git_root),
         default_agent,
         package_manager: detect_package_manager(git_root),
     }
