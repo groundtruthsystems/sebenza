@@ -21,8 +21,10 @@ import type {
   InboxRequestFilter,
 } from "./api-contract";
 import { isStale, type WorktreeRef } from "./inbox-collab";
+import { closeFullscreen, openFullscreen, useInboxRoute } from "./fullscreenRoute";
 import InboxComments from "./InboxComments";
 import InboxRequestCard from "./InboxRequestCard";
+import RequestItemFullscreen from "./RequestItemFullscreen";
 
 type Tab = "requests" | "comments";
 
@@ -114,6 +116,27 @@ export default function InboxActivity({
     changed.current();
   };
 
+  const route = useInboxRoute();
+  const fullRequestId = route.full && route.item === draftId ? route.request : null;
+
+  /** The operator's decisions for one request, shared by the sidebar card and
+   *  its full-screen view. */
+  const actions = (requestId: string) => ({
+    onconfirm: (c: { contentHash: string; body?: string }) =>
+      decide(() => confirmInboxRequest(draftId, requestId, c)),
+    onreject: (reason: string) => decide(() => rejectInboxRequest(draftId, requestId, reason)),
+    onredeliver: () => decide(() => redeliverInboxRequest(draftId, requestId)),
+    onretry: () =>
+      decide(async () => {
+        await retryInboxTriage(draftId, requestId);
+        setTriaging((prev) => new Set(prev).add(requestId));
+      }),
+    ondismiss: () => decide(() => dismissInboxRequest(draftId, requestId)),
+    onarchive: () => decide(() => archiveInboxRequest(draftId, requestId)),
+    onretrynotice: () => decide(() => retryInboxNotice(draftId, requestId)),
+    onhistory: () => fetchInboxRequestHistory(draftId, requestId),
+  });
+
   const flagged = requests.some((r) => r.flagged);
   const commentCount =
     groups.overall.length +
@@ -128,6 +151,15 @@ export default function InboxActivity({
 
   return (
     <aside className="w-[360px] shrink-0 border-l border-edge bg-sidebar flex flex-col min-h-0">
+      {fullRequestId && (
+        <RequestItemFullscreen
+          draftId={draftId}
+          requestId={fullRequestId}
+          triaging={triaging.has(fullRequestId)}
+          onClose={() => closeFullscreen(draftId)}
+          {...actions(fullRequestId)}
+        />
+      )}
       <div role="tablist" className="flex border-b border-edge">
         <button
           type="button"
@@ -195,25 +227,8 @@ export default function InboxActivity({
               key={r.requestId}
               request={r}
               triaging={triaging.has(r.requestId)}
-              onconfirm={(c) =>
-                decide(() => confirmInboxRequest(draftId, r.requestId, c))
-              }
-              onreject={(reason) =>
-                decide(() => rejectInboxRequest(draftId, r.requestId, reason))
-              }
-              onredeliver={() =>
-                decide(() => redeliverInboxRequest(draftId, r.requestId))
-              }
-              onretry={() =>
-                decide(async () => {
-                  await retryInboxTriage(draftId, r.requestId);
-                  setTriaging((prev) => new Set(prev).add(r.requestId));
-                })
-              }
-              ondismiss={() => decide(() => dismissInboxRequest(draftId, r.requestId))}
-              onarchive={() => decide(() => archiveInboxRequest(draftId, r.requestId))}
-              onretrynotice={() => decide(() => retryInboxNotice(draftId, r.requestId))}
-              onhistory={() => fetchInboxRequestHistory(draftId, r.requestId)}
+              onOpenFullscreen={() => openFullscreen(draftId, { request: r.requestId })}
+              {...actions(r.requestId)}
             />
           ))}
         </div>

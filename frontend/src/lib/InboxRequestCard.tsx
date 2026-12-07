@@ -72,6 +72,8 @@ export default function InboxRequestCard({
   onarchive,
   onretrynotice,
   onhistory,
+  onOpenFullscreen,
+  reading = false,
 }: {
   request: InboxRequest;
   /** A triage job is queued or running for this request. */
@@ -88,6 +90,10 @@ export default function InboxRequestCard({
   onretrynotice?: () => Promise<void>;
   /** Load the request's history for the inline history view. */
   onhistory?: () => Promise<InboxRequestHistory>;
+  /** Open this card full screen. Omitted on the full-screen card itself. */
+  onOpenFullscreen?: () => void;
+  /** Reading width: the body is a step larger than the sidebar card. */
+  reading?: boolean;
 }) {
   const [history, setHistory] = useState<InboxRequestHistory | null>(null);
   const [showHistory, setShowHistory] = useState(false);
@@ -185,7 +191,21 @@ export default function InboxRequestCard({
           <span>solution problem</span>
         )}
         <WarningBadges warnings={r.warnings} />
-        <span className="ml-auto">{r.openedAt.replace("T", " ").slice(0, 16)}</span>
+        {onOpenFullscreen && (
+          <Btn
+            small
+            type="button"
+            className={`${focusRing} ml-auto`}
+            aria-label={`Open ${r.title} full screen`}
+            data-fullscreen-opener={`request:${r.requestId}`}
+            onClick={onOpenFullscreen}
+          >
+            Full screen
+          </Btn>
+        )}
+        <span className={onOpenFullscreen ? "" : "ml-auto"}>
+          {r.openedAt.replace("T", " ").slice(0, 16)}
+        </span>
       </header>
 
       <h4 className="m-0 text-xs font-semibold">{r.title}</h4>
@@ -196,7 +216,7 @@ export default function InboxRequestCard({
         </p>
       )}
       <div
-        className="inbox-comment md-body text-xs"
+        className={`inbox-comment md-body ${reading ? "text-sm" : "text-xs"}`}
         dangerouslySetInnerHTML={{ __html: renderCommentMarkdown(r.body) }}
       />
 

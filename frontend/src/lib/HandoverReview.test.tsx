@@ -171,6 +171,12 @@ describe("HandoverReview", () => {
     expect(fullScreen()).toBeNull();
   });
 
+  it("ignores a full-screen URL that names a request card", () => {
+    window.history.replaceState(null, "", "/inbox?item=01ID&handover=acme&request=R1&view=full");
+    setup();
+    expect(fullScreen()).toBeNull();
+  });
+
   // TS-09: a nested overlay closes before full screen, which then leaves the URL.
   it("closes the nested reject dialog first, then full screen and its URL", async () => {
     const user = userEvent.setup();

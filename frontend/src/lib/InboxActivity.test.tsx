@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InboxRequest } from "./api-contract";
 
@@ -46,6 +46,7 @@ const MAP: Record<string, InboxRequest["status"][]> = {
 const api = vi.hoisted(() => ({
   fetchInboxRequests: vi.fn(),
   fetchInboxComments: vi.fn(),
+  confirmInboxRequest: vi.fn(),
   dismissInboxRequest: vi.fn(),
   archiveInboxRequest: vi.fn(),
   retryInboxNotice: vi.fn(),
@@ -57,10 +58,12 @@ import InboxActivity from "./InboxActivity";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.history.replaceState(null, "", "/inbox?item=01D");
   api.fetchInboxComments.mockResolvedValue({ overall: [], worktrees: [] });
   api.fetchInboxRequests.mockImplementation(async (_id: string, filter?: string) => ({
     requests: !filter || filter === "all" ? ALL : ALL.filter((r) => MAP[filter].includes(r.status)),
   }));
+  api.confirmInboxRequest.mockResolvedValue({});
   api.dismissInboxRequest.mockResolvedValue({});
   api.archiveInboxRequest.mockResolvedValue({});
 });
@@ -112,5 +115,63 @@ describe("InboxActivity filters (TS-36)", () => {
     const card = await screen.findByRole("article", { name: "Request: Title R-open" });
     await user.click(within(card).getByRole("button", { name: "Dismiss" }));
     expect(api.dismissInboxRequest).toHaveBeenCalledWith("01D", "R-open");
+  });
+});
+
+describe("InboxActivity request full screen", () => {
+  const proposed = req("R-prop", "proposed", {
+    proposalId: "P1",
+    proposal: "Use the new loader.",
+    proposalHash: "ph",
+    summary: { request: "fix-x: Title R-prop", result: "Answer proposed" },
+  });
+
+  const region = () => screen.queryByRole("region", { name: /Full-screen request/ });
+
+  beforeEach(() => {
+    api.fetchInboxRequests.mockResolvedValue({ requests: [proposed] });
+  });
+
+  it("opens from the card, confirms there, and Close returns to the item", async () => {
+    const user = userEvent.setup();
+    setup();
+    const card = await screen.findByRole("article", { name: "Request: Title R-prop" });
+    await user.click(within(card).getByRole("button", { name: "Open Title R-prop full screen" }));
+    expect(window.location.search).toBe("?item=01D&request=R-prop&view=full");
+    const full = await screen.findByRole("region", { name: "Full-screen request Title R-prop" });
+    expect(within(full).getByText("Use the new loader.")).toBeInTheDocument();
+    expect(within(full).queryByRole("button", { name: "Open Title R-prop full screen" })).toBeNull();
+    await user.click(within(full).getByRole("button", { name: "Confirm" }));
+    expect(api.confirmInboxRequest).toHaveBeenCalledWith("01D", "R-prop", { contentHash: "ph" });
+    await user.click(within(full).getByRole("button", { name: "Close full screen" }));
+    await waitFor(() => expect(region()).toBeNull());
+    expect(window.location.search).toBe("?item=01D");
+    expect(screen.getByRole("article", { name: "Request: Title R-prop" })).toBeInTheDocument();
+  });
+
+  it("closes on Esc", async () => {
+    const user = userEvent.setup();
+    setup();
+    const card = await screen.findByRole("article", { name: "Request: Title R-prop" });
+    await user.click(within(card).getByRole("button", { name: "Open Title R-prop full screen" }));
+    expect(await screen.findByRole("region", { name: "Full-screen request Title R-prop" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(region()).toBeNull());
+    expect(window.location.search).toBe("?item=01D");
+  });
+
+  it("opens straight from its URL", async () => {
+    window.history.replaceState(null, "", "/inbox?item=01D&request=R-prop&view=full");
+    setup();
+    const full = await screen.findByRole("region", { name: "Full-screen request Title R-prop" });
+    expect(within(full).getByText(proposed.body)).toBeInTheDocument();
+  });
+
+  it("shows not-found for an unknown request", async () => {
+    window.history.replaceState(null, "", "/inbox?item=01D&request=missing&view=full");
+    setup();
+    const full = await screen.findByRole("region", { name: "Full-screen request" });
+    expect(await within(full).findByRole("alert")).toHaveTextContent(/not found/i);
+    expect(within(full).getByRole("button", { name: "Close full screen" })).toBeInTheDocument();
   });
 });

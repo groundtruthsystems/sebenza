@@ -870,6 +870,44 @@ describe("InboxView full screen", () => {
     expect(opener).toHaveFocus();
   });
 
+  it("opens a request card full screen, not the notes, and Close returns focus", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/inbox?item=req-a");
+    requests.mockResolvedValue({
+      requests: [{
+        requestId: "R1",
+        worktree: { project: "/code/acme", branch: "fix-x" },
+        title: "Which loader?",
+        body: "Should I use the new loader?",
+        status: "proposed",
+        flagged: false,
+        proposalId: "P1",
+        proposal: "Use the new one.",
+        proposalHash: "ph",
+        proposalWarnings: [],
+        contentHash: null,
+        confirmedText: null,
+        lastReason: null,
+        lastError: null,
+        attempts: 0,
+        warnings: [],
+        openedAt: "2026-09-30T00:00:00Z",
+        summary: { request: "fix-x: Which loader?", result: null },
+        notice: null,
+      }],
+    });
+    render(<InboxView />);
+    const opener = await screen.findByRole("button", { name: "Open Which loader? full screen" });
+    await user.click(opener);
+    const full = await screen.findByRole("region", { name: "Full-screen request Which loader?" });
+    expect(screen.queryByRole("region", { name: "Full-screen request" })).toBeNull();
+    expect(within(full).getByText("Should I use the new loader?")).toBeInTheDocument();
+    await user.click(within(full).getByRole("button", { name: "Close full screen" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Full-screen request/ })).toBeNull());
+    expect(opener).toHaveFocus();
+    expect(window.location.search).toBe("?item=req-a");
+  });
+
   // TS-08: a handover's full-screen URL opens the Design tab and that handover, not the request view.
   it("opens a handover full screen from its URL", async () => {
     const card = {

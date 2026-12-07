@@ -352,7 +352,8 @@ export default function InboxView() {
     setRevealId(null);
   }, [revealId, drafts]);
 
-  const fullItem = route.full && !route.handover ? route.item : null;
+  // A request card and a handover have their own full-screen views.
+  const fullItem = route.full && !route.handover && !route.request ? route.item : null;
 
   // A handover lives on the Design tab, so its full-screen URL opens that tab.
   useEffect(() => {

@@ -20,8 +20,10 @@ describe("parseInboxRoute", () => {
       full: true,
       doc: "brief",
       handover: null,
+      request: null,
     });
     expect(parseInboxRoute("?item=req-a&handover=acme&view=full")).toMatchObject({ handover: "acme", full: true });
+    expect(parseInboxRoute("?item=req-a&request=R1&view=full")).toMatchObject({ request: "R1", full: true, handover: null });
   });
 
   it("is not full screen without an item", () => {
@@ -35,6 +37,7 @@ describe("fullscreenUrl", () => {
     expect(fullscreenUrl("req-a")).toBe("/inbox?item=req-a&view=full");
     expect(fullscreenUrl("req-a", { doc: "n2" })).toBe("/inbox?item=req-a&view=full&doc=n2");
     expect(fullscreenUrl("req-a", { handover: "acme" })).toBe("/inbox?item=req-a&handover=acme&view=full");
+    expect(fullscreenUrl("req-a", { request: "R1" })).toBe("/inbox?item=req-a&request=R1&view=full");
   });
 });
 
