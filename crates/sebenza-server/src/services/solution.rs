@@ -156,6 +156,13 @@ pub fn project_slug(name: &str) -> String {
     s.trim_matches('-').chars().take(64).collect()
 }
 
+/// The branch a newly drafted handover proposes: `factory/<slug>-<code>`.
+/// The 6-hex-char code keeps worktrees of one project from different
+/// solution items apart, so more than one can exist at a time.
+pub fn handover_branch(slug: &str) -> String {
+    format!("factory/{slug}-{}", common::util::id::random_hex(3))
+}
+
 /// One hash over the design document set: what a handover was drafted from.
 pub fn design_hash(docs: &BTreeMap<String, String>) -> String {
     let joined: String = docs.iter().map(|(n, h)| format!("{n}={h}\n")).collect();
@@ -1620,7 +1627,7 @@ impl SolutionService {
             &project.path,
             &hash,
             &design_hash(docs),
-            &format!("factory/{slug}"),
+            &handover_branch(&slug),
             None,
         )
         .map_err(|e| RoleJobError::AgentFailed(e.to_string()))
@@ -1980,7 +1987,25 @@ impl SolutionService {
 
 #[cfg(test)]
 mod tests {
-    use super::affected_projects;
+    use super::{affected_projects, handover_branch};
+
+    // A drafted handover's branch carries a short random code so several
+    // worktrees of one project can exist at once; it is a valid git ref.
+    #[test]
+    fn a_handover_branch_has_a_unique_short_code() {
+        let a = handover_branch("gts-sangoma-agent");
+        let code = a
+            .strip_prefix("factory/gts-sangoma-agent-")
+            .unwrap_or_else(|| panic!("unexpected branch {a}"));
+        assert_eq!(code.len(), 6, "{a}");
+        assert!(
+            code.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+            "{a}"
+        );
+        assert!(common::domain::policies::is_valid_branch_name(&a), "{a}");
+        assert_ne!(a, handover_branch("gts-sangoma-agent"));
+    }
 
     // TS-10 (parser unit): the affected-projects table is read by its first
     // column, header and rule rows skipped; a design without one is `None`.

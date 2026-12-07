@@ -1009,8 +1009,21 @@ async fn agreed_item(d: &Daemon) -> Item {
     it
 }
 
-fn worktree(d: &Daemon, slug: &str) -> PathBuf {
-    d.base.join("wt").join("factory").join(slug)
+/// Where `FileRunner` puts a project's worktree: under the branch its
+/// handover recorded (`factory/<slug>-<code>`).
+fn worktree(d: &Daemon, id: &str, slug: &str) -> PathBuf {
+    let v = d.state.solution.view(id).unwrap();
+    let project = handover(&v, slug)["project"].clone();
+    let branch = v["state"]["handovers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["project"] == project)
+        .unwrap()["branch"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    d.base.join("wt").join(branch)
 }
 
 // An approved handover whose worktree could not be created says why, and
@@ -1042,7 +1055,7 @@ async fn a_failed_conversion_is_reported_and_approve_retries_it() {
     let acme = hash_of(&v, "acme-billing");
 
     // Something already sits where the worktree goes.
-    let wt = worktree(&d, "acme-billing");
+    let wt = worktree(&d, &it.id, "acme-billing");
     std::fs::create_dir_all(&wt).unwrap();
     let approve = |hash: String| {
         let it = &it;
@@ -1092,7 +1105,7 @@ async fn a_failed_conversion_is_reported_and_approve_retries_it() {
     // Defer, then approve the same text again: the second approval is
     // recorded, not swallowed by the first one's idempotency key.
     let portal = hash_of(&it.settle(&d).await, "portal");
-    std::fs::create_dir_all(worktree(&d, "portal")).unwrap();
+    std::fs::create_dir_all(worktree(&d, &it.id, "portal")).unwrap();
     let approve_portal = || async {
         it.post(
             &d,
@@ -1194,7 +1207,7 @@ async fn ts21_ts60_ts23_ts54_approve_one_defer_the_other() {
         .await;
     assert_eq!(code, 200, "{v}");
     assert_eq!(v["outcome"]["outcome"], "created");
-    let wt = worktree(&d, "acme-billing");
+    let wt = worktree(&d, &it.id, "acme-billing");
     assert_eq!(
         std::fs::read_to_string(wt.join(SOLUTION_HANDOVER_REL_PATH)).unwrap(),
         edited
@@ -1225,7 +1238,7 @@ async fn ts21_ts60_ts23_ts54_approve_one_defer_the_other() {
             .0,
         200
     );
-    assert!(!worktree(&d, "portal").exists());
+    assert!(!worktree(&d, &it.id, "portal").exists());
     let v = it.settle(&d).await;
     let statuses: Vec<(String, String)> = v["handovers"]
         .as_array()
@@ -1431,9 +1444,10 @@ async fn ts24_an_edit_racing_an_approval_never_mixes_bytes() {
     }
     editor.join().unwrap();
     let approved = approved.expect("an approval landed between edits");
-    let bytes =
-        std::fs::read_to_string(worktree(&d, "acme-billing").join(SOLUTION_HANDOVER_REL_PATH))
-            .unwrap();
+    let bytes = std::fs::read_to_string(
+        worktree(&d, &it.id, "acme-billing").join(SOLUTION_HANDOVER_REL_PATH),
+    )
+    .unwrap();
     assert_eq!(
         common::domain::solution::sha256_hex(&bytes),
         approved,
@@ -1525,6 +1539,18 @@ async fn reject_other_records_only_the_rejection_and_blocks_approval() {
     assert_eq!(code, 200, "{v}");
     let v = it.settle(&d).await;
     let portal = handover(&v, "portal");
+    // A drafted branch carries a short code so several solution items can
+    // each have a worktree of the same project at once.
+    let branch = worktree(&d, &it.id, "portal");
+    let branch = branch
+        .strip_prefix(d.base.join("wt"))
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(
+        branch.starts_with("factory/portal-") && branch.len() == "factory/portal-".len() + 6,
+        "{branch}"
+    );
     assert_eq!(portal["status"], "rejected");
     assert_eq!(portal["rejection"]["reason"], "other");
     assert_eq!(portal["rejection"]["comment"], "not now");
@@ -1560,7 +1586,7 @@ async fn reject_other_records_only_the_rejection_and_blocks_approval() {
         (409, Some("handover_state")),
         "{v}"
     );
-    assert!(!worktree(&d, "portal").exists());
+    assert!(!worktree(&d, &it.id, "portal").exists());
     // Defer does not resurrect it either.
     assert_eq!(
         it.post(&d, "handover/portal/defer", serde_json::json!({}))
