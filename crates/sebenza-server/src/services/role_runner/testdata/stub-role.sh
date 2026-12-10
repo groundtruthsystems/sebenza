@@ -2,7 +2,7 @@
 # Test-only stand-in for claude, codex and grok in role mode. It never calls a
 # model and is never written at test time (so no ETXTBSY races). The child gets
 # a clean env, so its behaviour comes from lines in the prompt:
-#   STUB-LOG: <dir>     record argv, env and cwd there
+#   STUB-LOG: <dir>     record argv, env, cwd, prompt and cwd files there
 #   STUB-MODE: reply | hang | exit | write | slow | think   (default reply)
 #                       think: stream some reasoning first, then reply
 #   STUB-REPLY: <file>  the assistant's final text
@@ -43,6 +43,7 @@ if [ -n "$log" ]; then
   for a in "$@"; do printf '%s\n' "$a"; done > "$log/argv.$$"
   env > "$log/env.$$"
   pwd > "$log/cwd.$$"
+  printf '%s\n' "$prompt" > "$log/prompt.$$"
   find . -type f | sort > "$log/files.$$"
   touch "$log/running.$$"
   ls "$log" | grep -c '^running\.' >> "$log/peaks"

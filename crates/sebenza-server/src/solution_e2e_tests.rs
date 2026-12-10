@@ -369,6 +369,123 @@ async fn ts07_an_agent_switch_keeps_the_conversation() {
 }
 
 // TS-09 + TS-10 + TS-12 + TS-17: the operator's start runs analyst then
+/// The (cwd file list, prompt) of each launch whose prompt names `role`.
+fn launches(it: &Item, role: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(&it.log).unwrap().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Some(pid) = name.strip_prefix("prompt.") else {
+            continue;
+        };
+        let argv = std::fs::read_to_string(e.path()).unwrap();
+        if argv.contains(&format!("ROLE: {role}\n")) {
+            let files =
+                std::fs::read_to_string(it.log.join(format!("files.{pid}"))).unwrap_or_default();
+            out.push((files, argv));
+        }
+    }
+    out
+}
+
+// The coordinator and the analyst read a read-only copy of every registered
+// project; the architect and the solution reviewer still see none.
+#[tokio::test]
+async fn the_coordinator_and_analyst_read_the_registered_projects() {
+    let d = daemon().await;
+    let proj = d.base.join("ledger");
+    std::fs::create_dir_all(proj.join("src")).unwrap();
+    std::fs::write(proj.join("src/ledger.rs"), "pub struct Ledger;").unwrap();
+    std::fs::write(proj.join(".env"), "TOKEN=1").unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["config", "user.email", "t@example.invalid"],
+        &["config", "user.name", "t"],
+        &["add", "-A"],
+        &["commit", "-qm", "init"],
+    ] {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&proj)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    ProjectsRegistry::with_file(d.base.join("projects.json")).add(ProjectEntry {
+        path: proj.to_string_lossy().to_string(),
+        name: "ledger".into(),
+        added_at: 0,
+    });
+    let it = Item::new(
+        &d,
+        &[
+            ("system-analyst", ANALYST.into()),
+            ("solutions-architect", architect(&["ledger"])),
+            ("solution-reviewer-1", reviewer("agreed", &[])),
+            ("solution-coordinator", COORD.into()),
+        ],
+        "reply",
+    )
+    .await;
+    // A designer independent of the (claude) solution reviewer.
+    let mut c = d.spa(
+        "PUT",
+        &format!("/api/inbox/{}/factory/agents", it.id),
+        &it.op,
+    );
+    c.body = Some(serde_json::json!({
+        "designer": {"agent": "codex"},
+        "reviewer": {"solution": {"agent": "claude", "model": "claude-fable-5-2"}},
+    }));
+    assert_eq!(d.send(c).await.0, 200);
+
+    let (code, v) = it
+        .post(
+            &d,
+            "coordinator/turn",
+            serde_json::json!({"message": "What does ledger do today?"}),
+        )
+        .await;
+    assert_eq!(code, 202, "{v}");
+    it.settle(&d).await;
+    let (code, v) = it
+        .post(&d, "solution/start-design", serde_json::json!({}))
+        .await;
+    assert_eq!(code, 202, "{v}");
+    it.settle(&d).await;
+
+    for role in ["solution-coordinator", "system-analyst"] {
+        let runs = launches(&it, role);
+        assert!(!runs.is_empty(), "{role} ran");
+        for (files, argv) in runs {
+            assert!(
+                files.contains("./projects/ledger/src/ledger.rs"),
+                "{role}: {files}"
+            );
+            assert!(!files.contains(".env"), "{role}: {files}");
+            assert!(argv.contains("projects/ledger/ — ledger"), "{role}");
+            // acme-billing is registered at a path that does not exist.
+            assert!(
+                argv.contains("- acme-billing: the project folder does not exist"),
+                "{role}"
+            );
+            assert!(
+                argv.contains("<untrusted-data name=\"project-catalogue\">"),
+                "{role}"
+            );
+        }
+    }
+    for role in ["solutions-architect", "solution-reviewer"] {
+        let runs = launches(&it, role);
+        assert!(!runs.is_empty(), "{role} ran");
+        for (files, argv) in runs {
+            assert!(files.trim().is_empty(), "{role}: {files}");
+            assert!(!argv.contains("code-view"), "{role}");
+        }
+    }
+}
+
 // architect then round 1; an unregistered project becomes a problem; "round
 // 1 of 3" shows; a revision precedes round 2; the per-item reviewer wins.
 #[tokio::test]

@@ -48,6 +48,7 @@ async fn run_raw(
         prompt: prompt.into(),
         acknowledged_unverified: true,
         cwd: None,
+        code: Vec::new(),
     };
     let launch = build_launch(&job, dir, Duration::from_secs(240), None, std::env::vars()).unwrap();
     AgentStreamManager::new()
@@ -152,6 +153,7 @@ async fn coordinator_reply_is_valid(agent: &str) {
         prompt: "<note id=\"n1\" type=\"general\" title=\"Brief\">\nA small todo app for one team, with sign-in.\n</note>\n\nOperator: please propose acceptance criteria for this brief.".into(),
         acknowledged_unverified: true,
         cwd: None,
+        code: Vec::new(),
     };
     let out = runner
         .run(job)

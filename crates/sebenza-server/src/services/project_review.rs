@@ -576,6 +576,7 @@ impl ProjectReviewService {
                 prompt,
                 acknowledged_unverified: false,
                 cwd: Some(snap.clone()),
+                code: Vec::new(),
             })
             .await;
         let snap_after = review_snapshot::tree_fingerprint(&snap);

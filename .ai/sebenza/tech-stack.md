@@ -68,7 +68,9 @@ DOMPurify). Cross-repo shapes are pinned by golden fixtures in `crates/common/te
 
 **Software factory (dated 2026-11-12).** Role agents (coordinator, analyst, architect,
 reviewers) run headless and read-only through one role runner on `claude`, `codex` or `grok`.
-Each runs in an empty scratch directory or a read-only review snapshot, returns a validated JSON
+Each runs in an empty scratch directory (the coordinator's and analyst's hold hard-linked,
+read-only snapshots of the registered projects at `projects/<slug>/`, cached by HEAD and status)
+or a read-only review snapshot, returns a validated JSON
 envelope, and is gated by a per-CLI conformance table; `grok` is "read-only unverified" and never
 reviews. Approvals bind SHA-256 hashes, which added the `sha2` crate (the SHA-1 helper is still
 used for concurrency hashes only). Solution state is an event-sourced fold over the item's event

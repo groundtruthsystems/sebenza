@@ -22,6 +22,7 @@
 use crate::operator_routes::FactorySettings;
 use crate::services::agent_stream::{DraftMessage, RunOutcome};
 use crate::services::inbox_service::InboxService;
+use crate::services::role_runner::code_view::CodeSource;
 use crate::services::role_runner::output::RoleOutput;
 use crate::services::role_runner::{
     Role, RoleJob, RoleJobError, RoleRunner, RunObserver, RunStart,
@@ -493,7 +494,21 @@ impl SolutionService {
             // where an unverified agent is labelled; that is the acknowledgement.
             acknowledged_unverified: true,
             cwd: None,
+            code: Vec::new(),
         }
+    }
+
+    /// Every registered project, for the roles that read code while shaping
+    /// requirements (the coordinator and the analyst).
+    fn code_sources(&self) -> Vec<CodeSource> {
+        self.inbox
+            .registered_projects()
+            .into_iter()
+            .map(|p| CodeSource {
+                name: p.name,
+                path: p.path.into(),
+            })
+            .collect()
     }
 
     // --- coordinator ---------------------------------------------------
@@ -588,10 +603,11 @@ impl SolutionService {
             .map(|p| format!("{}: {}", p.problem_id, p.title))
             .collect();
         let context = format!(
-            "{}{}{}{}{}",
+            "{}{}{}{}{}{}",
             Self::header(Role::Coordinator, None),
             self.notes_block(id).unwrap_or_default(),
             self.docs_block(id).unwrap_or_default(),
+            self.catalogue_block(),
             fence(
                 "solution-state",
                 &format!(
@@ -604,7 +620,8 @@ impl SolutionService {
             self.digest(id).unwrap_or_default(),
         );
         let prompt = format!("{context}\n{ask}");
-        let job = self.job_for(id, Role::Coordinator, profile.clone(), prompt);
+        let mut job = self.job_for(id, Role::Coordinator, profile.clone(), prompt);
+        job.code = self.code_sources();
         match self.run_role(job).await {
             Ok(out) => {
                 self.record_coordinator(id, turn_id, &profile, &out, kind);
@@ -962,9 +979,9 @@ impl SolutionService {
                 Self::header(Role::SystemAnalyst, None),
                 self.notes_block(id).unwrap_or_default()
             );
-            let out = self
-                .run_role(self.job_for(id, Role::SystemAnalyst, designer.clone(), prompt))
-                .await?;
+            let mut job = self.job_for(id, Role::SystemAnalyst, designer.clone(), prompt);
+            job.code = self.code_sources();
+            let out = self.run_role(job).await?;
             self.write_docs(id, &out).await?;
         }
         self.step(id, "architect");

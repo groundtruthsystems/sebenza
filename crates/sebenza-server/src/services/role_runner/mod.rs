@@ -9,10 +9,15 @@
 //! - returning one JSON envelope ([`output`]) that is validated, capped and
 //!   scanned before anything is kept. The output is a proposal, never an act.
 //!
+//! The coordinator and the system analyst also get read-only copies of the
+//! registered projects at `projects/<slug>/` in their scratch directory
+//! ([`code_view`]).
+//!
 //! Two lanes share `max_concurrent`: coordinator chat turns (180 s) and batch
 //! design/review jobs (600 s). When `max_concurrent` ≥ 2 one slot is kept for
 //! chat. Jobs for one item run one at a time, in arrival order.
 
+pub mod code_view;
 pub mod output;
 
 use crate::services::agent_stream::{
@@ -337,6 +342,10 @@ pub struct RoleJob {
     pub acknowledged_unverified: bool,
     /// Run here instead of an empty scratch directory (a review snapshot).
     pub cwd: Option<PathBuf>,
+    /// Registered projects to copy, read-only, into the scratch directory at
+    /// `projects/<slug>/`. Empty for roles that see no code. Ignored with
+    /// `cwd`.
+    pub code: Vec<code_view::CodeSource>,
 }
 
 /// How a role job failed. None of these consume a review round.
@@ -498,6 +507,8 @@ pub struct RoleRunner {
     known_secrets: Mutex<Vec<String>>,
     /// Test override for the `PATH` searched for installed CLIs.
     path: Option<std::ffi::OsString>,
+    /// Held while the shared project-snapshot cache is refreshed.
+    code_cache: tokio::sync::Mutex<()>,
 }
 
 /// Largest per-turn prompt a job accepts (FT-13).
@@ -525,6 +536,7 @@ impl RoleRunner {
             binaries: HashMap::new(),
             known_secrets: Mutex::new(Vec::new()),
             path: None,
+            code_cache: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -653,6 +665,25 @@ impl RoleRunner {
         unreachable!("the loop returns on its second attempt")
     }
 
+    /// Refresh the shared snapshot cache for `code` and link a view of it
+    /// into `scratch`. Projects that cannot be copied are reported, not
+    /// fatal.
+    async fn code_view(
+        &self,
+        scratch: &std::path::Path,
+        code: Vec<code_view::CodeSource>,
+    ) -> Result<code_view::CodeViewReport, RoleJobError> {
+        let _cache = self.code_cache.lock().await;
+        let cache_root = self.scratch_root.join("code-cache");
+        let scratch = scratch.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            let cached = code_view::refresh_cache(&cache_root, &code);
+            code_view::link_view(&scratch, &cached)
+        })
+        .await
+        .map_err(|e| RoleJobError::AgentFailed(format!("project snapshots: {e}")))
+    }
+
     async fn run_once(
         &self,
         job: &RoleJob,
@@ -662,15 +693,25 @@ impl RoleRunner {
         observer: Option<&dyn RunObserver>,
     ) -> Result<String, RoleJobError> {
         // A review snapshot when the job names one; otherwise an empty
-        // per-item scratch directory.
+        // per-item scratch directory, holding the projects' code when the
+        // job asks for it.
+        let mut job = job.clone();
         let scratch = match &job.cwd {
             Some(dir) => dir.clone(),
-            None => prepare_scratch_dir(
-                &self.scratch_root,
-                &format!("{}{}", job.item_id, job.role.as_str().replace('-', "")),
-            )
-            .map_err(|e| RoleJobError::AgentFailed(format!("scratch dir: {e}")))?,
+            None => {
+                let name = format!("{}{}", job.item_id, job.role.as_str().replace('-', ""));
+                // A previous view's directories are 0555.
+                code_view::unlock(&self.scratch_root.join(&name));
+                let dir = prepare_scratch_dir(&self.scratch_root, &name)
+                    .map_err(|e| RoleJobError::AgentFailed(format!("scratch dir: {e}")))?;
+                if !job.code.is_empty() {
+                    let report = self.code_view(&dir, job.code.clone()).await?;
+                    job.prompt = format!("{}\n{}", job.prompt, report.fence());
+                }
+                dir
+            }
         };
+        let job = &job;
         let launch = build_launch(
             job,
             &scratch,
