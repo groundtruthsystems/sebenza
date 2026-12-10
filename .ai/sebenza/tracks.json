@@ -8,5 +8,86 @@
     "worktree": "sebenza",
     "repo_path": "/home/kevinbayes/git/oss/sebenza"
   },
-  "tracks": []
+  "tracks": [
+    {
+      "track_id": "bpmn_diagram_notes_20261210",
+      "type": "feature",
+      "status": "backlog",
+      "description": "BPMN 2.0 diagram notes in the Sebenza inbox",
+      "design_path": "./tracks/bpmn_diagram_notes_20261210/design.md",
+      "test_plan_path": "./tracks/bpmn_diagram_notes_20261210/test-plan.md",
+      "phases_summary": [
+        {
+          "id": "phase-1",
+          "name": "Spike: vendored libxml2 static link",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-2",
+          "name": "Slice 1: role reply authorisation",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-3",
+          "name": "Spike: jsdom drives the real bpmn-js editor",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-4",
+          "name": "Daemon: diagram type and validation pipeline",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-5",
+          "name": "Daemon: note history and the write transaction",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-6",
+          "name": "Daemon: brief admission and fenced inclusion",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-7",
+          "name": "CLI parity",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-8",
+          "name": "Viewer",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-9",
+          "name": "Editor, import and export",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-10",
+          "name": "Final verification",
+          "status": "backlog"
+        }
+      ],
+      "progress": {
+        "total_tasks": 46,
+        "completed_tasks": 0,
+        "percentage": 0
+      },
+      "created_at": "2026-12-10T19:29:49Z",
+      "updated_at": "2026-12-10T22:24:33Z",
+      "origin": {
+        "inbox_item_id": "01M9G67M4D201D239QEZYK0T0W",
+        "worktree": "sebenza-74d124",
+        "branch": "factory/sebenza-74d124"
+      },
+      "request": {
+        "request_id": "01M9GRH637HSVRV4H9FKGT42QB",
+        "status": "open",
+        "raised_at": "2026-12-10T19:57:51Z"
+      },
+      "spec_path": "./tracks/bpmn_diagram_notes_20261210/spec.md",
+      "plan_path": "./tracks/bpmn_diagram_notes_20261210/plan.json",
+      "current_phase_id": "phase-1"
+    }
+  ]
 }

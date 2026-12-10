@@ -1,0 +1,621 @@
+{
+  "$schema": "sebenza-plan-v1",
+  "track_id": "bpmn_diagram_notes_20261210",
+  "phases": [
+    {
+      "id": "phase-1",
+      "name": "Spike: vendored libxml2 static link",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-1-task-1",
+          "name": "Write link-check tests",
+          "description": "Add a CI static-link check and a smoke test that calls libxml2 through FFI with pinned options.",
+          "status": "backlog",
+          "files": [
+            ".github/workflows/ci.yml",
+            "crates/libxml2-sys/tests/**"
+          ]
+        },
+        {
+          "id": "phase-1-task-2",
+          "name": "Build vendored libxml2 on every release target",
+          "description": "Vendor libxml2 with zlib, iconv and lzma off, build it statically through a -sys crate, and add the CI matrix; escalate to the operator if any target fails.",
+          "status": "backlog",
+          "files": [
+            "crates/libxml2-sys/**",
+            "vendor/libxml2/**",
+            "Cargo.toml",
+            "Cargo.lock",
+            ".github/workflows/ci.yml",
+            ".ai/sebenza/tech-stack.md",
+            "CONTRIBUTING.md"
+          ],
+          "depends_on": [
+            "phase-1-task-1"
+          ]
+        },
+        {
+          "id": "phase-1-task-3",
+          "name": "Execute test scenarios TS-43..TS-43",
+          "description": "Run this phase's scenarios and record the evidence.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-43"
+          ]
+        },
+        {
+          "id": "phase-1-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-2",
+      "name": "Slice 1: role reply authorisation",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-2-task-1",
+          "name": "Write authorisation tests",
+          "description": "Write failing tests for dispatch binding, phase checks, verdict hash binding, proposal base_hash, transition rejection and CLI isolation.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/services/role_runner/**",
+            "crates/sebenza-server/src/services/solution*.rs",
+            "crates/sebenza-server/src/services/solution/**"
+          ]
+        },
+        {
+          "id": "phase-2-task-2",
+          "name": "Add dispatch ids and authorise_reply",
+          "description": "Give every RoleJob a dispatch id and route every reply effect through authorise_reply under the item lock.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/services/role_runner/**",
+            "crates/sebenza-server/src/services/solution*.rs",
+            "crates/sebenza-server/src/services/solution/**",
+            "crates/common/src/domain/solution.rs"
+          ],
+          "depends_on": [
+            "phase-2-task-1"
+          ]
+        },
+        {
+          "id": "phase-2-task-3",
+          "name": "Bind verdicts and proposals to hashes",
+          "description": "Bind reviewer verdicts to the dispatched hash set and proposals to base_hash with an atomic applied marker.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/services/solution*.rs",
+            "crates/sebenza-server/src/services/solution/**",
+            "crates/common/src/services/inbox_service.rs",
+            "crates/common/src/adapters/inbox_store.rs"
+          ]
+        },
+        {
+          "id": "phase-2-task-4",
+          "name": "Enforce role store isolation",
+          "description": "Add path denies per CLI where supported and the cli_unverified dispatch gate with accept_unverified_history.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/services/role_runner/**",
+            "crates/common/src/config/**"
+          ]
+        },
+        {
+          "id": "phase-2-task-5",
+          "name": "Execute test scenarios TS-28..TS-76",
+          "description": "Run this phase's scenarios and record the evidence.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-28",
+            "TS-29",
+            "TS-30",
+            "TS-31",
+            "TS-32",
+            "TS-33",
+            "TS-34",
+            "TS-66",
+            "TS-76"
+          ]
+        },
+        {
+          "id": "phase-2-task-6",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-3",
+      "name": "Spike: jsdom drives the real bpmn-js editor",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-3-task-1",
+          "name": "Add bpmn-js and the SVG shim",
+          "description": "Add exact-pinned bpmn-js and bpmn-auto-layout and prove the jsdom shim can mount the real editor and drive palette and context-pad actions; escalate if not.",
+          "status": "backlog",
+          "files": [
+            "frontend/package.json",
+            "frontend/package-lock.json",
+            "frontend/src/test-setup.ts",
+            "frontend/src/lib/diagram/**"
+          ]
+        },
+        {
+          "id": "phase-3-task-2",
+          "name": "Execute test scenarios TS-45..TS-45",
+          "description": "Run this phase's scenarios and record the evidence.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-45"
+          ]
+        },
+        {
+          "id": "phase-3-task-3",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-4",
+      "name": "Daemon: diagram type and validation pipeline",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-4-task-1",
+          "name": "Write pipeline tests",
+          "description": "Write failing tests with hostile and valid corpora for steps 0\u20133, the body limit and the dry-run route.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/bpmn/**",
+            "crates/common/src/domain/note_codec.rs",
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/common/tests/**"
+          ]
+        },
+        {
+          "id": "phase-4-task-2",
+          "name": "Add the diagram note type",
+          "description": "Add `diagram` to the note codec with LF normalisation and unchanged text-note behaviour.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/domain/note_codec.rs",
+            "crates/common/src/domain/**"
+          ],
+          "depends_on": [
+            "phase-4-task-1"
+          ]
+        },
+        {
+          "id": "phase-4-task-3",
+          "name": "Build BpmnValidator",
+          "description": "Implement the roxmltree pre-pass with caps and scan, XSD validation through libxml2 with vendored OMG schemas, and plane-DI rules behind a semaphore.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/bpmn/**",
+            "crates/common/src/services/content_scan.rs",
+            "crates/common/resources/bpmn/**",
+            "crates/common/Cargo.toml",
+            "crates/common/src/lib.rs"
+          ],
+          "depends_on": [
+            "phase-1-task-2",
+            "phase-4-task-1"
+          ]
+        },
+        {
+          "id": "phase-4-task-4",
+          "name": "Add body limit and dry-run route",
+          "description": "Add the note-route body limit and POST /notes/diagram/validate with the exact body.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/sebenza-server/src/server.rs"
+          ]
+        },
+        {
+          "id": "phase-4-task-5",
+          "name": "Execute test scenarios TS-01..TS-67",
+          "description": "Run this phase's scenarios and record the evidence.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-01",
+            "TS-02",
+            "TS-03",
+            "TS-04",
+            "TS-05",
+            "TS-06",
+            "TS-07",
+            "TS-08",
+            "TS-09",
+            "TS-10",
+            "TS-11",
+            "TS-21",
+            "TS-21a",
+            "TS-21b",
+            "TS-21c",
+            "TS-22",
+            "TS-23",
+            "TS-36",
+            "TS-37",
+            "TS-67"
+          ]
+        },
+        {
+          "id": "phase-4-task-6",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-5",
+      "name": "Daemon: note history and the write transaction",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-5-task-1",
+          "name": "Write history tests",
+          "description": "Write failing tests for durable versions, commit chains, generations, withheld bodies, no-ops and the version routes.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/inbox_service.rs",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/sebenza-server/src/inbox_routes.rs"
+          ]
+        },
+        {
+          "id": "phase-5-task-2",
+          "name": "Add note_version events and the transaction",
+          "description": "Append note_version durably under with_item_lock, record write ids in front matter, and route every write path through it.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/inbox_service.rs",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/common/src/domain/**",
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/sebenza-server/src/services/solution*.rs"
+          ],
+          "depends_on": [
+            "phase-5-task-1"
+          ]
+        },
+        {
+          "id": "phase-5-task-3",
+          "name": "Add version and deleted-notes routes",
+          "description": "Add the versions list, the operator-only body fetch and /deleted-notes, read under the item lock.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/sebenza-server/src/server.rs",
+            "crates/common/src/services/inbox_service.rs"
+          ]
+        },
+        {
+          "id": "phase-5-task-4",
+          "name": "Execute test scenarios TS-15..TS-77",
+          "description": "Run this phase's scenarios and record the evidence.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-15",
+            "TS-16",
+            "TS-16b",
+            "TS-16c",
+            "TS-17",
+            "TS-18",
+            "TS-18a",
+            "TS-18b",
+            "TS-38",
+            "TS-65",
+            "TS-71",
+            "TS-72",
+            "TS-73",
+            "TS-77"
+          ]
+        },
+        {
+          "id": "phase-5-task-5",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-6",
+      "name": "Daemon: brief admission and fenced inclusion",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-6-task-1",
+          "name": "Write admission and fencing tests",
+          "description": "Write failing tests for exact admission, Q3, defaults, races, reversible fencing and prompt goldens.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/**",
+            "crates/sebenza-server/src/services/**"
+          ]
+        },
+        {
+          "id": "phase-6-task-2",
+          "name": "Move fence and render_brief into common",
+          "description": "Move fence() with a reversible diagram mode and a pure render_brief into common, with goldens proving existing prompts are byte-identical.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/brief.rs",
+            "crates/common/src/services/**",
+            "crates/sebenza-server/src/services/system_agent/prompt.rs",
+            "crates/sebenza-server/src/services/role_runner/code_view.rs",
+            "crates/sebenza-server/src/services/solution*.rs"
+          ],
+          "depends_on": [
+            "phase-6-task-1"
+          ]
+        },
+        {
+          "id": "phase-6-task-3",
+          "name": "Add RoleBudget and BriefAdmission",
+          "description": "Add optional role budget keys with defaults, BriefContext injection and admission in the transaction and at dispatch.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/**",
+            "crates/common/src/config/**",
+            "crates/sebenza-server/src/main.rs",
+            "crates/sebenza-server/src/services/**"
+          ]
+        },
+        {
+          "id": "phase-6-task-4",
+          "name": "Execute test scenarios TS-12..TS-74",
+          "description": "Run this phase's scenarios and record the evidence.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-12",
+            "TS-13",
+            "TS-14",
+            "TS-19",
+            "TS-20",
+            "TS-24",
+            "TS-25",
+            "TS-26",
+            "TS-27",
+            "TS-35",
+            "TS-68",
+            "TS-69",
+            "TS-70",
+            "TS-74"
+          ]
+        },
+        {
+          "id": "phase-6-task-5",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-7",
+      "name": "CLI parity",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-7-task-1",
+          "name": "Write CLI tests",
+          "description": "Write failing tests for the diagram subcommands against the in-process server.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/**"
+          ]
+        },
+        {
+          "id": "phase-7-task-2",
+          "name": "Add inbox diagram subcommands",
+          "description": "Add validate, put, get and versions, with a clear message when the operator token is needed.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/**"
+          ],
+          "depends_on": [
+            "phase-7-task-1"
+          ]
+        },
+        {
+          "id": "phase-7-task-3",
+          "name": "Execute test scenarios TS-39..TS-39",
+          "description": "Run this phase's scenarios and record the evidence.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-39"
+          ]
+        },
+        {
+          "id": "phase-7-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-8",
+      "name": "Viewer",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-8-task-1",
+          "name": "Write viewer tests",
+          "description": "Write failing tests for the read-only viewer, lazy chunk, watermark and inert labels.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/**",
+            "frontend/src/lib/NotesPanel.test.tsx"
+          ]
+        },
+        {
+          "id": "phase-8-task-2",
+          "name": "Add DiagramViewer and contract entries",
+          "description": "Add the lazy read-only DiagramViewer in item views, the new routes in the ts-rest contract and api.ts, and THIRD_PARTY_NOTICES.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/**",
+            "frontend/src/lib/NotesPanel.tsx",
+            "frontend/src/lib/InboxView.tsx",
+            "frontend/src/lib/api-contract/**",
+            "frontend/src/lib/api.ts",
+            "THIRD_PARTY_NOTICES"
+          ],
+          "depends_on": [
+            "phase-8-task-1"
+          ]
+        },
+        {
+          "id": "phase-8-task-3",
+          "name": "Execute test scenarios TS-44..TS-63",
+          "description": "Run this phase's scenarios and record the evidence.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-44",
+            "TS-46",
+            "TS-47",
+            "TS-61",
+            "TS-62",
+            "TS-63"
+          ]
+        },
+        {
+          "id": "phase-8-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-9",
+      "name": "Editor, import and export",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-9-task-1",
+          "name": "Write editor tests",
+          "description": "Write failing tests for create, connect, save errors, versions, import staging and export.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/**"
+          ]
+        },
+        {
+          "id": "phase-9-task-2",
+          "name": "Add DiagramEditor and versions UI",
+          "description": "Add the editor with save, conflict handling and the versions list.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/**",
+            "frontend/src/lib/NotesPanel.tsx",
+            "frontend/src/lib/InboxView.tsx"
+          ],
+          "depends_on": [
+            "phase-9-task-1"
+          ]
+        },
+        {
+          "id": "phase-9-task-3",
+          "name": "Add import and export",
+          "description": "Add the import pre-check, source dry-run, staging, auto-layout and swap, plus .bpmn and sanitised SVG export.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/**"
+          ]
+        },
+        {
+          "id": "phase-9-task-4",
+          "name": "Execute test scenarios TS-48..TS-75",
+          "description": "Run this phase's scenarios and record the evidence.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-48",
+            "TS-49",
+            "TS-50",
+            "TS-51",
+            "TS-52",
+            "TS-53",
+            "TS-54",
+            "TS-55",
+            "TS-56",
+            "TS-57",
+            "TS-58",
+            "TS-59",
+            "TS-59b",
+            "TS-60",
+            "TS-75"
+          ]
+        },
+        {
+          "id": "phase-9-task-5",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-10",
+      "name": "Final verification",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-10-task-1",
+          "name": "Static and benchmark checks",
+          "description": "Run the manifest, pin and benchmark checks and record the timings.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-40",
+            "TS-41",
+            "TS-42"
+          ]
+        },
+        {
+          "id": "phase-10-task-2",
+          "name": "Manual portability check",
+          "description": "Open an FR-02 export in bpmn.io and Camunda Modeler and record the result.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-64"
+          ]
+        },
+        {
+          "id": "phase-10-task-3",
+          "name": "Re-run the whole test plan",
+          "description": "Re-run every scenario against the finished feature and close any traceability gap.",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-10-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Per workflow.md",
+          "status": "backlog"
+        }
+      ]
+    }
+  ]
+}
