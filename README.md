@@ -503,7 +503,12 @@ choose it, but it cannot review. Set the agents per item on the Design tab, glob
 Notes, documents and code go to the provider of the agent you pick.
 
 Role agents run headless and read-only, in an empty scratch directory, and only propose;
-the daemon validates their JSON replies, redacts secrets and rejects likely PHI.
+the daemon validates their JSON replies, redacts secrets and rejects likely PHI. The
+coordinator and the system analyst also get a read-only copy of every registered project at
+`projects/<slug>/` in that directory, so they can ground requirements in the existing code.
+The copy holds tracked and new unignored files, without `.git`, `.env*`, keys, agent config,
+`CLAUDE.md` or `AGENTS.md`. It is cached under the role scratch root and rebuilt only when a
+project changes. Its code goes to the provider of the agent you pick.
 
 ### Operator actions and their known limitation
 

@@ -60,6 +60,7 @@ fn job(
         ),
         acknowledged_unverified: false,
         cwd: None,
+        code: Vec::new(),
     }
 }
 
@@ -200,6 +201,81 @@ async fn a_job_runs_on_each_cli_and_returns_a_validated_reply() {
     for env in logged(&b, "env.") {
         assert!(!env.contains("SEBENZA_"), "{env}");
     }
+}
+
+// A job given registered projects runs with a read-only, secret-free copy of
+// each at projects/<slug>/ and is told where they are; a second turn on the
+// same item replaces the view (the old one's 0555 dirs do not block it).
+#[tokio::test]
+async fn a_job_with_code_sees_read_only_project_copies() {
+    let b = base("code");
+    let proj = b.join("billing");
+    std::fs::create_dir_all(proj.join("src")).unwrap();
+    std::fs::write(proj.join("src/lib.rs"), "pub fn bill() {}").unwrap();
+    std::fs::write(proj.join(".env"), "SECRET=1").unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .args(args)
+                .current_dir(&proj)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        )
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.email", "t@example.invalid"]);
+    git(&["config", "user.name", "t"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "init"]);
+    let r = runner(&b, 2);
+    for _ in 0..2 {
+        let mut j = job(
+            &b,
+            "01ITEM",
+            Role::Coordinator,
+            "codex",
+            COORD_REPLY,
+            "reply",
+        );
+        j.code = vec![
+            code_view::CodeSource {
+                name: "Billing".into(),
+                path: proj.clone(),
+            },
+            code_view::CodeSource {
+                name: "Gone".into(),
+                path: b.join("missing"),
+            },
+        ];
+        r.run(j).await.unwrap();
+    }
+    let files = logged(&b, "files.");
+    assert_eq!(files.len(), 2);
+    for f in &files {
+        assert!(f.contains("./projects/billing/src/lib.rs"), "{f}");
+        assert!(!f.contains(".env"), "{f}");
+    }
+    for argv in logged(&b, "argv.") {
+        assert!(argv.contains("projects/billing/ — Billing"), "{argv}");
+        assert!(
+            argv.contains("- Gone: the project folder does not exist"),
+            "{argv}"
+        );
+    }
+    // A job without code still runs in an empty directory.
+    r.run(job(
+        &b,
+        "01OTHER",
+        Role::Coordinator,
+        "codex",
+        COORD_REPLY,
+        "reply",
+    ))
+    .await
+    .unwrap();
+    assert!(logged(&b, "files.").iter().any(|f| f.trim().is_empty()));
 }
 
 #[tokio::test]
