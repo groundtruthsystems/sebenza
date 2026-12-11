@@ -464,16 +464,17 @@
           "id": "phase-7-task-1",
           "name": "Write CLI tests",
           "description": "Write failing tests for the diagram subcommands against the in-process server.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/**"
-          ]
+          ],
+          "commit_sha": "229b3fa6a2d754439d43d32289b08645dba5405f"
         },
         {
           "id": "phase-7-task-2",
           "name": "Add inbox diagram subcommands",
           "description": "Add validate, put, get and versions, with a clear message when the operator token is needed.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-cli/**"
           ],
