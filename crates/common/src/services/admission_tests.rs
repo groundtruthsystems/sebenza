@@ -612,3 +612,108 @@ fn a_service_without_roles_skips_admission() {
     )
     .expect("no budget applies");
 }
+
+// --- TS-40 (benchmark, report only) ---------------------------------------
+
+/// Five roles with the default budget, so every write is admitted and the
+/// timings measure the work rather than a refusal.
+struct FiveRoles;
+
+impl BriefContext for FiveRoles {
+    fn roles(&self, _item: &str) -> Result<Vec<BriefRole>, String> {
+        Ok((1..=5)
+            .map(|n| BriefRole {
+                role: format!("role-{n}"),
+                budget: RoleBudget {
+                    context_window: 1_000_000,
+                    max_output: 16_384,
+                    tokenizer: Tokenizer::Bytes,
+                },
+                counter: None,
+                max_prompt_bytes: None,
+            })
+            .collect())
+    }
+
+    fn fixed_parts(&self, _item: &str, _role: &str) -> Result<FixedParts, String> {
+        Ok(FakeBriefs::fixed())
+    }
+}
+
+fn timed<T>(label: &str, f: impl FnOnce() -> T) -> T {
+    let start = std::time::Instant::now();
+    let out = f();
+    eprintln!(
+        "TS-40 {label}: {:.1} ms",
+        start.elapsed().as_secs_f64() * 1e3
+    );
+    out
+}
+
+// Non-gating: run with `cargo test -p common --release ts40 -- --ignored
+// --nocapture` and record the printed timings.
+#[test]
+#[ignore = "TS-40 benchmark: report only, never gates CI"]
+fn ts40_benchmark_a_max_size_diagram_on_an_item_with_20_notes_and_5_roles() {
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let base = std::env::temp_dir().join(format!("sebenza-ts40-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let svc = InboxService::for_roles(
+        InboxStore::with_dir(base.join("inbox")),
+        ProjectsRegistry::with_file(base.join("projects.json")),
+        Some(Arc::new(FiveRoles)),
+    )
+    .expect("a context was given");
+    let id = svc.create("Benchmark").unwrap().id;
+    let add = |kind: &str, title: &str, body: &str| {
+        let (_, lh) = svc.notes(&id).unwrap();
+        svc.add_note_as(&id, &operator(), &lh, kind, title, body, None)
+            .expect("admitted")
+            .note
+    };
+    let existing = svc.notes(&id).unwrap().0.len();
+    for i in existing..19 {
+        add(
+            "general",
+            &format!("Note {i}"),
+            &"synthetic text ".repeat(70),
+        );
+    }
+    let max = diagram(crate::bpmn::MAX_DIAGRAM_BYTES - MINIMAL.len());
+    assert_eq!(max.len(), crate::bpmn::MAX_DIAGRAM_BYTES);
+
+    let validator = crate::bpmn::BpmnValidator::new().expect("schemas compile");
+    timed("validate 128 KiB diagram (steps 0-3)", || {
+        validator
+            .validate(&max, crate::bpmn::ScanMode::Refuse)
+            .expect("valid")
+    });
+    let saved = timed(
+        "add 128 KiB diagram as note 20 (pipeline + 5-role admission + write)",
+        || add("diagram", "Flow", &max),
+    );
+    let current = svc.notes(&id).unwrap().0;
+    assert_eq!(current.len(), 20);
+    timed("render briefs for 5 roles", || {
+        for _ in 0..5 {
+            render_brief(&FakeBriefs::fixed(), &current);
+        }
+    });
+    timed(
+        "replace the diagram (pipeline + admission + history event)",
+        || {
+            svc.update_note_as(
+                &id,
+                &operator(),
+                &saved.id,
+                &saved.hash(),
+                NotePatch {
+                    body: Some(diagram(crate::bpmn::MAX_DIAGRAM_BYTES - MINIMAL.len() - 1)),
+                    ..Default::default()
+                },
+            )
+            .expect("admitted")
+        },
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
