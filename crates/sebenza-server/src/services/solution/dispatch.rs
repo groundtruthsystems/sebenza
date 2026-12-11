@@ -81,14 +81,38 @@ impl DispatchBook {
         phase: SolutionPhase,
         doc_hashes: BTreeMap<String, String>,
     ) -> String {
-        let _ = (item_id, role, mode, phase, doc_hashes);
-        unimplemented!("phase-2-task-2")
+        let id = common::util::id::random_ulid();
+        let dispatch = Dispatch {
+            id: id.clone(),
+            item_id: item_id.to_string(),
+            role,
+            mode,
+            phase,
+            doc_hashes,
+        };
+        self.open
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.clone(), dispatch);
+        id
     }
 
     /// Take the dispatch `id` for its one use.
     pub fn take(&self, id: &str) -> Result<Dispatch, ReplyRefusal> {
-        let _ = id;
-        unimplemented!("phase-2-task-2")
+        let taken = self
+            .open
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id);
+        let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
+        match taken {
+            Some(d) => {
+                used.insert(id.to_string());
+                Ok(d)
+            }
+            None if used.contains(id) => Err(ReplyRefusal::Replayed),
+            None => Err(ReplyRefusal::Unknown),
+        }
     }
 }
 
@@ -102,9 +126,53 @@ pub fn authorise(
     docs_now: &BTreeMap<String, String>,
     out: &RoleOutput,
 ) -> Result<(), ReplyRefusal> {
-    let _ = (dispatch, item_id, role, phase_now, docs_now, out);
-    let _ = document_name_allowed;
-    unimplemented!("phase-2-task-2")
+    if dispatch.item_id != item_id {
+        return Err(ReplyRefusal::WrongItem);
+    }
+    if dispatch.role != role {
+        return Err(ReplyRefusal::WrongRole {
+            got: role.as_str(),
+            want: dispatch.role.as_str(),
+        });
+    }
+    // A chat reply is not tied to the pipeline's progress: its proposals are
+    // checked against their own base hash when applied.
+    if dispatch.mode != DispatchMode::Chat {
+        if phase_now != dispatch.phase {
+            return Err(ReplyRefusal::PhaseChanged {
+                from: dispatch.phase,
+                to: phase_now,
+            });
+        }
+        if docs_now != &dispatch.doc_hashes {
+            return Err(ReplyRefusal::RevisionChanged);
+        }
+    }
+    for doc in out.documents.iter().flatten() {
+        if !stage_allows(dispatch, &doc.name) {
+            return Err(ReplyRefusal::DocumentNotAllowed(doc.name.clone()));
+        }
+    }
+    Ok(())
+}
+
+/// Whether the dispatched job may write `name`: the role's allow-list,
+/// narrowed to what its mode and phase are for.
+fn stage_allows(d: &Dispatch, name: &str) -> bool {
+    use SolutionPhase::{Approved, Designing, Handover, Revising};
+    if !document_name_allowed(d.role, name) {
+        return false;
+    }
+    match (&d.mode, d.role) {
+        (DispatchMode::Design, Role::SystemAnalyst) => d.phase == Designing,
+        (DispatchMode::Design, Role::SolutionsArchitect) => {
+            matches!(d.phase, Designing | Revising) && !name.starts_with("handover/")
+        }
+        (DispatchMode::Handover(slug), Role::SolutionsArchitect) => {
+            matches!(d.phase, Approved | Handover) && name == format!("handover/{slug}.md")
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]

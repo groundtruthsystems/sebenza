@@ -48,6 +48,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(test)]
 mod authorise_tests;
 pub mod dispatch;
+use dispatch::{DispatchBook, DispatchMode, authorise};
 
 /// Largest operator chat message (FT-13, TS-47).
 pub const MAX_TURN_BYTES: usize = 16 * 1024;
@@ -148,6 +149,8 @@ pub struct SolutionService {
     factory: Arc<FactorySettings>,
     jobs: Arc<SolutionJobStore>,
     converter: Mutex<Option<Arc<dyn HandoverConverter>>>,
+    /// Every role job's dispatch, checked before its reply has any effect.
+    dispatches: DispatchBook,
 }
 
 /// The slug a project's handover document and route use: its registered
@@ -240,6 +243,7 @@ impl SolutionService {
             factory,
             jobs,
             converter: Mutex::new(None),
+            dispatches: DispatchBook::default(),
         }
     }
 
@@ -488,6 +492,72 @@ impl SolutionService {
         h
     }
 
+    /// A role job and its dispatch id, recording the phase and documents it
+    /// starts against.
+    fn dispatch(
+        &self,
+        id: &str,
+        role: Role,
+        mode: DispatchMode,
+        profile: AgentProfile,
+        prompt: String,
+    ) -> (RoleJob, String) {
+        let phase = self.fold(id).map(|s| s.phase).unwrap_or_default();
+        let docs = self.design_doc_hashes(id);
+        let dispatch_id = self.dispatches.mint(id, role, mode, phase, docs);
+        (self.job_for(id, role, profile, prompt), dispatch_id)
+    }
+
+    /// The solution documents' hashes, handovers excluded.
+    fn design_doc_hashes(&self, id: &str) -> BTreeMap<String, String> {
+        self.inbox
+            .store()
+            .solution_docs(id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(n, _)| !n.starts_with("handover/"))
+            .collect()
+    }
+
+    /// Check `out` against its dispatch and the item as it is now, holding
+    /// the item lock, then run `effect` under the same lock with every
+    /// document's current hash. `effect` may append events but must not
+    /// write through the store's locked methods.
+    fn authorise_reply<T>(
+        &self,
+        id: &str,
+        dispatch_id: &str,
+        role: Role,
+        out: &RoleOutput,
+        effect: impl FnOnce(&BTreeMap<String, String>) -> Result<T, RoleJobError>,
+    ) -> Result<T, RoleJobError> {
+        let dispatch = self
+            .dispatches
+            .take(dispatch_id)
+            .map_err(|e| RoleJobError::StaleReply(e.to_string()))?;
+        self.inbox
+            .store()
+            .with_item_lock(id, || -> Result<T, RoleJobError> {
+                let all = self
+                    .inbox
+                    .store()
+                    .solution_docs(id)
+                    .map_err(|e| RoleJobError::AgentFailed(e.to_string()))?;
+                let design: BTreeMap<String, String> = all
+                    .iter()
+                    .filter(|(n, _)| !n.starts_with("handover/"))
+                    .map(|(n, h)| (n.clone(), h.clone()))
+                    .collect();
+                let phase = self
+                    .fold(id)
+                    .map_err(|e| RoleJobError::AgentFailed(e.to_string()))?
+                    .phase;
+                authorise(&dispatch, id, role, phase, &design, out)
+                    .map_err(|e| RoleJobError::StaleReply(e.to_string()))?;
+                effect(&all)
+            })
+    }
+
     fn job_for(&self, id: &str, role: Role, profile: AgentProfile, prompt: String) -> RoleJob {
         RoleJob {
             item_id: id.to_string(),
@@ -624,9 +694,19 @@ impl SolutionService {
             self.digest(id).unwrap_or_default(),
         );
         let prompt = format!("{context}\n{ask}");
-        let mut job = self.job_for(id, Role::Coordinator, profile.clone(), prompt);
+        let (mut job, dispatch) = self.dispatch(
+            id,
+            Role::Coordinator,
+            DispatchMode::Chat,
+            profile.clone(),
+            prompt,
+        );
         job.code = self.code_sources();
-        match self.run_role(job).await {
+        let res = self.run_role(job).await.and_then(|out| {
+            self.authorise_reply(id, &dispatch, Role::Coordinator, &out, |_| Ok(()))?;
+            Ok(out)
+        });
+        match res {
             Ok(out) => {
                 self.record_coordinator(id, turn_id, &profile, &out, kind);
                 Ok(())
@@ -957,14 +1037,36 @@ impl SolutionService {
         text.join("\n")
     }
 
-    async fn write_docs(&self, id: &str, out: &RoleOutput) -> Result<(), RoleJobError> {
+    /// Write a reply's documents once it is authorised. Each write expects
+    /// the hash seen under the lock, so an edit in between refuses it.
+    async fn write_docs(
+        &self,
+        id: &str,
+        dispatch_id: &str,
+        role: Role,
+        out: &RoleOutput,
+    ) -> Result<BTreeMap<String, String>, RoleJobError> {
+        let seen = self.authorise_reply(id, dispatch_id, role, out, |docs| Ok(docs.clone()))?;
+        let mut written = BTreeMap::new();
         for d in out.documents.iter().flatten() {
-            self.inbox
+            let hash = self
+                .inbox
                 .store()
-                .write_solution_doc(id, &d.name, &d.content, Some("*"))
-                .map_err(|e| RoleJobError::AgentFailed(format!("writing {}: {e}", d.name)))?;
+                .write_solution_doc(
+                    id,
+                    &d.name,
+                    &d.content,
+                    seen.get(&d.name).map(String::as_str),
+                )
+                .map_err(|e| match e {
+                    common::adapters::inbox_store::InboxStoreError::DocConflict { .. } => {
+                        RoleJobError::StaleReply(format!("{} changed while the job ran", d.name))
+                    }
+                    e => RoleJobError::AgentFailed(format!("writing {}: {e}", d.name)),
+                })?;
+            written.insert(d.name.clone(), hash);
         }
-        Ok(())
+        Ok(written)
     }
 
     /// Analyst (first design only) and architect, then one review round.
@@ -983,10 +1085,17 @@ impl SolutionService {
                 Self::header(Role::SystemAnalyst, None),
                 self.notes_block(id).unwrap_or_default()
             );
-            let mut job = self.job_for(id, Role::SystemAnalyst, designer.clone(), prompt);
+            let (mut job, dispatch) = self.dispatch(
+                id,
+                Role::SystemAnalyst,
+                DispatchMode::Design,
+                designer.clone(),
+                prompt,
+            );
             job.code = self.code_sources();
             let out = self.run_role(job).await?;
-            self.write_docs(id, &out).await?;
+            self.write_docs(id, &dispatch, Role::SystemAnalyst, &out)
+                .await?;
         }
         self.step(id, "architect");
         let ask = match &findings {
@@ -1002,10 +1111,16 @@ impl SolutionService {
             self.notes_block(id).unwrap_or_default(),
             self.docs_block(id).unwrap_or_default(),
         );
-        let out = self
-            .run_role(self.job_for(id, Role::SolutionsArchitect, designer, prompt))
+        let (job, dispatch) = self.dispatch(
+            id,
+            Role::SolutionsArchitect,
+            DispatchMode::Design,
+            designer,
+            prompt,
+        );
+        let out = self.run_role(job).await?;
+        self.write_docs(id, &dispatch, Role::SolutionsArchitect, &out)
             .await?;
-        self.write_docs(id, &out).await?;
         self.keep(
             id,
             "moving the solution to reviewing",
@@ -1091,9 +1206,14 @@ impl SolutionService {
             fence("previous-findings", &self.last_findings(id)),
             round.round
         );
-        let out = self
-            .run_role(self.job_for(id, Role::SolutionReviewer, reviewer.clone(), prompt))
-            .await?;
+        let (job, dispatch) = self.dispatch(
+            id,
+            Role::SolutionReviewer,
+            DispatchMode::Review,
+            reviewer.clone(),
+            prompt,
+        );
+        let out = self.run_role(job).await?;
         // Only now, with a valid verdict, is the round consumed.
         let mut problems = out.problems.clone().unwrap_or_default();
         problems.extend(self.validation_problems(id));
@@ -1107,35 +1227,36 @@ impl SolutionService {
         } else {
             ReviewVerdict::Changes
         };
-        let doc_hashes: BTreeMap<String, String> = self
-            .inbox
-            .store()
-            .solution_docs(id)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|(n, _)| !n.starts_with("handover/"))
-            .collect();
         let problem_ids: Vec<String> = problems
             .iter()
             .filter_map(|p| p.problem_id.clone())
             .collect();
         let store = self.inbox.store();
+        // The verdict binds to the documents the reviewer was given: if they
+        // changed while it ran, it is dropped and no round is consumed.
         // Without this event the round is not counted and its verdict is
         // lost, so it fails the job rather than carrying on.
-        store
-            .append_event_once(
-                id,
-                EventAuthor::system_agent(),
-                None,
-                InboxEventKind::ReviewRoundRecorded {
-                    round: round.clone(),
-                    verdict,
-                    reviewer,
-                    doc_hashes,
-                    problem_ids,
-                },
-            )
-            .map_err(|e| RoleJobError::AgentFailed(format!("recording the review round: {e}")))?;
+        self.authorise_reply(id, &dispatch, Role::SolutionReviewer, &out, |docs| {
+            let doc_hashes: BTreeMap<String, String> = docs
+                .iter()
+                .filter(|(n, _)| !n.starts_with("handover/"))
+                .map(|(n, h)| (n.clone(), h.clone()))
+                .collect();
+            store
+                .append_event_once(
+                    id,
+                    EventAuthor::system_agent(),
+                    None,
+                    InboxEventKind::ReviewRoundRecorded {
+                        round: round.clone(),
+                        verdict,
+                        reviewer,
+                        doc_hashes,
+                        problem_ids,
+                    },
+                )
+                .map_err(|e| RoleJobError::AgentFailed(format!("recording the review round: {e}")))
+        })?;
         self.keep(
             id,
             "adding the review to the transcript",
@@ -1627,22 +1748,25 @@ impl SolutionService {
             project.name,
             project.path,
         );
-        let out = self
-            .run_role(self.job_for(id, Role::SolutionsArchitect, designer, prompt))
-            .await?;
-        let doc = out
-            .documents
+        let (job, dispatch) = self.dispatch(
+            id,
+            Role::SolutionsArchitect,
+            DispatchMode::Handover(slug.clone()),
+            designer,
+            prompt,
+        );
+        let out = self.run_role(job).await?;
+        out.documents
             .iter()
             .flatten()
             .find(|d| d.name == name)
             .ok_or_else(|| {
                 RoleJobError::AgentFailed(format!("the architect did not write {name}"))
             })?;
-        let hash = self
-            .inbox
-            .store()
-            .write_solution_doc(id, &name, &doc.content, Some("*"))
-            .map_err(|e| RoleJobError::AgentFailed(e.to_string()))?;
+        let written = self
+            .write_docs(id, &dispatch, Role::SolutionsArchitect, &out)
+            .await?;
+        let hash = written.get(&name).cloned().unwrap_or_default();
         self.record_draft(
             id,
             &project.path,

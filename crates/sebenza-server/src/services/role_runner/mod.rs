@@ -369,6 +369,16 @@ pub enum RoleJobError {
     InvalidOutput(OutputError),
     #[error("the prompt is over the {MAX_PROMPT_BYTES}-byte limit")]
     PromptTooLarge,
+    /// The reply no longer matches its dispatch (replayed, or the phase or
+    /// documents moved on while the job ran), so it changed nothing.
+    #[error("the reply was not used: {0}")]
+    StaleReply(String),
+}
+
+impl From<common::adapters::inbox_store::InboxStoreError> for RoleJobError {
+    fn from(e: common::adapters::inbox_store::InboxStoreError) -> Self {
+        RoleJobError::AgentFailed(e.to_string())
+    }
 }
 
 impl RoleJobError {
@@ -380,6 +390,7 @@ impl RoleJobError {
             RoleJobError::AgentFailed(_) => "agent_failed",
             RoleJobError::InvalidOutput(_) => "invalid_output",
             RoleJobError::PromptTooLarge => "too_large",
+            RoleJobError::StaleReply(_) => "stale_reply",
         }
     }
 }
