@@ -781,6 +781,14 @@ export type DeletedNote = z.infer<typeof DeletedNoteSchema>;
 const generationQuery = (generation?: number) =>
   generation === undefined ? undefined : { generation };
 
+/** Operator headers for a note-history read; throws {@link OperatorRequired}
+ *  without a session, so nothing is sent the daemon would refuse. */
+async function requireOperatorHeaders(): Promise<Record<string, string>> {
+  const headers = await operatorHeaders();
+  if (!headers.authorization) throw new OperatorRequired();
+  return headers;
+}
+
 /** One generation of a note's committed versions, metadata only. Without
  *  `generation`, the live one (or the latest, for a deleted note). */
 export async function fetchInboxNoteVersions(
@@ -791,6 +799,7 @@ export async function fetchInboxNoteVersions(
   return hubApi.fetchInboxNoteVersions({
     params: { id, nid: noteId },
     query: generationQuery(generation),
+    extraHeaders: await requireOperatorHeaders(),
   });
 }
 
@@ -802,18 +811,17 @@ export async function fetchInboxNoteVersion(
   version: number,
   generation?: number,
 ): Promise<NoteVersionBody> {
-  const headers = await operatorHeaders();
-  if (!headers.authorization) throw new OperatorRequired();
   return hubApi.fetchInboxNoteVersion({
     params: { id, nid: noteId, n: String(version) },
     query: generationQuery(generation),
-    extraHeaders: headers,
+    extraHeaders: await requireOperatorHeaders(),
   });
 }
 
-/** The item's deleted notes, one row per ended generation. */
+/** The item's deleted notes, one row per ended generation. Operator only,
+ *  like the version lists. */
 export async function fetchInboxDeletedNotes(id: string): Promise<DeletedNote[]> {
-  return hubApi.fetchInboxDeletedNotes({ params: { id } });
+  return hubApi.fetchInboxDeletedNotes({ params: { id }, extraHeaders: await requireOperatorHeaders() });
 }
 
 /** Rename, link/unlink a project (`projectPath: null` unlinks), or drop. */

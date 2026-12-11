@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import Btn from "../../Btn";
 import { fetchInboxDeletedNotes, type DeletedNote } from "../../api";
 import NoteVersions from "./NoteVersions";
+import { isOperatorRequired, OPERATOR_REQUIRED_MESSAGE } from "../../operator";
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const errorText = (err: unknown) => (isOperatorRequired(err) ? OPERATOR_REQUIRED_MESSAGE : messageOf(err));
 const keyOf = (d: DeletedNote) => `${d.note_id}:${d.generation}`;
 
 export default function DeletedNotes({ draftId, onclose }: { draftId: string; onclose: () => void }) {
@@ -17,7 +19,7 @@ export default function DeletedNotes({ draftId, onclose }: { draftId: string; on
     let live = true;
     fetchInboxDeletedNotes(draftId)
       .then((r) => live && setRows(r))
-      .catch((err: unknown) => live && setError(messageOf(err)));
+      .catch((err: unknown) => live && setError(errorText(err)));
     return () => {
       live = false;
     };

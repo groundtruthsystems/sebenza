@@ -23,6 +23,7 @@ type Opened =
   | { version: number; state: "failed"; message: string };
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const errorText = (err: unknown) => (isOperatorRequired(err) ? OPERATOR_REQUIRED_MESSAGE : messageOf(err));
 const DIAGRAM_TYPE = "diagram";
 
 function VersionTable({ rows, onopen }: { rows: NoteVersion[]; onopen: (v: NoteVersion) => void }) {
@@ -105,7 +106,7 @@ export default function NoteVersions({ draftId, note, generation, onclose }: Not
     let live = true;
     fetchInboxNoteVersions(draftId, note.id, generation)
       .then((r) => live && setRows(r))
-      .catch((err: unknown) => live && setError(messageOf(err)));
+      .catch((err: unknown) => live && setError(errorText(err)));
     return () => {
       live = false;
     };
@@ -117,7 +118,7 @@ export default function NoteVersions({ draftId, note, generation, onclose }: Not
       const body = await fetchInboxNoteVersion(draftId, note.id, v.version, generation);
       setOpened({ version: v.version, state: "shown", body });
     } catch (err) {
-      const message = isOperatorRequired(err) ? OPERATOR_REQUIRED_MESSAGE : messageOf(err);
+      const message = errorText(err);
       setOpened({ version: v.version, state: "failed", message });
     }
   };
