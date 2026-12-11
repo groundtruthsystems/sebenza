@@ -1,0 +1,6 @@
+Phase checkpoint: phase-4 'Daemon: diagram type and validation pipeline' (2026-12-11).
+Coverage: every code file changed under this phase's tasks has inline #[cfg(test)], a sibling tests.rs, integration tests or a colocated *.test.ts(x); module declarations, route registration and test-only harness files are exercised by those tests.
+Automated command: cargo test --workspace && (cd frontend && npm run check && CI=true npx vitest run)
+Result: Run in a clean detached worktree. Rust at a876f54: common 636 passed/1 ignored, bpmn_validator 16, content_scan 2, libxml2-sys 8, cli 101, server 588 passed/3 ignored; cargo exit 0. bpmn_validator re-run at a566763: 16 passed. Frontend at 89f0624: tsc clean; vitest 75 files / 781 tests passed in 3 of 3 runs (the earlier NoteVersions timeout was fixed by 4d9299c).
+Manual verification (for the operator's end review): sebenza-cli inbox diagram validate <item> crates/common/tests/fixtures/bpmn/fr02_complete.bpmn: confirm 'valid'; repeat with a file containing a DOCTYPE: confirm dtd_forbidden; with a file over 128 KiB: confirm too_large.
+Operator confirmation: 'everything is in doing so needs to be completed' (chat, 2026-12-11), after 'do it all and I will review at the end'.
