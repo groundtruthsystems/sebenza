@@ -677,16 +677,16 @@
           "id": "phase-10-task-1",
           "name": "Static and benchmark checks",
           "description": "Run the manifest, pin and benchmark checks and record the timings.",
-          "status": "blocked",
+          "status": "doing",
           "test_scenarios": [
             "TS-40",
             "TS-41",
             "TS-42"
           ],
-          "blocked_reason": "TS-42 part not met: cargo audit runs but reports 18 advisories (all pre-existing on main, none in crates this track adds), and CI has no cargo audit step, so 'cargo audit runs; CI green' cannot pass. TS-40 and TS-41 pass. Operator decision requested.",
+          "blocked_reason": null,
           "request": {
             "request_id": "01M9KH303CP5X9KMWQAYFS8TYV",
-            "status": "open",
+            "status": "resolved",
             "raised_at": "2026-12-11T21:45:29Z"
           }
         },
