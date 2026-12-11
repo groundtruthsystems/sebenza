@@ -4,9 +4,15 @@
 import { Component, lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import type { BpmnViewerProps } from "./BpmnViewer";
 
-type Loader = () => Promise<{ default: ComponentType<BpmnViewerProps> }>;
+type Loader<P> = () => Promise<{ default: ComponentType<P> }>;
 
-class ChunkBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+/** What a lazy chunk says while it loads, and when it fails to. */
+export interface ChunkText {
+  loading: string;
+  failed: string;
+}
+
+class ChunkBoundary extends Component<{ failed: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
@@ -17,7 +23,7 @@ class ChunkBoundary extends Component<{ children: ReactNode }, { failed: boolean
     if (this.state.failed) {
       return (
         <p role="alert" className="m-0 text-xs text-danger">
-          The diagram viewer failed to load. Reload the page to try again.
+          {this.props.failed}
         </p>
       );
     }
@@ -25,16 +31,16 @@ class ChunkBoundary extends Component<{ children: ReactNode }, { failed: boolean
   }
 }
 
-/** A viewer that loads with `load` on first render. */
-export function lazyViewer(load: Loader): ComponentType<BpmnViewerProps> {
+/** A component that loads with `load` on first render. */
+export function lazyChunk<P extends object>(load: Loader<P>, text: ChunkText): ComponentType<P> {
   const Loaded = lazy(load);
-  return function LazyViewer(props: BpmnViewerProps) {
+  return function LazyChunk(props: P) {
     return (
-      <ChunkBoundary>
+      <ChunkBoundary failed={text.failed}>
         <Suspense
           fallback={
             <p role="status" className="m-0 text-xs text-muted">
-              Loading diagram…
+              {text.loading}
             </p>
           }
         >
@@ -43,6 +49,14 @@ export function lazyViewer(load: Loader): ComponentType<BpmnViewerProps> {
       </ChunkBoundary>
     );
   };
+}
+
+/** A viewer that loads with `load` on first render. */
+export function lazyViewer(load: Loader<BpmnViewerProps>): ComponentType<BpmnViewerProps> {
+  return lazyChunk(load, {
+    loading: "Loading diagram…",
+    failed: "The diagram viewer failed to load. Reload the page to try again.",
+  });
 }
 
 const LazyBpmnViewer = lazyViewer(() => import("./BpmnViewer"));
