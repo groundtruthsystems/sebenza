@@ -56,7 +56,7 @@ Actor and time are the event envelope's `caller` and `ts`. They are not repeated
 - The `note_version` append is durable and happens before the draft write. Delete records the final body.
 - Every write path records versions, including `save_body` (diffed per note) and `apply_proposal`.
 - Older binaries tolerate the new event kind through `InboxEventKind::Unknown`, so no schema bump is needed.
-- Retention matches the item's lifetime. There is no purge in v1, and the save-time scan keeps secrets and PHI out (Q7).
+- Retention matches the item's lifetime. There is no purge in v1. The save-time scan keeps secrets and PHI out unless the operator confirms; a confirmed write's event records `sensitive_confirmed` and the category (Q7).
 
 ## Risks
 - An edit-heavy item grows `events.jsonl` by up to 128 KiB per replace.
@@ -68,7 +68,7 @@ Actor and time are the event envelope's `caller` and `ts`. They are not repeated
 ## Classification
 | Entity / field | Class | Handling |
 |---|---|---|
-| Diagram body (labels, documentation) | Confidential process detail. Free-text labels could carry PII or PHI | The scan refuses the save on a hit (Q7). Local only, never logged |
+| Diagram body (labels, documentation) | Confidential process detail. Free-text labels could carry PII or PHI | The scan refuses the save on a hit unless the operator confirms (Q7). Local only, never logged |
 | `note_version.body` | Same class as the body, and outlives deletion of the note | Same handling; erased only by deleting the item |
 | Note id, type, title | Internal; title is free text of at most 120 chars | Existing handling |
 | Hashes, version, kind | Internal | Ordering and integrity |

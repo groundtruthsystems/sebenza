@@ -44,6 +44,7 @@ Operators can draw, import, export and version BPMN 2.0 diagrams as `diagram` no
 |---|---|---|---|---|
 | UC-01 | Operator | "New diagram" on a solution item | 1. Lazy editor opens 2. Place and connect FR-02 elements 3. Save 4. Pipeline 0–4 5. `diagram` note stored | AC-01, AC-02, AC-03 |
 | UC-01a | Daemon | Save fails steps 0–3, or the scan finds secrets or PHI (Q7) | 4xx with one reason; note and history unchanged | AC-07, AC-11 |
+| UC-01c | Operator | Save hits the scan (Q7) | 1. 422 `sensitive_content` names category and location, not the text 2. Operator confirms 3. Client resends with `confirm_sensitive: true` and the operator token 4. Saved; the version event records the confirmation | AC-17 |
 | UC-01b | Daemon | Save fails step 4 | `item_budget_exceeded`; nothing stored | handover §2.4 |
 | UC-02 | Operator | Edit a saved diagram | 1. Reopen (renders as saved) 2. Edit 3. Save as replace 4. Pipeline 5. New version; prior one kept | AC-04, AC-05 |
 | UC-02a | Daemon | Stale `expectedHash` (existing request field), or lost admission race | 409 `conflict`, or 422 `item_budget_exceeded`; the client re-reads and may retry | handover §2.4 |
@@ -85,6 +86,7 @@ flowchart LR
   role --> UC07[UC-07 Receive fenced notes]
   role --> UC08[UC-08 Reply authorised]
   dmn --> UC01a[UC-01a/b Reject save]
+  op --> UC01c[UC-01c Confirm sensitive save]
   dmn --> UC07
   dmn --> UC08
   UC04 -.-> UC04x[UC-04a-d Import failures]
@@ -176,14 +178,14 @@ The component view lives in [application-architecture.md](./application-architec
 - New `roxmltree` and a vendored libxml2 build, behind a link spike; vendored OMG XSDs; a CI matrix for all three release targets; `tech-stack.md` updated first.
 - `frontend`: lazy `DiagramViewer` and `DiagramEditor`, contract entries, and exact-locked `bpmn-js` and `bpmn-auto-layout`. A new `THIRD_PARTY_NOTICES` file.
 - `sebenza-cli`: `inbox diagram validate|put|get|versions`.
-- Behaviour change: any note write can be refused for budget (Q3) or sensitive content (Q7).
+- Behaviour change: any note write can be refused for budget (Q3), and a write that hits the sensitive-content scan needs the operator's confirmation (Q7).
 - `SECURITY.md` at close-out: T-NEW-1 to T-NEW-10; updates to T-001, T-004, T-005, T-006, T-007, T-008 and T-027.
 
 ## Open Questions for Refinement
 1. **Q1 (operator, 2026-12-10):** versions are `note_version` events for all note types, with no purge in v1. Each holds a SHA-1 (equal to the audit's `hash_before`) and a SHA-256.
 2. **Q2 (operator):** XML is a plain JSON string; the c1-P-6 base64 rule does not apply. An `encoding` field is ignored.
 3. **Q3 (operator):** an over-budget item may shrink or stay the same size, never grow. Deletes and reorders are always allowed.
-4. **Q7 (operator):** a save is refused when the existing `likely_phi` or secret scan hits. There is no override and no purge. Deleting the item is the only erasure path.
+4. **Q7 (operator, revised 2026-12-11 to B):** a save that hits the existing `likely_phi` or secret scan is refused with a warning, and the operator may confirm and save anyway. Only the operator token can confirm; role proposals stay refused. There is no purge: confirmed content stays in history until the item is deleted.
 5. **Q8 (operator):** missing role budgets use conservative defaults with a warning (see Terms, Role budget).
 6. _(assumption)_ Plane-membership failures use `di_wrong_type`. `MAX_DIAGRAM_BYTES` (128 KiB, provisional) applies to `diagram` notes only.
 7. Approval binds solution-document hashes only, not note hashes. Should a diagram edited after review invalidate approval? This is pre-existing behaviour.

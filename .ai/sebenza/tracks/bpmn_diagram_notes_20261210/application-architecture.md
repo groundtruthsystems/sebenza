@@ -59,7 +59,7 @@ flowchart LR
 ## Interfaces
 | Route | Method | Body | Result |
 |---|---|---|---|
-| `/api/inbox/{id}/notes` | POST | existing shape, `type:"diagram"` | Unchanged response. Failures: 413 `too_large` while streaming; otherwise 422 `{error, code}`, where `code` is one of `too_large`, `dtd_forbidden`, `not_xml`, `schema_invalid`, `di_unsupported_plane`, `di_wrong_type`, `di_missing`, `di_dangling`, `sensitive_content` (Q7) or `item_budget_exceeded`. `schema_invalid` fills the existing `reasons` field with each error's line and namespace (model or BPMNDI) |
+| `/api/inbox/{id}/notes` | POST | existing shape, `type:"diagram"` | Unchanged response. Failures: 413 `too_large` while streaming; otherwise 422 `{error, code}`, where `code` is one of `too_large`, `dtd_forbidden`, `not_xml`, `schema_invalid`, `di_unsupported_plane`, `di_wrong_type`, `di_missing`, `di_dangling`, `sensitive_content` (Q7; carries `category` and `location`, never the matched text) or `item_budget_exceeded`. An optional `confirm_sensitive: true` saves despite a scan hit; it needs the operator token (`require_operator`), otherwise 403 `operator_required`. `schema_invalid` fills the existing `reasons` field with each error's line and namespace (model or BPMNDI) |
 | `/api/inbox/{id}/notes/{nid}` | PUT | existing shape | As POST. A `note_version` event is appended (all note types) |
 | `/api/inbox/{id}/notes/{nid}` | DELETE | existing | A final `note_version` is appended |
 | `/api/inbox/{id}/notes/diagram/validate` | POST | exactly `{xml, replaces_note_id?}` | 200, or the same failures as a save. Stores nothing |

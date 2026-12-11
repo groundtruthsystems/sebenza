@@ -4,7 +4,7 @@
 Diagram XML is untrusted at four boundaries: the browser write, the role prompt, the viewer render and the file import or export.
 
 - **Writes.** Every new route goes through the existing `check()` guard (control token, origin and host). Approval, merge and applying a proposal stay on `require_operator` (the operator token). Version reads are authenticated but not audited, an accepted Low risk.
-- **Sensitive content.** History now keeps full prior bodies (Q1), so the save-time `likely_phi` and secret scan refuses a hit outright (Q7). Deleting the item is the only erasure path. Erasing a single note is not supported.
+- **Sensitive content.** History now keeps full prior bodies (Q1), so the save-time `likely_phi` and secret scan refuses a hit and the operator alone may confirm it (Q7, revised 2026-12-11). Agents hold only the control token, so they cannot confirm. Deleting the item is the only erasure path. Erasing a single note is not supported.
 - **Prompts.** `fence()` is hygiene only. The control is the daemon authorising each effect against its dispatch. The audit below found gaps that slice 1 closes before any diagram reaches a role.
 - **Render.** Labels are SVG text; documentation and SVG export go through DOMPurify.
 
@@ -41,7 +41,7 @@ flowchart LR
 ## Decisions
 - `check()` guards every new route. Fetching a version body also needs the operator token, because agents hold the control token (T-024, T-037). Listing version metadata needs only `check()`.
 - The pre-pass rejects DOCTYPE and ENTITY and caps depth and elements before libxml2 runs. Parser options are pinned and tested, and the fetch and parser counters are tested at 0.
-- The Q7 scan runs in step 1 on every note write, including `save_body` and `apply_proposal`, and refuses with `sensitive_content`. There is no override.
+- The Q7 scan runs in step 1 on every note write, including `save_body` and `apply_proposal`, and refuses with `sensitive_content` (category and location, never the text). `confirm_sensitive` is honoured only with the operator token and never for a proposal. A confirmation is logged with item, note and category only, and recorded on the version event.
 - Every reply effect is bound to its dispatch (id, role, item, phase), re-checked under the item lock. A reviewer verdict is bound to the hashes of the documents and notes it saw; a proposal to its `base_hash`.
 - Frontend: no `dangerouslySetInnerHTML` on diagram text; exact locks and `npm ci`; the watermark is kept.
 
@@ -57,7 +57,7 @@ flowchart LR
 | T-NEW-1 | T | XXE through a DTD or external entity | Pre-pass reject; pinned parser; vendored resolver | TS-03, TS-05 |
 | T-NEW-2 | D | XML bomb or oversize body (related to T-035) | Streaming limit, size checked before XML, depth and element caps, semaphore | TS-02, TS-11, TS-21b |
 | T-NEW-3 | T | Hostile SVG export | DOMPurify SVG profile | TS-60 |
-| T-NEW-4 | I | PHI or secrets persist in versions (T-005, T-007 now cover history) | Save-time scan refuses a hit (Q7); a superseded body that hits is withheld from history; item deletion erases; history never sent to roles | TS-36, TS-37, TS-18b, TS-72 |
+| T-NEW-4 | I | PHI or secrets persist in versions (T-005, T-007 now cover history) | Save-time scan refuses a hit unless the operator confirms (Q7); a superseded body that hits is withheld from history; item deletion erases; history never sent to roles | TS-36, TS-37, TS-18b, TS-72 |
 | T-NEW-5 | T | Stale or replayed reply; proposal applied twice or over newer edits | Dispatch binding; proposal `base_hash`; applied marker (an `applied` event in `events.jsonl`) written under the lock | TS-32, TS-33, TS-34 |
 | T-NEW-6 | T | Compromised npm package or crate | Exact locks, lockfile review, `cargo audit` | TS-42 |
 | T-NEW-7 | T | Watermark removed (licence breach) | Watermark untouched; THIRD_PARTY_NOTICES | TS-44, TS-45, TS-63 |
@@ -84,7 +84,7 @@ flowchart LR
 | Stale or replayed replies | **Gap** | No dispatch id → mint one per `RoleJob` |
 
 ## Compliance
-- Sebenza is a developer tool, not a clinical system. The Q7 scan is best-effort: undetected PHI persists in history until the item is deleted, and single-note erasure is not supported (accepted, Q7, 2026-12-10).
+- Sebenza is a developer tool, not a clinical system. The Q7 scan is best-effort: undetected or operator-confirmed PHI persists in history until the item is deleted, and confirmed content reaches roles in the brief. Single-note erasure is not supported (accepted, Q7, revised 2026-12-11).
 - Roles get the latest body only, never history.
 - Store files are mode 0600 (asserted by TS-67), the daemon is loopback by default, and fixtures hold no PHI.
 - Licence: the bpmn-js licence requires the visible bpmn.io watermark (UC-06) and its text goes in THIRD_PARTY_NOTICES; bpmn-auto-layout is MIT.

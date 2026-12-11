@@ -65,10 +65,10 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | TS-33 | UC-08a, T-NEW-5, T-006 | Integration | High | Proposal applied twice concurrently, base hash changed, invalid diagram, or text→diagram type change → one apply, 409, or pipeline reason | Draft unchanged; one applied marker |
 | TS-34 | T-NEW-5, T-006 | Integration | High | Reviewer `Agreed` verdict → never approves; verdict whose dispatched hash set differs from the current one → dropped | Approval false; phase unchanged |
 | TS-35 | T-001 | Integration | High | Missing token, bad origin or bad host on every new route (note POST/PUT, validate, versions, version n, deleted) → refused | 401/403; no body returned |
-| TS-36 | T-NEW-4, Q7 | Integration | High | SSN-like or token-like synthetic label in a diagram, a text note, `save_body` and a proposal → 422 `sensitive_content`, no override | Nothing stored; no event |
+| TS-36 | T-NEW-4, Q7, UC-01c | Integration | High | SSN-like or token-like synthetic label in a diagram, a text note, `save_body` and a proposal → 422 `sensitive_content` with category and location, matched text absent; resent with `confirm_sensitive` and the control token → 403 `operator_required`; with the operator token → saved; a proposal → refused even with the operator token | Nothing stored until confirmed; response lacks the label |
 | TS-37 | T-NEW-4 | Integration | Med | Successful and failed saves → no body text in logs | Unique marker absent |
 | TS-38 | Events growth risk | Unit | Med | `events.jsonl` with `note_version` → existing folds skip it without loading bodies | Fold output unchanged |
-| TS-39 | UC-10 | CLI | High | `validate`, `put`, `get [--version n]` (needs `sebenza-cli login`; otherwise a clear 403 message), `versions` → match the API; invalid file, missing token or unreachable daemon → non-zero exit with the reason | Exit codes; `get` equals stored XML |
+| TS-39 | UC-10 | CLI | High | `validate`, `put`, `get [--version n]` (needs `sebenza-cli login`; otherwise a clear 403 message), `versions` → match the API; `put --confirm-sensitive` resends after a `sensitive_content` refusal; invalid file, missing token or unreachable daemon → non-zero exit with the reason | Exit codes; `get` equals stored XML |
 | TS-40 | NFR guidance | Benchmark (non-gating) | Low | 128 KiB BPMN; item with 20 notes and 5 roles → timings recorded | Report only; never fails CI |
 | TS-41 | AC-13, T-NEW-8 | Static | High | Manifests scanned → no workflow engine, simulator or token-flow dependency | Allow-list test |
 | TS-42 | T-NEW-6 | Static | Med | Manifests → bpmn-js and auto-layout exact; XML options pinned; `cargo audit` runs | No `^` or `~`; CI green |
@@ -79,7 +79,7 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | TS-47 | UC-06, lazy-chunk risk | Static + Component | Med | Core bundle scanned; `import()` forced to fail → no bpmn-js in core; visible error | Build graph; error in DOM |
 | TS-48 | UC-01, AC-01 | Real-lib | High | "New diagram" on a solution item, add a start event through the palette, click Save → request to the fake server | Captured POST: type `diagram`; XML holds a `startEvent` and its `BPMNShape` |
 | TS-49 | UC-01, AC-02 | Real-lib | High | Through the palette and context-pad connect: start, end, user and service task, exclusive and parallel gateway, pool, lane, sequence flow → saved | Captured XML has each element and each `sourceRef`/`targetRef`; stored as a golden fixture that TS-01 validates in Rust |
-| TS-50 | UC-01a, UC-01b | Component | High | Each server reason on save → reason shown; draft kept; request carries plain XML | Message per reason |
+| TS-50 | UC-01a, UC-01b, UC-01c | Component | High | Each server reason on save → reason shown; draft kept; request carries plain XML. `sensitive_content` on a diagram or text-note save → confirm dialog names category and location; Confirm resends with `confirm_sensitive` and the operator token; Cancel keeps the draft | Message per reason; captured resend |
 | TS-51 | UC-02a | Component | Med | Conflict on save → message; draft kept; retry carries the new hash | Retry request |
 | TS-52 | UC-02, AC-04 | Real-lib | High | Saved XML reopened → re-export equals normalised saved XML; edit and save sends a replace | Ids, elements, geometry; PUT |
 | TS-53 | UC-03, AC-05 | Component | Med | "Versions" → list shows; one opens read-only with the operator token, otherwise an explanatory message | Rows; read-only viewer |
@@ -100,7 +100,7 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | TS-67 | Compliance | Integration | Med | After writes, the draft and `events.jsonl` → mode 0600 | File mode |
 | TS-68 | Move of `fence()` | Unit | High | Every existing role prompt rendered before and after the move → byte-identical | Golden files |
 | TS-71 | T-001 | Integration | High | Control token on `GET …/versions/{n}` → 403 `operator_required`; operator token → body; control token on the list and `/deleted-notes` → 200 | Status; no body leaked |
-| TS-72 | T-NEW-4 | Integration | High | Legacy note seeded (test hook, runtime-generated secret) replaced with clean text, and another deleted → both succeed; events `withheld: true`; list shows the marker; fetch returns hashes and no body | Raw `events.jsonl` lacks the secret |
+| TS-72 | T-NEW-4, UC-01c | Integration | High | Legacy note seeded (test hook, runtime-generated secret) replaced with clean text, and another deleted → both succeed; events `withheld: true`; list shows the marker; fetch returns hashes and no body. An operator-confirmed write → its event has `sensitive_confirmed` and the category | Raw `events.jsonl` lacks the legacy secret |
 | TS-73 | UC-03a | Integration | High | Delete the last default note `n1` (recreated), then edit it; legacy notes with ids `deleted` and `diagram` mutated and versioned → each generation's versions separate; legacy routes unaffected | Lists per generation; statuses |
 | TS-74 | UC-04, UC-02a | Integration | High | At the boundary: dry-run of a new diagram, then save with an empty and with a long title; growing and shrinking replacements on an over-budget item → dry-run equals save for an empty title or the same title; a long-title save may be refused, editor state kept | Statuses; draft |
 | TS-75 | UC-04, AC-07 | Component + Integration | High | Well-formed file with a model-namespace schema error that bpmn-js reserialises cleanly → import refused, edits kept; file whose only schema errors are in BPMNDI → repaired by layout and saved; source over budget but staged fits → saved | Reasons' namespaces; swap or not |
@@ -115,6 +115,7 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | UC-01 | TS-01, TS-23, TS-48, TS-49, TS-75 |
 | UC-01a | TS-02–TS-04, TS-06–TS-10, TS-50 |
 | UC-01b | TS-12, TS-13, TS-50 |
+| UC-01c | TS-36, TS-39, TS-50, TS-72 |
 | UC-02 | TS-13, TS-16, TS-17, TS-52 |
 | UC-02a | TS-14, TS-15, TS-18a, TS-51, TS-74 |
 | UC-03 | TS-18, TS-53, TS-71, TS-77 |

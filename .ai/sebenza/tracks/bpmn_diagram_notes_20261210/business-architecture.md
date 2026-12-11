@@ -51,7 +51,7 @@ flowchart TB
 - A diagram is a note type, not a new artefact class, so there is no parallel process to learn.
 - The daemon is the sole validity authority, and the client check is advisory. The outcome is the same from the UI, the CLI or an import.
 - Admission covers every growing note write. An over-budget item may shrink, never grow (Q3, operator).
-- Sensitive content is refused, not warned about, and history lives as long as the item (Q7, operator).
+- Sensitive content is refused with a warning; only the operator can confirm and save it. History lives as long as the item (Q7, operator, revised 2026-12-11).
 - A role with no budget gets conservative defaults rather than failing (Q8, operator).
 
 ## Risks

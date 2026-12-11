@@ -1,6 +1,6 @@
 # Spec — BPMN diagram notes in the inbox
 
-Track `bpmn_diagram_notes_20261210`. Refines [design.md](./design.md), the five architecture documents and [test-plan.md](./test-plan.md). The design and decisions Q1, Q2, Q3, Q7, Q8 and F-1 were approved by the operator on 2026-12-10.
+Track `bpmn_diagram_notes_20261210`. Refines [design.md](./design.md), the five architecture documents and [test-plan.md](./test-plan.md). The design and decisions Q1, Q2, Q3, Q7, Q8 and F-1 were approved by the operator on 2026-12-10; Q7 was revised to warn-and-confirm on 2026-12-11.
 
 ## Overview
 Operators need to describe processes as BPMN 2.0 diagrams on inbox items, and solution roles need to read them safely. This track adds a `diagram` note type with an editor, viewer, import and export. The daemon validates every write, keeps every replaced body as history, checks that each role's brief still fits its budget, and authorises every effect a role reply proposes. Diagrams are never executed.
@@ -19,7 +19,7 @@ Operators need to describe processes as BPMN 2.0 diagrams on inbox items, and so
 - FR-11: Each replace or delete appends a `note_version` with SHA-1, SHA-256, generation, write id and previous write id; delete ends a generation.
 - FR-12: Version list and deleted-notes routes show committed entries only; fetching a version body needs the operator token.
 - FR-13: A superseded body that hits the scan is recorded as `withheld` with hashes only.
-- FR-14: The scan refuses any note write that hits, with `sensitive_content` and no override (Q7).
+- FR-14: A scan hit refuses the write with `sensitive_content` naming category and location; the operator token with `confirm_sensitive` saves it (Q7).
 - FR-15: Each solution role receives each current note once, latest only, fenced; diagrams use the reversible fence mode and unfence byte-equal.
 - FR-16: Every role reply effect is checked against its dispatch (id, role, item, phase); verdicts and proposals also against the hashes they saw.
 - FR-17: A coordinator reply with a transition or approval field is rejected and changes nothing (F-1).
@@ -53,7 +53,7 @@ Operators need to describe processes as BPMN 2.0 diagrams on inbox items, and so
 - AC-14 (FR-04, FR-05): size limits and dry-run body exact — TS-21, TS-21a, TS-21b, TS-21c, TS-23, TS-62.
 - AC-15 (FR-06–FR-09): admission is exact and race-free — TS-12, TS-13, TS-14, TS-19, TS-20, TS-26, TS-27, TS-69, TS-70, TS-74.
 - AC-16 (FR-09–FR-13): history is durable, committed-only and generation-safe — TS-15, TS-16, TS-16b, TS-16c, TS-18b, TS-38, TS-65, TS-71, TS-72, TS-73, TS-77.
-- AC-17 (FR-14, NFR-03): sensitive content never stored or logged — TS-36, TS-37, TS-67.
+- AC-17 (FR-14, NFR-03): sensitive content stored only on operator confirmation, never logged — TS-36, TS-37, TS-39, TS-50, TS-67, TS-72.
 - AC-18 (FR-15–FR-18): role replies authorised and role sandbox enforced — TS-28–TS-34, TS-66, TS-68, TS-76.
 - AC-19 (FR-19–FR-21): editor and import errors keep the draft — TS-47, TS-50, TS-51, TS-60, TS-61.
 - AC-20 (NFR-01, NFR-04): pinned dependencies and static link — TS-35, TS-42, TS-43.
