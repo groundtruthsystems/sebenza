@@ -380,17 +380,18 @@
           "id": "phase-6-task-1",
           "name": "Write admission and fencing tests",
           "description": "Write failing tests for exact admission, Q3, defaults, races, reversible fencing and prompt goldens.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/**",
             "crates/sebenza-server/src/services/**"
-          ]
+          ],
+          "commit_sha": "98f8da7"
         },
         {
           "id": "phase-6-task-2",
           "name": "Move fence and render_brief into common",
           "description": "Move fence() with a reversible diagram mode and a pure render_brief into common, with goldens proving existing prompts are byte-identical.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/brief.rs",
             "crates/common/src/services/**",
