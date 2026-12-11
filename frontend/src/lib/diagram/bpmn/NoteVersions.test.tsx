@@ -1,5 +1,5 @@
 // A note's versions (UC-03, TS-53): the list shows each committed version's
-// metadata; one version opens read-only with the operator token, and
+// metadata; the list and each version need the operator token, and
 // without an operator session the panel says why it cannot.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -80,6 +80,15 @@ describe("NoteVersions (TS-53)", () => {
     expect(rows[2]).toHaveTextContent("system_agent");
     expect(panel()).toBeInTheDocument();
     expect(calls.map((c) => [c.method, c.url])).toEqual([["GET", "/api/inbox/01D/notes/dg1/versions"]]);
+    expect(calls[0].headers.authorization).toBe("Bearer op-token");
+  });
+
+  it("explains that the version list needs the operator, without asking the daemon", async () => {
+    const calls = fakeDaemon(serve([row(1)]), { operator: false });
+    show();
+    expect(await screen.findByText(OPERATOR_REQUIRED_MESSAGE)).toBeInTheDocument();
+    expect(calls).toEqual([]);
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("asks for one ended generation of a deleted note", async () => {
@@ -121,15 +130,6 @@ describe("NoteVersions (TS-53)", () => {
     const shown = await screen.findByLabelText("Problem (version 1)");
     expect(shown).toHaveTextContent(text);
     expect(shown.querySelector("img")).toBeNull();
-  });
-
-  it("explains that opening a version needs the operator, without asking the daemon", async () => {
-    const calls = fakeDaemon(serve([row(1)], { 1: body(1, SAVED_PROCESS) }), { operator: false });
-    show();
-    await userEvent.click(await screen.findByRole("button", { name: "Open version 1" }));
-    expect(await screen.findByText(OPERATOR_REQUIRED_MESSAGE)).toBeInTheDocument();
-    expect(calls.some((c) => c.url.endsWith("/versions/1"))).toBe(false);
-    expect(screen.queryByRole("figure")).toBeNull();
   });
 
   it("explains a 403 operator_required from the daemon", async () => {

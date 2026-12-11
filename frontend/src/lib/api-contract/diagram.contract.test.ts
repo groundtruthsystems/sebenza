@@ -196,7 +196,7 @@ describe("api.ts diagram wrappers", () => {
     ]);
   });
 
-  it("lists a note's versions and the deleted notes", async () => {
+  it("lists a note's versions and the deleted notes with the operator token", async () => {
     const calls = stubFetch((call) =>
       call.url.includes("/deleted-notes")
         ? { status: 200, body: [{ note_id: "dg1", generation: 0, title: "Flow", deleted_at: "t" }] }
@@ -211,6 +211,7 @@ describe("api.ts diagram wrappers", () => {
       ["GET", "/api/inbox/01D/notes/dg1/versions?generation=2"],
       ["GET", "/api/inbox/01D/deleted-notes"],
     ]);
+    expect(calls.map((c) => c.headers.authorization)).toEqual(Array(3).fill("Bearer op-token"));
   });
 
   it("fetches one version body with the operator token", async () => {
