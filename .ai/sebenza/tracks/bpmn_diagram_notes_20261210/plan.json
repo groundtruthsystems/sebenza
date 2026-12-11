@@ -197,7 +197,7 @@
         {
           "id": "phase-4-task-1",
           "name": "Write pipeline tests",
-          "description": "Write failing tests with hostile and valid corpora for steps 0–3, the body limit and the dry-run route.",
+          "description": "Write failing tests with hostile and valid corpora for steps 0\u20133, the body limit and the dry-run route.",
           "status": "done",
           "files": [
             "crates/common/src/bpmn/**",
@@ -567,14 +567,14 @@
     {
       "id": "phase-9",
       "name": "Editor, import and export",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-9-task-1",
           "name": "Write editor tests",
           "description": "Write failing tests for create, connect, save errors, versions, import staging and export.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/diagram/**"
           ]
