@@ -197,7 +197,7 @@
         {
           "id": "phase-4-task-1",
           "name": "Write pipeline tests",
-          "description": "Write failing tests with hostile and valid corpora for steps 0–3, the body limit and the dry-run route.",
+          "description": "Write failing tests with hostile and valid corpora for steps 0\u20133, the body limit and the dry-run route.",
           "status": "done",
           "files": [
             "crates/common/src/bpmn/**",
@@ -457,14 +457,14 @@
     {
       "id": "phase-7",
       "name": "CLI parity",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-7-task-1",
           "name": "Write CLI tests",
           "description": "Write failing tests for the diagram subcommands against the in-process server.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-cli/**"
           ]
