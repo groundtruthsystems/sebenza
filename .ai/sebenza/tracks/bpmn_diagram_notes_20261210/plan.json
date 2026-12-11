@@ -297,18 +297,19 @@
           "id": "phase-5-task-1",
           "name": "Write history tests",
           "description": "Write failing tests for durable versions, commit chains, generations, withheld bodies, no-ops and the version routes.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/inbox_service.rs",
             "crates/common/src/adapters/inbox_store.rs",
             "crates/sebenza-server/src/inbox_routes.rs"
-          ]
+          ],
+          "commit_sha": "6138e2f"
         },
         {
           "id": "phase-5-task-2",
           "name": "Add note_version events and the transaction",
           "description": "Append note_version durably under with_item_lock, record write ids in front matter, and route every write path through it.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/inbox_service.rs",
             "crates/common/src/adapters/inbox_store.rs",
