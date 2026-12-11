@@ -4515,6 +4515,51 @@ mod tests {
         assert!(runner.has_sebenza_workspace(&target(&with)));
         assert!(!runner.has_sebenza_workspace(&target(&without)));
     }
+
+    // Step 4's refusals have documented statuses and codes, never a 500:
+    // over a budget or the prompt byte limit is 422 `item_budget_exceeded`;
+    // briefs that cannot be rendered, or a service built without a brief
+    // context, are 503 `brief_unavailable` / `no_brief_context`.
+    #[test]
+    fn admission_errors_map_to_documented_codes() {
+        use common::services::brief::{BudgetExceeded, PromptTooLarge};
+        let cases = [
+            (
+                InboxServiceError::BudgetExceeded(BudgetExceeded {
+                    role: "system-analyst".into(),
+                    tokens: 10,
+                    max_output: 5,
+                    context_window: 12,
+                }),
+                422,
+                "item_budget_exceeded",
+            ),
+            (
+                InboxServiceError::PromptTooLarge(PromptTooLarge {
+                    role: "solution-reviewer".into(),
+                    bytes: 140_000,
+                    limit: 131_071,
+                }),
+                422,
+                "item_budget_exceeded",
+            ),
+            (
+                InboxServiceError::BriefUnavailable("docs unreadable".into()),
+                503,
+                "brief_unavailable",
+            ),
+            (InboxServiceError::NoBriefContext, 503, "no_brief_context"),
+        ];
+        for (err, status, code) in cases {
+            let what = err.to_string();
+            let api = ApiError::from(err);
+            assert_eq!(
+                (api.status.as_u16(), api.code),
+                (status, Some(code)),
+                "{what}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -5126,9 +5171,7 @@ mod diagram_tests {
         assert_eq!(v["notes"][0]["id"], "aa11");
 
         // `/deleted-notes` sits outside `/notes/{nid}`.
-        let (code, v) = d
-            .send(d.spa("GET", &format!("/api/inbox/{id}/deleted-notes"), TOKEN))
-            .await;
+        let (code, v) = deleted_notes(&d, &id).await;
         assert_eq!(code, 200, "{v}");
         assert!(v.is_array(), "{v}");
         let (code, _) = d
@@ -5544,13 +5587,21 @@ mod diagram_tests {
         d.send(d.spa("GET", path, bearer)).await
     }
 
+    /// The version list, read with the operator token.
     async fn versions(d: &Daemon, id: &str, nid: &str, query: &str) -> (u16, Value) {
+        let op = d.operator_token().await;
         get(
             d,
             &format!("/api/inbox/{id}/notes/{nid}/versions{query}"),
-            TOKEN,
+            &op,
         )
         .await
+    }
+
+    /// The deleted-notes list, read with the operator token.
+    async fn deleted_notes(d: &Daemon, id: &str) -> (u16, Value) {
+        let op = d.operator_token().await;
+        get(d, &format!("/api/inbox/{id}/deleted-notes"), &op).await
     }
 
     async fn version(d: &Daemon, id: &str, nid: &str, n: u32, bearer: &str) -> (u16, Value) {
@@ -5732,7 +5783,7 @@ mod diagram_tests {
         assert_eq!(kinds, ["replaced", "replaced", "deleted"]);
         let (code, v) = version(&d, &id, &nid, 3, &op).await;
         assert_eq!((code, v["body"].as_str()), (200, Some("v2")), "{v}");
-        let (code, deleted) = get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN).await;
+        let (code, deleted) = deleted_notes(&d, &id).await;
         assert_eq!(code, 200, "{deleted}");
         let row = &deleted[0];
         assert_eq!(row["note_id"], nid.as_str());
@@ -5747,9 +5798,7 @@ mod diagram_tests {
         assert_eq!(versions(&d, &id, &nid, "").await.0, 404);
         assert_eq!(version(&d, &id, &nid, 1, &op).await.0, 404);
         assert_eq!(
-            get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN)
-                .await
-                .0,
+            deleted_notes(&d, &id).await.0,
             404
         );
         assert!(
@@ -5892,10 +5941,11 @@ mod diagram_tests {
         }
     }
 
-    // TS-71: a version body needs the operator token; the list and
-    // /deleted-notes need only the control token.
+    // TS-71: a version body, the version list and /deleted-notes need the
+    // operator token; the control token gets 403 `operator_required` and no
+    // metadata.
     #[tokio::test]
-    async fn ts71_version_bodies_need_the_operator() {
+    async fn ts71_version_bodies_and_lists_need_the_operator() {
         let _g = PIPELINE.lock().await;
         let d = Daemon::start().await;
         let op = d.operator_token().await;
@@ -5904,36 +5954,33 @@ mod diagram_tests {
         let (_, v) = add(&d, &id, "general", "T", &marker).await;
         let nid = v["note"]["id"].as_str().unwrap().to_string();
         assert_eq!(replace(&d, &id, &nid, "next").await.0, 200);
-        let (code, v) = version(&d, &id, &nid, 1, TOKEN).await;
-        assert_eq!(
-            (code, v["code"].as_str()),
-            (403, Some("operator_required")),
-            "{v}"
-        );
-        assert!(!v.to_string().contains(&marker), "no body leaked");
-        let (code, v) = version(&d, &id, &nid, 1, &op).await;
-        assert_eq!(
-            (code, v["body"].as_str()),
-            (200, Some(marker.as_str())),
-            "{v}"
-        );
-        assert_eq!(versions(&d, &id, &nid, "").await.0, 200);
-        assert_eq!(
-            get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN)
-                .await
-                .0,
-            200
-        );
-        // Without any token, or cross-origin, the list is refused like every
-        // inbox route.
+        for path in [
+            format!("/api/inbox/{id}/notes/{nid}/versions/1"),
+            format!("/api/inbox/{id}/notes/{nid}/versions"),
+            format!("/api/inbox/{id}/deleted-notes"),
+        ] {
+            let (code, v) = get(&d, &path, TOKEN).await;
+            assert_eq!(
+                (code, v["code"].as_str()),
+                (403, Some("operator_required")),
+                "{path}: {v}"
+            );
+            assert!(!v.to_string().contains(&marker), "{path}: no body leaked");
+            assert!(!v.to_string().contains("note_hash"), "{path}: no metadata");
+            let (code, v) = get(&d, &path, &op).await;
+            assert_eq!(code, 200, "{path}: {v}");
+        }
+        let (_, v) = version(&d, &id, &nid, 1, &op).await;
+        assert_eq!(v["body"].as_str(), Some(marker.as_str()), "{v}");
+        // Cross-origin, the list is refused even with the operator token.
         let mut c = d.spa(
             "GET",
             &format!("/api/inbox/{id}/notes/{nid}/versions"),
-            TOKEN,
+            &op,
         );
         c.origin = Some("http://evil.example".into());
         c.sec_fetch_site = Some("cross-site");
-        assert!(d.send(c).await.0 >= 400);
+        assert_eq!(d.send(c).await.0, 403);
     }
 
     // TS-72: legacy notes holding a secret are replaced and deleted, their
@@ -6105,7 +6152,7 @@ mod diagram_tests {
         )
         .await;
         assert_eq!((code, v["body"].as_str()), (200, Some("first")), "{v}");
-        let (_, deleted) = get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN).await;
+        let (_, deleted) = deleted_notes(&d, &id).await;
         assert_eq!(deleted.as_array().unwrap().len(), 1, "{deleted}");
 
         let mut seeded = d.state.inbox.notes(&id).unwrap().0;
@@ -6129,7 +6176,7 @@ mod diagram_tests {
                 "{listed}"
             );
         }
-        let (code, deleted) = get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN).await;
+        let (code, deleted) = deleted_notes(&d, &id).await;
         assert_eq!(code, 200);
         assert_eq!(
             deleted.as_array().unwrap().len(),

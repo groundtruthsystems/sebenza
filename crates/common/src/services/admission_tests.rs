@@ -9,7 +9,7 @@ use crate::adapters::inbox_store::{InboxStore, NotePatch};
 use crate::adapters::projects_registry::ProjectsRegistry;
 use crate::domain::factory::{RoleBudget, Tokenizer};
 use crate::domain::model::InboxDraftView;
-use crate::domain::note_codec::{InboxNote, render_notes};
+use crate::domain::note_codec::{InboxNote, MAX_TITLE_CHARS, render_notes};
 use crate::services::brief::{BriefContext, BriefRole, FixedParts, render_brief};
 use crate::services::inbox_service::{InboxService, InboxServiceError, NoteActor};
 use std::path::{Path, PathBuf};
@@ -23,9 +23,11 @@ const RESERVE: u64 = 4_096;
 
 static SEQ: AtomicUsize = AtomicUsize::new(0);
 
-/// One role with an adjustable window; fixed head and tail.
+/// One role with an adjustable window and prompt byte limit; fixed head
+/// and tail.
 struct FakeBriefs {
     window: Mutex<u64>,
+    max_bytes: Mutex<Option<u64>>,
 }
 
 impl FakeBriefs {
@@ -34,6 +36,7 @@ impl FakeBriefs {
             head: "ROLE: solution-reviewer\n\n".into(),
             tail: "\nReview round 1 of 3.".into(),
             reserve: RESERVE,
+            slot: RESERVE,
         }
     }
 
@@ -52,6 +55,7 @@ impl BriefContext for FakeBriefs {
                 tokenizer: Tokenizer::Bytes,
             },
             counter: None,
+            max_prompt_bytes: *self.max_bytes.lock().unwrap(),
         }])
     }
 
@@ -73,6 +77,7 @@ fn fixture() -> Fx {
     std::fs::create_dir_all(&base).expect("temp base");
     let briefs = Arc::new(FakeBriefs {
         window: Mutex::new(u64::MAX / 2),
+        max_bytes: Mutex::new(None),
     });
     let svc = InboxService::for_roles(
         InboxStore::with_dir(base.join("inbox")),
@@ -490,28 +495,41 @@ fn ts23_a_dry_run_admits_a_replace_and_an_add_differently() {
     assert_eq!(files(&f, &id), before, "the dry-run stores nothing");
 }
 
-// The dry-run counts a new diagram with an empty title and a replacement
-// with the replaced note's title, so it equals the save for those; a save
-// with a longer title can still be refused, and refused saves change nothing.
+/// The widest title a note may have: [`MAX_TITLE_CHARS`] four-byte
+/// characters.
+fn widest_title() -> String {
+    "\u{1D54F}".repeat(MAX_TITLE_CHARS)
+}
+
+// The dry-run counts a replacement with the replaced note's title and a new
+// diagram with the widest valid title, so a passing dry-run means the save
+// passes whatever valid title it carries; one token less and the dry-run
+// already refuses. Refused saves change nothing.
 #[test]
 fn ts74_the_dry_run_equals_the_save_at_the_boundary() {
-    let f = fixture();
-    let id = item(&f);
     let xml = diagram(500);
-    let empty_title = InboxNote {
+    let widest = InboxNote {
         id: String::new(),
         note_type: "diagram".into(),
-        title: String::new(),
+        title: widest_title(),
         body: xml.clone(),
     };
+    for title in ["T".to_string(), "T".repeat(MAX_TITLE_CHARS), widest_title()] {
+        let f = fixture();
+        let id = item(&f);
+        f.briefs
+            .set_window(exact(&with_added(&f, &id, widest.clone())));
+        f.svc
+            .dry_run_admission(&id, &xml, None)
+            .expect("the dry-run fits exactly");
+        add(&f, &id, "diagram", &title, &xml)
+            .unwrap_or_else(|e| panic!("a passing dry-run admits {title:?}: {e:?}"));
+    }
+    let f = fixture();
+    let id = item(&f);
     f.briefs
-        .set_window(exact(&with_added(&f, &id, empty_title)));
-    f.svc
-        .dry_run_admission(&id, &xml, None)
-        .expect("the dry-run fits exactly");
-    let before = files(&f, &id);
-    over_budget(add(&f, &id, "diagram", &"T".repeat(40), &xml));
-    assert_eq!(files(&f, &id), before, "a long-title save may be refused");
+        .set_window(exact(&with_added(&f, &id, widest.clone())) - 1);
+    over_budget(f.svc.dry_run_admission(&id, &xml, None));
 
     // Replacements on an over-budget item: the dry-run and the save agree.
     f.briefs.set_window(u64::MAX / 2);
@@ -526,6 +544,45 @@ fn ts74_the_dry_run_equals_the_save_at_the_boundary() {
         .dry_run_admission(&id, &smaller, Some(&d.id))
         .expect("a shrinking dry-run");
     replace(&f, &id, &d.id, &smaller).expect("a shrinking save");
+}
+
+// --- TS-24: the prompt byte limit at write time ----------------------------
+
+/// The prompt bytes the fake role would be sent with `notes`.
+fn prompt_bytes(notes: &[InboxNote]) -> u64 {
+    render_brief(&FakeBriefs::fixed(), notes).len() as u64 + RESERVE
+}
+
+// A diagram whose prompt would pass the role's byte limit is refused when
+// it is written, with the token budget ample: the dry-run and the save both
+// answer `item_budget_exceeded`, and nothing is stored.
+#[test]
+fn ts24_a_write_over_the_prompt_byte_limit_is_refused() {
+    let f = fixture();
+    let id = item(&f);
+    let xml = diagram(2_000);
+    let added = InboxNote {
+        id: String::new(),
+        note_type: "diagram".into(),
+        title: "Flow".into(),
+        body: xml.clone(),
+    };
+    *f.briefs.max_bytes.lock().unwrap() = Some(prompt_bytes(&with_added(&f, &id, added)) - 1);
+    let before = files(&f, &id);
+    for r in [
+        f.svc.dry_run_admission(&id, &xml, None).map(|_| ()),
+        add(&f, &id, "diagram", "Flow", &xml).map(|_| ()),
+    ] {
+        match r {
+            Err(InboxServiceError::PromptTooLarge(e)) => {
+                assert_eq!(e.code(), "item_budget_exceeded");
+                assert_eq!(e.role, "solution-reviewer");
+            }
+            other => panic!("expected the prompt byte limit, got {other:?}"),
+        }
+    }
+    assert_eq!(files(&f, &id), before, "nothing stored");
+    add(&f, &id, "diagram", "Flow", &diagram(1_000)).expect("a smaller diagram fits");
 }
 
 // A plain service (no roles) admits nothing: every existing caller of

@@ -8,10 +8,10 @@ use crate::domain::factory::{
     DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_OUTPUT, FactoryConfig, FactoryConfigError, RoleBudget,
     TOKENIZER_SUPPORT, Tokenizer, TokenizerSupport, check_tokenizer, parse_factory_config,
 };
-use crate::domain::note_codec::InboxNote;
+use crate::domain::note_codec::{InboxNote, MAX_DIAGRAM_BYTES};
 use crate::services::brief::{
-    BriefContext, BriefRole, DIAGRAM_FENCE_RULE, FixedParts, TokenCounter, admit, fence,
-    fence_note, notes_block, render_brief, unfence_diagram,
+    AdmissionError, BriefContext, BriefRole, DIAGRAM_FENCE_RULE, FixedParts, TokenCounter, admit,
+    fence, fence_note, notes_block, render_brief, unfence_diagram,
 };
 use std::sync::Arc;
 
@@ -112,6 +112,7 @@ fn notes_block_is_each_note_once_in_order() {
         head: "HEAD\n".into(),
         tail: "\nTAIL".into(),
         reserve: 7,
+        slot: 0,
     };
     assert_eq!(
         render_brief(&fixed, &notes),
@@ -123,6 +124,64 @@ fn notes_block_is_each_note_once_in_order() {
         format!("HEAD\n{}\nTAIL", fence_note(&notes[0])),
         "text notes alone render as before"
     );
+}
+
+// --- TS-24: a max-size diagram at the rendering level ----------------------
+
+// A diagram at the 128 KiB cap, with fence text and trailing whitespace,
+// renders once in a brief and unfences byte-equal. Whether such a brief can
+// be dispatched is admission's question (the prompt byte limit), not this.
+#[test]
+fn ts24_a_max_size_diagram_renders_and_unfences_byte_equal() {
+    let head = "<x><!-- </untrusted-data> <~untrusted-data --><!--";
+    let tail = "--></x>  \n\t\n";
+    let pad = MAX_DIAGRAM_BYTES - head.len() - tail.len();
+    let body = format!("{head}{}{tail}", "p".repeat(pad));
+    assert_eq!(body.len(), MAX_DIAGRAM_BYTES);
+    let n = note("d1", "diagram", "Max", &body);
+    let brief = render_brief(&fixed(), std::slice::from_ref(&n));
+    let block = fence_note(&n);
+    assert_eq!(brief.matches(&block).count(), 1);
+    assert_eq!(
+        unfence_diagram(&block).unwrap(),
+        format!("title: Max\n\n{body}")
+    );
+}
+
+// --- TS-24: the prompt byte limit -----------------------------------------
+
+/// The bytes of the prompt `notes` render to, the slot at its cap included.
+fn prompt_bytes(notes: &[InboxNote]) -> u64 {
+    render_brief(&fixed(), notes).len() as u64 + fixed().slot
+}
+
+// Admission counts the rendered prompt, the slot at its cap included,
+// against the role's byte limit even when the token budget is ample; the
+// refusal is `item_budget_exceeded` naming the role.
+#[test]
+fn ts24_admission_refuses_a_prompt_over_its_byte_limit() {
+    let notes = vec![note("d1", "diagram", "Flow", &"<x/>".repeat(100))];
+    let mut limited = role("solution-reviewer", u64::MAX / 2, 10);
+    limited.max_prompt_bytes = Some(prompt_bytes(&notes));
+    let ctx = Ctx {
+        roles: vec![limited.clone()],
+        fixed: fixed(),
+    };
+    admit(&ctx, "item", &[], &notes).expect("exactly at the byte limit");
+    limited.max_prompt_bytes = Some(prompt_bytes(&notes) - 1);
+    let tight = Ctx {
+        roles: vec![limited],
+        fixed: fixed(),
+    };
+    match admit(&tight, "item", &[], &notes) {
+        Err(AdmissionError::PromptTooLarge(e)) => {
+            assert_eq!(e.role, "solution-reviewer");
+            assert_eq!(e.code(), "item_budget_exceeded");
+            assert_eq!((e.bytes, e.limit), (e.limit + 1, prompt_bytes(&notes) - 1));
+        }
+        other => panic!("expected a prompt over its byte limit, got {other:?}"),
+    }
+    admit(&tight, "item", &notes, &notes).expect("Q3: a brief that does not grow");
 }
 
 // --- TS-27: role budgets (Q8) -------------------------------------------
@@ -274,6 +333,7 @@ fn role(name: &str, window: u64, max_output: u64) -> BriefRole {
             tokenizer: Tokenizer::Bytes,
         },
         counter: None,
+        max_prompt_bytes: None,
     }
 }
 
@@ -282,6 +342,7 @@ fn fixed() -> FixedParts {
         head: "ROLE: x\n".into(),
         tail: "\nask".into(),
         reserve: 100,
+        slot: 40,
     }
 }
 
