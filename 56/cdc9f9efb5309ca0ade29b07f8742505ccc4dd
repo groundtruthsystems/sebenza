@@ -1,0 +1,5 @@
+Task phase-2-task-3: Bind verdicts and proposals to hashes.
+Files: services/solution.rs (seen-note snapshot at dispatch, baseHashes in the coordinator transcript entry, apply_lock, base-hash CAS and a deleted-note conflict in apply_proposal).
+Verdict binding is in d2cada8 (authorise_reply records ReviewRoundRecorded under the item lock against the dispatched documents).
+Evidence: TS-33 e2e passes 8 of 8 repeated runs; full server suite 545 pass, with only the 4 store_isolation stubs (task 4, blocked on plan revision) failing.
+Not covered yet: TS-33's invalid-diagram and type-change variants need the phase-4 pipeline. inbox_service.rs and inbox_store.rs were in the boundary but needed no change.
