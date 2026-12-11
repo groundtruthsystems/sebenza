@@ -197,7 +197,7 @@
         {
           "id": "phase-4-task-1",
           "name": "Write pipeline tests",
-          "description": "Write failing tests with hostile and valid corpora for steps 0\u20133, the body limit and the dry-run route.",
+          "description": "Write failing tests with hostile and valid corpora for steps 0–3, the body limit and the dry-run route.",
           "status": "done",
           "files": [
             "crates/common/src/bpmn/**",
@@ -361,7 +361,12 @@
           "id": "phase-5-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "backlog",
+          "request": {
+            "request_id": "01M9JYESZ930K605QR6642QQTY",
+            "status": "open",
+            "raised_at": "2026-12-11T16:19:53Z"
+          }
         }
       ]
     },
