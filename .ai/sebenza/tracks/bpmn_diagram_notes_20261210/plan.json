@@ -197,7 +197,7 @@
         {
           "id": "phase-4-task-1",
           "name": "Write pipeline tests",
-          "description": "Write failing tests with hostile and valid corpora for steps 0\u20133, the body limit and the dry-run route.",
+          "description": "Write failing tests with hostile and valid corpora for steps 0–3, the body limit and the dry-run route.",
           "status": "done",
           "files": [
             "crates/common/src/bpmn/**",
@@ -549,7 +549,12 @@
             "TS-62",
             "TS-63"
           ],
-          "blocked_reason": "TS-46 and TS-61 fail in the full-screen request view: RequestFullscreen.tsx renders a diagram note's XML as sanitised markdown via dangerouslySetInnerHTML instead of the read-only viewer. That file is in no phase-8 task's boundary; plan revision requested. Evidence for the rest is in the git note on cf37405."
+          "blocked_reason": "TS-46 and TS-61 fail in the full-screen request view: RequestFullscreen.tsx renders a diagram note's XML as sanitised markdown via dangerouslySetInnerHTML instead of the read-only viewer. That file is in no phase-8 task's boundary; plan revision requested. Evidence for the rest is in the git note on cf37405.",
+          "request": {
+            "request_id": "01M9K21PHDWCDGJGWKARCZAK3F",
+            "status": "open",
+            "raised_at": "2026-12-11T17:22:38Z"
+          }
         },
         {
           "id": "phase-8-task-4",
