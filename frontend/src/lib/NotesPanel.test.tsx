@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeAll, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeAll, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import NotesPanel, { NoteAdder, isDefaultOnly, notesChangedSinceConversion } from "./NotesPanel";
@@ -11,7 +11,7 @@ import {
 } from "./api";
 
 import { installSvgShims } from "./diagram/bpmn/svgShim";
-import { SAVED_IDS, SAVED_PROCESS } from "./diagram/bpmn/testHarness";
+import { paletteCreate, preloadViewerChunk, SAVED_IDS, SAVED_PROCESS } from "./diagram/bpmn/testHarness";
 
 const modelerBuilt = vi.hoisted(() => vi.fn());
 vi.mock("bpmn-js/lib/Modeler", () => ({ default: modelerBuilt }));
@@ -124,7 +124,10 @@ describe("NotesPanel", () => {
 // TS-46: an item view shows a diagram note through the read-only viewer:
 // the saved elements are drawn, and nothing edits or saves the diagram.
 describe("NotesPanel diagram notes", () => {
-  beforeAll(() => installSvgShims());
+  beforeAll(async () => {
+    installSvgShims();
+    await preloadViewerChunk();
+  });
 
   const D = note({ id: "dg1", type: "diagram", title: "Flow", body: SAVED_PROCESS, hash: "hd" });
 
@@ -141,7 +144,9 @@ describe("NotesPanel diagram notes", () => {
     expect(within(d).queryByLabelText("Note title")).toBeNull();
     expect(within(d).queryByLabelText("Note type")).toBeNull();
     expect(within(d).queryByRole("button", { name: /save/i })).toBeNull();
-    expect(within(d).queryByRole("button", { name: /edit/i })).toBeNull();
+    // The viewer edits nothing; the editor opens only on an explicit Edit.
+    expect(within(fig).queryByRole("button")).toBeNull();
+    expect(within(d).getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(within(d).queryByRole("textbox")).toBeNull();
     expect(within(d).getByText("Flow")).toBeInTheDocument();
     expect(modelerBuilt).not.toHaveBeenCalled();
@@ -170,6 +175,68 @@ describe("NotesPanel diagram notes", () => {
     await user.click(within(d).getByRole("button", { name: "Delete note" }));
     await user.click(within(d).getByRole("button", { name: "Confirm delete" }));
     expect(deleteInboxNote).toHaveBeenCalledWith("01D", "dg1", "lh");
+  });
+});
+
+// UC-02, TS-52: "Edit" on a saved diagram opens it in the real Modeler, and
+// a save replaces that note (PUT against its hash), never adds a new one.
+describe("NotesPanel editing a saved diagram", () => {
+  const D = note({ id: "dg1", type: "diagram", title: "Flow", body: SAVED_PROCESS, hash: "hd" });
+
+  beforeAll(async () => {
+    installSvgShims();
+    await preloadViewerChunk();
+    await import("./diagram/bpmn/BpmnEditor");
+  });
+  beforeEach(async () => {
+    const { default: Real } = await vi.importActual<typeof import("bpmn-js/lib/Modeler")>("bpmn-js/lib/Modeler");
+    modelerBuilt.mockImplementation(function (options: ConstructorParameters<typeof Real>[0]) {
+      return new Real(options);
+    });
+  });
+  afterEach(() => modelerBuilt.mockReset());
+
+  async function openEditor() {
+    await userEvent.click(within(card("Flow")).getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByRole("region", { name: "Diagram editor: Flow" });
+    await waitFor(() => expect(editor.querySelector('[data-element-id="Task_1"]')).not.toBeNull());
+    return editor;
+  }
+
+  it("opens the saved diagram in the editor", async () => {
+    setup({ notes: [A, D] });
+    const editor = await openEditor();
+    for (const id of SAVED_IDS) expect(editor.querySelector(`[data-element-id="${id}"]`)).not.toBeNull();
+    expect(editor.querySelector(".djs-palette")).not.toBeNull();
+    expect(within(editor).getByLabelText("Diagram title")).toHaveValue("Flow");
+    expect(within(card("Flow")).queryByRole("figure")).toBeNull();
+  });
+
+  it("replaces the note on save and returns to the viewer", async () => {
+    const saved = { ...D, hash: "hd2" };
+    vi.mocked(updateInboxNote).mockResolvedValue({ kind: "ok", notes: [A, saved], listHash: "lh2" });
+    const { onchange } = setup({ notes: [A, D] });
+    const editor = await openEditor();
+    paletteCreate(editor, "create.start-event", 150, 300, "p");
+    await userEvent.click(within(editor).getByRole("button", { name: "Save diagram" }));
+    await waitFor(() => expect(onchange).toHaveBeenCalledWith([A, saved], "lh2"));
+    expect(addInboxNote).not.toHaveBeenCalled();
+    expect(updateInboxNote).toHaveBeenCalledTimes(1);
+    const [draftId, noteId, patch, expectedHash] = vi.mocked(updateInboxNote).mock.calls[0];
+    expect([draftId, noteId, expectedHash, patch.title]).toEqual(["01D", "dg1", "hd", "Flow"]);
+    expect(patch.body).toMatch(/<bpmn:task id="Task_1"/);
+    expect(patch.body?.match(/<bpmn:startEvent /g)).toHaveLength(2);
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Diagram editor/ })).toBeNull());
+    expect(within(card("Flow")).getByRole("figure", { name: "Diagram: Flow" })).toBeInTheDocument();
+  });
+
+  it("closes without writing when nothing changed", async () => {
+    setup({ notes: [A, D] });
+    const editor = await openEditor();
+    await userEvent.click(within(editor).getByRole("button", { name: "Close editor" }));
+    expect(screen.queryByRole("region", { name: /^Diagram editor/ })).toBeNull();
+    expect(updateInboxNote).not.toHaveBeenCalled();
+    expect(await within(card("Flow")).findByRole("figure", { name: "Diagram: Flow" })).toBeInTheDocument();
   });
 });
 
