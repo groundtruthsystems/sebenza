@@ -7,3 +7,17 @@ Evidence (C = common, S = sebenza-server):
 - 3 operator token: S ts35_every_new_route_refuses_missing_tokens_bad_origins_and_bad_hosts (strict, un-ignored); S diagram_tests::ts71_version_bodies_and_lists_need_the_operator (control token -> 403 operator_required, no metadata; operator -> 200).
 - 4 byte limit: C brief_tests ts24_admission_refuses_a_prompt_over_its_byte_limit, ts24_a_max_size_diagram_renders_and_unfences_byte_equal; C admission_tests ts24_a_write_over_the_prompt_byte_limit_is_refused; S ts24_the_largest_diagram_that_fits_is_dispatched_to_every_role (full run, 7 prompts, codex reviewer via argv), ts24_a_max_size_diagram_validates_but_is_refused_on_write.
 - 5 TS-74: C admission_tests ts74_the_dry_run_equals_the_save_at_the_boundary (titles "T", 120 ASCII, 120 four-byte all pass after an exact dry-run; one token less refuses the dry-run).
+
+phase-6-task-4 'Execute test scenarios TS-12..TS-74' re-run (2026-12-11), after operator answer 01M9K0HTVH4MSYE0KZWPBB4KS4 (conditions 1-5).
+Command: cargo test --workspace (common 639 passed/1 ignored, cli 102, server 596 passed/1 ignored [live adversarial only]; exit 0), then cargo test --workspace ts<NN>_ per scenario.
+TS-12 PASSED (brief_tests ts12_*, admission_tests ts12_*, solution::brief_tests ts12_the_findings_slot_is_counted_at_its_cap).
+TS-13 PASSED (admission_tests ts13_a_replace_counts_without_the_old_body_and_an_add_does_not).
+TS-14 PASSED over HTTP: solution::brief_tests ts14_concurrent_http_writes_that_fit_alone_but_not_together_commit_once (strict, no longer ignored); also admission_tests ts14_*.
+TS-19, TS-20 PASSED (admission_tests ts19_*, ts20_*; brief_tests ts20_*).
+TS-24 PASSED as amended: ts24_the_largest_diagram_that_fits_is_dispatched_to_every_role, ts24_a_max_size_diagram_validates_but_is_refused_on_write, ts24_every_role_gets_each_note_once_latest_only_and_byte_equal, brief_tests ts24_a_max_size_diagram_renders_and_unfences_byte_equal, ts24_admission_refuses_a_prompt_over_its_byte_limit, admission_tests ts24_a_write_over_the_prompt_byte_limit_is_refused.
+TS-25, TS-26, TS-27 PASSED (brief_tests ts25_*, ts27_*; solution::brief_tests ts26_a_shrunk_window_fails_the_dispatch_clearly).
+TS-35 PASSED strict: ts35_every_new_route_refuses_missing_tokens_bad_origins_and_bad_hosts (no longer ignored; versions and deleted-notes now operator-only).
+TS-68 PASSED (code_view, system_agent prompt, solution golden_tests byte-identical).
+TS-69, TS-70 PASSED (admission_tests ts69_*, solution::brief_tests ts69_*, ts70_*).
+TS-74 PASSED as amended: admission_tests ts74_the_dry_run_equals_the_save_at_the_boundary.
+Clients updated for the operator-only lists: frontend 10cc786/88d0787, CLI f-tests + c95aba2. Frontend 76 files / 783 tests green twice.
