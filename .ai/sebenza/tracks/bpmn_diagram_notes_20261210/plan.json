@@ -414,7 +414,9 @@
             "crates/common/src/config.rs",
             "crates/common/src/domain/factory.rs",
             "crates/sebenza-server/src/main.rs",
-            "crates/sebenza-server/src/services/**"
+            "crates/sebenza-server/src/services/**",
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/sebenza-server/src/solution_routes.rs"
           ],
           "commit_sha": "0edcaa7"
         },
