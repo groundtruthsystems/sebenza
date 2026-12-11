@@ -1,0 +1,17 @@
+Task phase-9-task-2 (views) + phase-8-task-1 (NotesPanel tests, 5cfea78).
+Commits: 4d9299c flaky-test fix; d9b3413 failing view tests; 5cfea78 failing NotesPanel edit tests; 89f0624 implementation.
+Files: frontend/src/lib/{RequestFullscreen.tsx,CoordinatorTab.tsx,NotesPanel.tsx}, frontend/src/lib/diagram/bpmn/BpmnViewer.tsx; tests: RequestFullscreen.test.tsx (new), CoordinatorTab.test.tsx, NotesPanel.test.tsx, diagram/bpmn/{diagramViewsStatic.test.ts (new), BpmnViewer.test.tsx, NoteVersions.test.tsx, testHarness.ts}.
+Diagram proposals in CoordinatorTab: noteProposals[i].type === "diagram" (DIAGRAM_NOTE_TYPE).
+TS-46 (ids in DOM; no palette/edit/save; no Modeler):
+- NotesPanel: PASS ("shows the saved diagram read-only"; viewer has no controls, Edit builds no Modeler until clicked).
+- InboxView: PASS by construction - InboxView renders diagram notes only through NotesPanel and RequestFullscreen (static scan: no sink, no bpmn-js import); no InboxView test edited (outside boundary).
+- RequestFullscreen: PASS ("shows a diagram note read-only, with no palette, edit or save control"; only button is Close).
+- CoordinatorTab: PASS ("draws a diagram proposal read-only (TS-46)"; only Apply).
+TS-61 (inert text; no dangerouslySetInnerHTML on diagram paths):
+- DOM: RequestFullscreen "renders hostile labels and documentation as inert text", CoordinatorTab "keeps hostile proposal text inert and out of markdown", BpmnViewer "shows a body it cannot render as raw XML text": label is SVG text, no script/img/[onerror], window.__pwned unset; recordInnerHtml() sees markdown writes (positive control) but none carrying diagram text; renderDraftMarkdown/renderCommentMarkdown never called with the XML.
+- Static (diagramViewsStatic.test.ts): zero sinks in diagram/bpmn (shipped files), NotesPanel, InboxView; RequestFullscreen and CoordinatorTab hold exactly their one sanitised-markdown sink each, matched line by line.
+- Import failure: alert + raw XML in <pre> as text (all three views via BpmnViewer).
+TS-44 full screen: "keeps the bpmn.io watermark visible full screen" PASS (a.bjs-powered-by present, href bpmn.io, not hidden); bpmnHarness source scan still finds no file targeting .bjs-powered-by.
+UC-02 edit: NotesPanel "replaces the note on save and returns to the viewer" -> updateInboxNote("01D","dg1",{title,body},"hd"), no addInboxNote.
+Flaky test root cause: LazyBpmnViewer's cold import("./BpmnViewer") outlasted findByRole's 1000 ms under full-suite load (DOM showed "Loading diagram..."). Fix: preloadViewerChunk() in beforeAll. The "AsyncTaskManager destroyed" stderr is from src/lib/inboxMarkdown.test.ts, unrelated.
+Runs: before fix 5/5 full runs failed NoteVersions (MobileChatSurface poll test also failed in 2/5, unrelated). After: npm run check clean; npx vitest run 5/5 green, 73+2 files, 781/781 tests.
