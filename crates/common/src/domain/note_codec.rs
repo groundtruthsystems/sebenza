@@ -23,6 +23,10 @@
 //!   body text; nothing is ever dropped.
 //! - **Hashes** use SHA-1, like the item's `body_hash`: they are optimistic
 //!   concurrency tokens, not integrity or security controls.
+//! - **Diagrams.** A `diagram` note's body is BPMN 2.0 XML. It needs no
+//!   codec change beyond the type: only column-0 marker look-alikes are
+//!   escaped, so XML comments pass through byte-identically. Writers
+//!   normalise its line ends with [`normalize_newlines`] first.
 
 use serde::Serialize;
 use sha1::{Digest, Sha1};
@@ -37,6 +41,11 @@ pub const DEFAULT_NOTE_TYPE: &str = "general";
 pub const DEFAULT_NOTE_TITLE: &str = "Note";
 /// Longest accepted title, in characters.
 pub const MAX_TITLE_CHARS: usize = 120;
+/// The type of a note whose body is BPMN 2.0 XML with DI layout.
+pub const DIAGRAM_NOTE_TYPE: &str = "diagram";
+/// Largest accepted diagram body, in UTF-8 bytes after JSON decoding. It
+/// applies to `diagram` notes only and is provisional (handover §6).
+pub const MAX_DIAGRAM_BYTES: usize = 128 * 1024;
 
 const MARKER_PREFIX: &str = "<!-- sebenza:note";
 const MARKER_SUFFIX: &str = " -->";
@@ -101,6 +110,18 @@ pub fn is_valid_type(s: &str) -> bool {
     (1..=40).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// True when `note_type` is the diagram type.
+pub fn is_diagram(note_type: &str) -> bool {
+    note_type == DIAGRAM_NOTE_TYPE
+}
+
+/// `text` with CRLF and lone CR turned into LF, as an XML parser reads line
+/// ends. Diagram bodies are normalised before they are validated or hashed,
+/// so a re-read hashes the same; text notes keep today's CRLF-only folding.
+pub fn normalize_newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 /// True for an acceptable note id: `[a-z0-9]{2,16}`.
