@@ -326,18 +326,19 @@
           "id": "phase-5-task-3",
           "name": "Add version and deleted-notes routes",
           "description": "Add the versions list, the operator-only body fetch and /deleted-notes, read under the item lock.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/inbox_routes.rs",
             "crates/sebenza-server/src/server.rs",
             "crates/common/src/services/inbox_service.rs"
-          ]
+          ],
+          "commit_sha": "1f5264c"
         },
         {
           "id": "phase-5-task-4",
           "name": "Execute test scenarios TS-15..TS-77",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "backlog",
+          "status": "doing",
           "test_scenarios": [
             "TS-15",
             "TS-16",
