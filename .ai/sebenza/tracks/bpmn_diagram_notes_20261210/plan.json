@@ -129,7 +129,7 @@
           "id": "phase-2-task-5",
           "name": "Execute test scenarios TS-28..TS-76",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "doing",
+          "status": "done",
           "test_scenarios": [
             "TS-28",
             "TS-29",
@@ -140,13 +140,14 @@
             "TS-34",
             "TS-66",
             "TS-76"
-          ]
+          ],
+          "commit_sha": "6323e73"
         },
         {
           "id": "phase-2-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "doing"
         }
       ]
     },
