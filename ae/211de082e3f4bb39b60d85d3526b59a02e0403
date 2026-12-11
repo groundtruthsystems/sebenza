@@ -1,0 +1,5 @@
+Task phase-3-task-1: Add bpmn-js and the SVG shim.
+Files: frontend/package.json, package-lock.json (bpmn-js 18.33.1, bpmn-auto-layout 1.3.0, exact), frontend/src/lib/diagram/bpmn/{svgShim.ts,testHarness.ts,bpmnHarness.test.ts}.
+Result: the spike passed, so no escalation. The test env is happy-dom, not jsdom; the design's 'jsdom shim' wording means the project's test DOM.
+Evidence: 4 of 4 harness tests pass; the full frontend suite is 626 of 626; tsc is clean.
+Follow-ups: tech-stack.md does not yet record the two pins (it is outside this task's boundary). frontend/src/lib/diagram/ already has an unrelated DiagramEditor.tsx (the mermaid/xyflow editor), so the BPMN viewer and editor should go under src/lib/diagram/bpmn/ with distinct names (phases 8 and 9).
