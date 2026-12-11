@@ -16,6 +16,20 @@
 
 use super::solution::{AgentProfile, FactoryOverrides};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Keys a role entry may carry besides `agent` and `model`. They are read
+/// from the file only and kept there when the block is saved.
+pub const ROLE_SETTING_KEYS: [&str; 1] = ["accept_unverified_history"];
+
+/// Per-role settings beyond the profile. A missing key takes the
+/// conservative value (Q8).
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RoleSettings {
+    /// Let this role run on a CLI not proven to be kept out of the inbox
+    /// store once note history exists (FR-18, T-NEW-10). Default `false`.
+    pub accept_unverified_history: bool,
+}
 
 /// The agents a factory role may run on.
 pub const FACTORY_AGENTS: [&str; 3] = ["claude", "codex", "grok"];
@@ -54,6 +68,9 @@ pub struct FactoryConfig {
     pub solution: SolutionProfiles,
     #[serde(default)]
     pub project: ProjectProfiles,
+    /// `<level>.<role>` -> settings, from the file's role entries.
+    #[serde(skip)]
+    pub settings: BTreeMap<String, RoleSettings>,
 }
 
 /// Every role's profile for one item, after overrides. Reviewers stay
@@ -94,6 +111,12 @@ impl FactoryConfig {
     /// judged now. See [`validate_profiles`].
     pub fn validate(&self) -> Result<(), FactoryConfigError> {
         validate_profiles(&self.resolve(None))
+    }
+
+    /// The settings of role `key` (`solution.designer`, `project.reviewer`,
+    /// ...), defaults where the file sets nothing.
+    pub fn role_settings(&self, key: &str) -> RoleSettings {
+        self.settings.get(key).copied().unwrap_or_default()
     }
 }
 
@@ -340,21 +363,24 @@ pub fn parse_factory_config(
     if raw.is_null() {
         return Ok(FactoryConfig::default());
     }
-    let config: FactoryConfig = serde_yaml::from_value(raw.clone())
+    let mut config: FactoryConfig = serde_yaml::from_value(raw.clone())
         .map_err(|e| FactoryConfigError::Invalid(e.to_string()))?;
     // `AgentProfile` is lenient (it also reads draft frontmatter); the global
     // block is strict, so a typo is reported rather than ignored.
     for level in ["solution", "project"] {
         let roles = raw.get(level).and_then(|v| v.as_mapping());
         for (role, profile) in roles.into_iter().flatten() {
+            let name = format!("{level}.{}", role.as_str().unwrap_or_default());
             for key in profile.as_mapping().into_iter().flat_map(|m| m.keys()) {
                 let key = key.as_str().unwrap_or_default();
-                if !matches!(key, "agent" | "model") {
+                if !matches!(key, "agent" | "model") && !ROLE_SETTING_KEYS.contains(&key) {
                     return Err(FactoryConfigError::Invalid(format!(
-                        "{level}.{}: unknown key {key:?}",
-                        role.as_str().unwrap_or_default()
+                        "{name}: unknown key {key:?}"
                     )));
                 }
+            }
+            if let Some(settings) = parse_role_settings(&name, profile)? {
+                config.settings.insert(name, settings);
             }
         }
     }
@@ -370,6 +396,79 @@ pub fn parse_factory_config(
         }
     }
     Ok(config)
+}
+
+/// The settings on one role entry, or `None` if it sets none.
+fn parse_role_settings(
+    name: &str,
+    entry: &serde_yaml::Value,
+) -> Result<Option<RoleSettings>, FactoryConfigError> {
+    let Some(value) = entry.get("accept_unverified_history") else {
+        return Ok(None);
+    };
+    let accept = value.as_bool().ok_or_else(|| {
+        FactoryConfigError::Invalid(format!(
+            "{name}.accept_unverified_history must be true or false"
+        ))
+    })?;
+    Ok(Some(RoleSettings {
+        accept_unverified_history: accept,
+    }))
+}
+
+#[cfg(test)]
+mod role_settings_tests {
+    use super::*;
+
+    fn parse(yaml: &str) -> Result<FactoryConfig, FactoryConfigError> {
+        let v: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
+        parse_factory_config(Some(&v))
+    }
+
+    #[test]
+    fn accept_unverified_history_is_read_per_role() {
+        let c = parse(
+            "solution:\n  reviewer: { agent: codex, accept_unverified_history: true }\n  designer: { agent: claude }\n",
+        )
+        .unwrap();
+        assert!(
+            c.role_settings("solution.reviewer")
+                .accept_unverified_history
+        );
+        assert!(
+            !c.role_settings("solution.designer")
+                .accept_unverified_history
+        );
+        assert_eq!(c.solution.reviewer, Some(AgentProfile::new("codex", None)));
+    }
+
+    // Q8 = C: a missing key takes the conservative default.
+    #[test]
+    fn a_missing_setting_is_conservative() {
+        let c = parse("solution:\n  coordinator: { agent: codex }\n").unwrap();
+        assert_eq!(
+            c.role_settings("solution.coordinator"),
+            RoleSettings::default()
+        );
+        assert!(
+            !c.role_settings("project.reviewer")
+                .accept_unverified_history
+        );
+    }
+
+    #[test]
+    fn a_non_boolean_setting_is_an_error() {
+        let e = parse(
+            "solution:\n  coordinator: { agent: codex, accept_unverified_history: yes-please }\n",
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains("accept_unverified_history"), "{e}");
+    }
+
+    #[test]
+    fn unknown_role_keys_are_still_errors() {
+        assert!(parse("solution:\n  coordinator: { agent: codex, acept: true }\n").is_err());
+    }
 }
 
 #[cfg(test)]

@@ -529,6 +529,9 @@ pub struct RoleRunner {
     path: Option<std::ffi::OsString>,
     /// Held while the shared project-snapshot cache is refreshed.
     code_cache: tokio::sync::Mutex<()>,
+    /// Where the history gate reads the role settings and looks for note
+    /// history. `None` turns the gate off.
+    isolation: Option<store_isolation::GatePaths>,
 }
 
 /// Largest per-turn prompt a job accepts (FT-13).
@@ -557,7 +560,14 @@ impl RoleRunner {
             known_secrets: Mutex::new(Vec::new()),
             path: None,
             code_cache: tokio::sync::Mutex::new(()),
+            isolation: store_isolation::GatePaths::default_for_build(),
         }
+    }
+
+    /// Run the history gate against this configuration file and inbox.
+    pub fn with_isolation_paths(mut self, config: PathBuf, inbox: PathBuf) -> Self {
+        self.isolation = Some(store_isolation::GatePaths { config, inbox });
+        self
     }
 
     pub fn with_search_path(mut self, path: &str) -> Self {
@@ -622,6 +632,9 @@ impl RoleRunner {
             return Err(RoleJobError::PromptTooLarge);
         }
         role_allowed(&job.profile.agent, job.role, job.acknowledged_unverified)?;
+        if let Some(paths) = &self.isolation {
+            paths.check(job.role, &job.profile.agent)?;
+        }
         job.role
             .prompt()
             .ok_or(RoleRefusal::NoPrompt(job.role.as_str()))?;

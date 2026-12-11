@@ -73,6 +73,62 @@ fn log_has_note_version(path: &std::path::Path) -> bool {
         .any(|k| k.kind.as_deref() == Some("note_version"))
 }
 
+/// The files the gate reads at dispatch.
+#[derive(Debug, Clone)]
+pub struct GatePaths {
+    /// `~/.ai/sebenza.yaml`, holding the per-role settings.
+    pub config: std::path::PathBuf,
+    /// The inbox store, searched for note history.
+    pub inbox: std::path::PathBuf,
+}
+
+impl GatePaths {
+    /// The global files. Unit tests start with the gate off, so they never
+    /// read the developer's own home directory; tests that exercise the gate
+    /// set the paths explicitly.
+    pub fn default_for_build() -> Option<Self> {
+        if cfg!(test) {
+            return None;
+        }
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        Some(Self {
+            config: common::config::global_config_path(),
+            inbox: home.join(".ai").join("sebenza").join("inbox"),
+        })
+    }
+
+    /// Refuse `agent` for `role` when the history gate says so. An isolated
+    /// CLI never needs the config or the store read.
+    pub fn check(&self, role: super::Role, agent: &str) -> Result<(), super::RoleRefusal> {
+        if store_isolated(agent) {
+            return Ok(());
+        }
+        history_gate(agent, history_exists(&self.inbox), self.accepts(role))
+    }
+
+    /// The role's `accept_unverified_history`. An unreadable or invalid
+    /// config gives the conservative `false` (Q8).
+    fn accepts(&self, role: super::Role) -> bool {
+        common::config::load_factory_config_from(&self.config)
+            .map(|c| {
+                c.role_settings(settings_key(role))
+                    .accept_unverified_history
+            })
+            .unwrap_or(false)
+    }
+}
+
+/// The `factory:` entry whose settings govern `role`.
+pub fn settings_key(role: super::Role) -> &'static str {
+    use super::Role;
+    match role {
+        Role::Coordinator => "solution.coordinator",
+        Role::SystemAnalyst | Role::SolutionsArchitect => "solution.designer",
+        Role::SolutionReviewer => "solution.reviewer",
+        Role::ProjectReviewer => "project.reviewer",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
