@@ -31,8 +31,13 @@ use axum::http::StatusCode;
 use axum::response::Json;
 use axum::response::{IntoResponse, Response};
 use common::adapters::inbox_store::{InboxStoreError, NotePatch};
-use common::domain::note_codec::{InboxNote, list_hash, parse_notes};
+use common::bpmn::{BpmnValidator, Rejection, ScanMode, Validated};
+use common::domain::note_codec::{
+    InboxNote, MAX_DIAGRAM_BYTES, NOTES_SCHEMA_VERSION, is_diagram, list_hash, parse_notes,
+    render_notes,
+};
 use common::domain::request_lifecycle::RequestFilter;
+use common::services::content_scan::{ScanFinding, scan_findings};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -373,6 +378,8 @@ pub async fn list_notes(
     Ok(Json(notes_json(&notes)))
 }
 
+/// `POST /api/inbox/{id}/notes`. Unknown fields (such as an `encoding`) are
+/// ignored: a diagram body is a plain JSON string (Q2).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddNoteBody {
@@ -384,8 +391,12 @@ pub struct AddNoteBody {
     #[serde(default)]
     pub after_id: Option<String>,
     pub expected_list_hash: String,
+    /// Save despite a sensitive-content hit; needs the operator token (Q7).
+    #[serde(default, rename = "confirm_sensitive", alias = "confirmSensitive")]
+    pub confirm_sensitive: bool,
 }
 
+/// `PUT /api/inbox/{id}/notes/{nid}`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateNoteBody {
@@ -396,6 +407,18 @@ pub struct UpdateNoteBody {
     #[serde(default)]
     pub body: Option<String>,
     pub expected_hash: String,
+    /// Save despite a sensitive-content hit; needs the operator token (Q7).
+    #[serde(default, rename = "confirm_sensitive", alias = "confirmSensitive")]
+    pub confirm_sensitive: bool,
+}
+
+/// `POST /api/inbox/{id}/notes/diagram/validate`: exactly these fields.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValidateDiagramBody {
+    pub xml: String,
+    #[serde(default)]
+    pub replaces_note_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -435,16 +458,240 @@ fn note_outcome(
     }
 }
 
+/// The streaming body cap on note POST, PUT and the diagram dry-run:
+/// twice the diagram cap (the worst-case JSON escaping of valid XML) plus
+/// 8 KiB for the rest of the request (FR-04).
+pub const NOTE_BODY_LIMIT: usize = 2 * MAX_DIAGRAM_BYTES + 8 * 1024;
+
+/// `Json<T>` for note routes: a body over [`NOTE_BODY_LIMIT`] becomes the
+/// usual `{error, code: "too_large"}` 413; every other rejection is axum's,
+/// unchanged.
+pub struct NoteJson<T>(pub T);
+
+impl<T, S> axum::extract::FromRequest<S> for NoteJson<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = Response;
+
+    async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self, Self::Rejection> {
+        match Json::<T>::from_request(req, state).await {
+            Ok(Json(v)) => Ok(NoteJson(v)),
+            Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                Err(ApiError::coded(
+                    413,
+                    "too_large",
+                    format!("the request is over the {NOTE_BODY_LIMIT}-byte limit for note writes"),
+                )
+                .into_response())
+            }
+            Err(rejection) => Err(rejection.into_response()),
+        }
+    }
+}
+
+/// The guard for a note write. A plain write needs the control token
+/// ([`check`]). Confirming sensitive content needs the operator token
+/// instead; the control token gets 403 `operator_required` (Q7). Returns
+/// whether the write is confirmed.
+fn authorise_note_write(
+    state: &AppState,
+    headers: &HeaderMap,
+    method: &str,
+    confirm_sensitive: bool,
+    item: &str,
+) -> Result<bool, ApiError> {
+    if confirm_sensitive {
+        crate::operator_routes::require_operator(
+            state,
+            headers,
+            "inbox.note.sensitive_confirmed",
+            Some(item),
+        )?;
+        Ok(true)
+    } else {
+        check(headers, method)?;
+        Ok(false)
+    }
+}
+
+/// A note write's screened content.
+struct Screened {
+    /// The body to store: a diagram's is LF-normalised.
+    body: Option<String>,
+    /// Hits the operator confirmed, by field (`title` or `body`).
+    findings: Vec<(&'static str, ScanFinding)>,
+}
+
+/// Steps 0–3 for a diagram body (on a blocking thread, behind the
+/// validator's semaphore) and the Q7 scan for the title and any text body.
+/// Unconfirmed hits refuse the write; confirmed ones are returned.
+async fn screen_note(
+    diagram: bool,
+    title: Option<&str>,
+    body: Option<String>,
+    confirmed: bool,
+) -> Result<Screened, ApiError> {
+    let mode = if confirmed {
+        ScanMode::Report
+    } else {
+        ScanMode::Refuse
+    };
+    let mut findings: Vec<(&'static str, ScanFinding)> = Vec::new();
+    let body = match body {
+        Some(xml) if diagram => {
+            let validated = validate_blocking(xml, mode).await?;
+            findings.extend(validated.findings.into_iter().map(|f| ("body", f)));
+            Some(validated.xml)
+        }
+        Some(text) => {
+            let hits = scan_findings(&text);
+            if !confirmed && !hits.is_empty() {
+                return Err(sensitive_error("body", &hits));
+            }
+            findings.extend(hits.into_iter().map(|f| ("body", f)));
+            Some(text)
+        }
+        None => None,
+    };
+    if let Some(title) = title {
+        let hits = scan_findings(title);
+        if !confirmed && !hits.is_empty() {
+            return Err(sensitive_error("title", &hits));
+        }
+        findings.extend(hits.into_iter().map(|f| ("title", f)));
+    }
+    Ok(Screened { body, findings })
+}
+
+/// Runs the shared validator off the async runtime.
+async fn validate_blocking(xml: String, mode: ScanMode) -> Result<Validated, ApiError> {
+    let validator = BpmnValidator::shared().map_err(|e| ApiError::new(500, e.to_string()))?;
+    tokio::task::spawn_blocking(move || validator.validate(&xml, mode))
+        .await
+        .map_err(|_| ApiError::new(500, "task panicked".to_string()))?
+        .map_err(rejection_error)
+}
+
+/// A pipeline refusal as the API's error: 422 with the reason code, the
+/// schema reasons, or a sensitive hit's category and location.
+fn rejection_error(rejection: Rejection) -> ApiError {
+    match rejection {
+        Rejection::Internal(message) => ApiError::new(500, message),
+        Rejection::SensitiveContent(findings) => sensitive_error("body", &findings),
+        other => {
+            ApiError::coded(422, other.code(), other.to_string()).with_reasons(other.reasons())
+        }
+    }
+}
+
+/// 422 `sensitive_content`: the first hit's category and location, and every
+/// hit's kind; never the matched text.
+fn sensitive_error(field: &str, findings: &[ScanFinding]) -> ApiError {
+    let kinds: Vec<&str> = findings.iter().map(|f| f.kind).collect();
+    let mut err = ApiError::coded(
+        422,
+        "sensitive_content",
+        format!(
+            "the note's {field} looks like it contains sensitive content ({}); the operator must confirm it",
+            kinds.join(", ")
+        ),
+    );
+    if let Some(first) = findings.first() {
+        err = err
+            .with_detail("category", first.category.as_str())
+            .with_detail("location", first.location(field));
+    }
+    err.with_detail(
+        "findings",
+        findings
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "category": f.category.as_str(),
+                    "kind": f.kind,
+                    "location": f.location(field),
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// The service's 16 KiB note cap, as a coded `too_large` for diagram writes.
+/// Text notes keep their existing 413 body.
+fn coded_diagram_cap(
+    result: Result<serde_json::Value, InboxServiceError>,
+    diagram: bool,
+) -> Result<Result<serde_json::Value, InboxServiceError>, ApiError> {
+    match result {
+        Err(e @ InboxServiceError::TooLarge { .. }) if diagram => {
+            Err(ApiError::coded(413, "too_large", e.to_string()))
+        }
+        other => Ok(other),
+    }
+}
+
+/// Logs an operator-confirmed sensitive write: item, note and category
+/// only, never the content (Q7).
+fn log_confirmation(item: &str, note: &str, findings: &[(&'static str, ScanFinding)]) {
+    for (field, finding) in findings {
+        tracing::warn!(
+            item = %item,
+            note = %note,
+            category = finding.category.as_str(),
+            field = *field,
+            "operator confirmed sensitive note content"
+        );
+    }
+}
+
+/// `POST /api/inbox/{id}/notes/diagram/validate` — the dry-run: steps 0–3
+/// and the scan on `xml`, as a save would run them. Advisory only: it
+/// stores nothing, and a save re-runs everything. `replaces_note_id` must
+/// name a note of the item; brief admission (step 4) is not run here yet.
+pub async fn validate_diagram(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    NoteJson(body): NoteJson<ValidateDiagramBody>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    check(&headers, "POST")?;
+    let (notes, _) = inbox(&state).notes(&id)?;
+    if let Some(replaces) = &body.replaces_note_id
+        && !notes.iter().any(|n| &n.id == replaces)
+    {
+        return Err(ApiError::coded(
+            404,
+            "note_not_found",
+            format!("no note {replaces:?} on this item"),
+        ));
+    }
+    validate_blocking(body.xml, ScanMode::Refuse).await?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
 /// `POST /api/inbox/{id}/notes` — add a note (201), gated on the list hash.
+/// A diagram runs the validation pipeline first; every note is scanned (Q7).
 pub async fn add_note(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    Json(body): Json<AddNoteBody>,
+    NoteJson(mut body): NoteJson<AddNoteBody>,
 ) -> NoteResponse {
-    check(&headers, "POST")?;
+    let confirmed = authorise_note_write(&state, &headers, "POST", body.confirm_sensitive, &id)?;
+    let diagram = is_diagram(&body.note_type);
+    let screened = screen_note(
+        diagram,
+        Some(&body.title),
+        Some(std::mem::take(&mut body.body)),
+        confirmed,
+    )
+    .await?;
+    body.body = screened.body.unwrap_or_default();
     let caller = caller_marker(&headers);
     let svc = inbox(&state);
+    let item = id.clone();
     let result = tokio::task::spawn_blocking(move || {
         svc.add_note(
             &id,
@@ -463,19 +710,45 @@ pub async fn add_note(
     })
     .await
     .map_err(|_| ApiError::new(500, "task panicked".to_string()))?;
+    let result = coded_diagram_cap(result, diagram)?;
+    if let Some(note_id) = result.as_ref().ok().and_then(|v| v["note"]["id"].as_str()) {
+        log_confirmation(&item, note_id, &screened.findings);
+    }
     note_outcome(result, StatusCode::CREATED)
 }
 
 /// `PUT /api/inbox/{id}/notes/{nid}` — edit one note, gated on its hash.
+/// A note that is, or becomes, a diagram is validated; changed text is
+/// scanned (Q7).
 pub async fn update_note(
     State(state): State<AppState>,
     Path((id, nid)): Path<(String, String)>,
     headers: HeaderMap,
-    Json(body): Json<UpdateNoteBody>,
+    NoteJson(mut body): NoteJson<UpdateNoteBody>,
 ) -> NoteResponse {
-    check(&headers, "PUT")?;
-    let caller = caller_marker(&headers);
+    let confirmed = authorise_note_write(&state, &headers, "PUT", body.confirm_sensitive, &id)?;
     let svc = inbox(&state);
+    // Read the note as it is now to know what the patch makes of it. The
+    // write itself is still gated on `expectedHash`, so a note that moves
+    // underneath this read is a 409, never an unvalidated diagram.
+    let current = svc
+        .notes(&id)
+        .ok()
+        .and_then(|(notes, _)| notes.into_iter().find(|n| n.id == nid));
+    let current_type = current.as_ref().map(|n| n.note_type.as_str());
+    let diagram = is_diagram(body.note_type.as_deref().or(current_type).unwrap_or(""));
+    let becomes_diagram = diagram && current_type.is_some_and(|t| !is_diagram(t));
+    let check_body = match (&body.body, &current) {
+        (Some(b), _) => Some(b.clone()),
+        (None, Some(n)) if becomes_diagram => Some(n.body.clone()),
+        _ => None,
+    };
+    let screened = screen_note(diagram, body.title.as_deref(), check_body, confirmed).await?;
+    if body.body.is_some() {
+        body.body = screened.body;
+    }
+    let caller = caller_marker(&headers);
+    let (item, note_id) = (id.clone(), nid.clone());
     let result = tokio::task::spawn_blocking(move || {
         let patch = NotePatch {
             note_type: body.note_type,
@@ -491,6 +764,10 @@ pub async fn update_note(
     })
     .await
     .map_err(|_| ApiError::new(500, "task panicked".to_string()))?;
+    let result = coded_diagram_cap(result, diagram)?;
+    if result.is_ok() {
+        log_confirmation(&item, &note_id, &screened.findings);
+    }
     note_outcome(result, StatusCode::OK)
 }
 
@@ -619,19 +896,64 @@ pub async fn create_draft(
 pub struct SaveBodyBody {
     pub expected_hash: String,
     pub body: String,
+    /// Save despite a sensitive-content hit; needs the operator token (Q7).
+    #[serde(default, rename = "confirm_sensitive", alias = "confirmSensitive")]
+    pub confirm_sensitive: bool,
 }
 
 /// `PUT /api/inbox/{id}/body` — replace the body, gated on `expectedHash`.
-/// A mismatch is a 409 and writes nothing.
+/// A mismatch is a 409 and writes nothing. Notes the save adds or changes
+/// are screened like a note write: diagrams are validated and every
+/// changed note is scanned (Q7); unchanged notes are not re-checked.
 pub async fn save_draft_body(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
     Json(body): Json<SaveBodyBody>,
 ) -> Result<Json<DraftWire>, ApiError> {
-    check(&headers, "PUT")?;
+    let confirmed = authorise_note_write(&state, &headers, "PUT", body.confirm_sensitive, &id)?;
     let svc = inbox(&state);
-    let draft = svc.save_body(&id, &body.expected_hash, &body.body)?;
+    let (before, _) = svc.notes(&id)?;
+    let mut after = parse_notes(&body.body, NOTES_SCHEMA_VERSION);
+    let mut renormalised = false;
+    let mut confirmed_hits = Vec::new();
+    for note in after.iter_mut() {
+        if before
+            .iter()
+            .any(|b| b.id == note.id && b.hash() == note.hash())
+        {
+            continue;
+        }
+        let diagram = is_diagram(&note.note_type);
+        let screened = screen_note(
+            diagram,
+            Some(&note.title),
+            Some(note.body.clone()),
+            confirmed,
+        )
+        .await
+        .map_err(|e| e.with_detail("noteId", note.id.as_str()))?;
+        if let Some(clean) = screened.body
+            && clean != note.body
+        {
+            note.body = clean;
+            renormalised = true;
+        }
+        if !screened.findings.is_empty() {
+            confirmed_hits.push((note.id.clone(), screened.findings));
+        }
+    }
+    // Only re-render when a diagram's line ends changed, so every other byte
+    // of the body is stored exactly as sent.
+    let text = if renormalised {
+        render_notes(&after)
+    } else {
+        body.body
+    };
+    let draft = svc.save_body(&id, &body.expected_hash, &text)?;
+    for (note_id, findings) in &confirmed_hits {
+        log_confirmation(&id, note_id, findings);
+    }
     let (_, link) = svc.get(&id)?;
     Ok(Json(draft_to_wire(draft, link)))
 }
@@ -2689,9 +3011,14 @@ mod tests {
         body: serde_json::Value,
     ) -> Result<(StatusCode, serde_json::Value), ApiError> {
         let body: AddNoteBody = serde_json::from_value(body).expect("add body");
-        add_note(State(f.state.clone()), Path(id.to_string()), h, Json(body))
-            .await
-            .map(|(code, Json(v))| (code, v))
+        add_note(
+            State(f.state.clone()),
+            Path(id.to_string()),
+            h,
+            NoteJson(body),
+        )
+        .await
+        .map(|(code, Json(v))| (code, v))
     }
 
     async fn edit(
@@ -2705,7 +3032,7 @@ mod tests {
             State(f.state.clone()),
             Path((id.to_string(), nid.to_string())),
             good_headers(),
-            Json(body),
+            NoteJson(body),
         )
         .await
         .map(|(code, Json(v))| (code, v))
@@ -3033,7 +3360,7 @@ mod tests {
                         State(f.state.clone()),
                         Path((id.clone(), "n1".into())),
                         h.clone(),
-                        Json(up)
+                        NoteJson(up)
                     )
                     .await
                 ),
@@ -3731,6 +4058,7 @@ mod tests {
             Json(SaveBodyBody {
                 expected_hash: hash.to_string(),
                 body: body.to_string(),
+                confirm_sensitive: false,
             }),
         )
         .await
@@ -4837,10 +5165,15 @@ mod diagram_tests {
         let _g = PIPELINE.lock().await;
         let d = Daemon::start().await;
         let id = item(&d);
-        let sent = format!(
-            "{}  \t",
-            MINIMAL.replacen('\n', "\r\n", 3).replace('\n', "\r")
-        );
+        // The first three line ends CRLF, the rest lone CR.
+        let mut sent = String::new();
+        for (i, line) in MINIMAL.split_inclusive('\n').enumerate() {
+            sent.push_str(line.trim_end_matches('\n'));
+            if line.ends_with('\n') {
+                sent.push_str(if i < 3 { "\r\n" } else { "\r" });
+            }
+        }
+        sent.push_str("  \t");
         let want = format!("{MINIMAL}  \t");
         let (code, v) = add(&d, &id, "diagram", "Flow", &sent).await;
         assert_eq!(code, 201, "{v}");
@@ -4921,11 +5254,12 @@ mod diagram_tests {
         );
         let lh = notes(&d, &id).await["listHash"].clone();
         let before = stats();
+        let path = format!("/api/inbox/{id}/notes");
         let save = || {
             call(
                 &d,
                 "POST",
-                &format!("/api/inbox/{id}/notes"),
+                &path,
                 TOKEN,
                 json!({"type": "diagram", "title": "Bomb", "body": deep, "expectedListHash": lh}),
             )
@@ -5061,7 +5395,7 @@ mod diagram_tests {
         assert_eq!(code, 200, "{v}");
         // Unchanged notes holding confirmed content do not block a later save.
         let hash = v["bodyHash"].clone();
-        let body = format!("{}", v["body"].as_str().unwrap());
+        let body = v["body"].as_str().unwrap().to_string();
         let (code, v) = call(
             &d,
             "PUT",
@@ -5082,7 +5416,7 @@ mod diagram_tests {
         let d = Daemon::start().await;
         let op = d.operator_token().await;
         let id = item(&d);
-        let marker = format!("MARKER{}", std::process::id() * 7919);
+        let marker = format!("MARKER{}x{}", std::process::id(), id.len() * 7919);
         let ssn = fake_ssn();
         let good = MINIMAL.replacen("Review request", &marker, 1);
         let (code, v) = add(&d, &id, "diagram", "Flow", &good).await;

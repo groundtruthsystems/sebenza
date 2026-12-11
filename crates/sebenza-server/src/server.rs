@@ -26,6 +26,7 @@ use crate::services::snapshot::build_project_snapshot;
 use crate::services::worktree_service::build_create_worktree_targets;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
+use axum::handler::Handler;
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
@@ -231,6 +232,9 @@ pub struct ApiError {
     /// Machine-readable reasons beside the code, such as a refused
     /// verdict's (`verdict_not_passing`); sent as `reasons` when present.
     pub reasons: Vec<String>,
+    /// Further machine-readable fields sent beside `error` and `code`, such
+    /// as a `sensitive_content` refusal's `category` and `location`.
+    pub details: serde_json::Map<String, serde_json::Value>,
 }
 
 impl ApiError {
@@ -240,12 +244,22 @@ impl ApiError {
             message,
             code: None,
             reasons: Vec::new(),
+            details: serde_json::Map::new(),
         }
     }
 
     /// This error with `reasons` attached.
     pub fn with_reasons(mut self, reasons: Vec<String>) -> Self {
         self.reasons = reasons;
+        self
+    }
+
+    /// This error with one more body field. `error`, `code` and `reasons`
+    /// are reserved and cannot be overwritten.
+    pub fn with_detail(mut self, key: &str, value: impl Into<serde_json::Value>) -> Self {
+        if !matches!(key, "error" | "code" | "reasons") {
+            self.details.insert(key.to_string(), value.into());
+        }
         self
     }
 
@@ -270,6 +284,9 @@ fn error_body(e: &ApiError) -> serde_json::Value {
     }
     if !e.reasons.is_empty() {
         body["reasons"] = serde_json::json!(e.reasons);
+    }
+    for (key, value) in &e.details {
+        body[key.as_str()] = value.clone();
     }
     body
 }
@@ -345,6 +362,12 @@ struct WorktreeListResponse {
 struct BranchQuery {
     #[serde(rename = "includeRemote")]
     include_remote: Option<String>,
+}
+
+/// The streaming body cap on note POST, PUT and the diagram dry-run:
+/// `2 × MAX_DIAGRAM_BYTES + 8 KiB` (see [`crate::inbox_routes::NOTE_BODY_LIMIT`]).
+fn note_body_limit() -> axum::extract::DefaultBodyLimit {
+    axum::extract::DefaultBodyLimit::max(crate::inbox_routes::NOTE_BODY_LIMIT)
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -533,17 +556,24 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(crate::inbox_routes::delete_draft),
         )
         .route("/api/inbox/{id}/graph", get(crate::inbox_routes::get_graph))
+        // Note writes carry diagram XML: their bodies are capped while they
+        // stream (FR-04). Every other route keeps axum's 2 MiB default.
         .route(
             "/api/inbox/{id}/notes",
-            get(crate::inbox_routes::list_notes).post(crate::inbox_routes::add_note),
+            get(crate::inbox_routes::list_notes)
+                .post(crate::inbox_routes::add_note.layer(note_body_limit())),
         )
         .route(
             "/api/inbox/{id}/notes/reorder",
             post(crate::inbox_routes::reorder_notes),
         )
         .route(
+            "/api/inbox/{id}/notes/diagram/validate",
+            post(crate::inbox_routes::validate_diagram.layer(note_body_limit())),
+        )
+        .route(
             "/api/inbox/{id}/notes/{nid}",
-            axum::routing::put(crate::inbox_routes::update_note)
+            axum::routing::put(crate::inbox_routes::update_note.layer(note_body_limit()))
                 .delete(crate::inbox_routes::delete_note),
         )
         .route(
