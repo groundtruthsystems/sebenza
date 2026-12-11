@@ -408,20 +408,21 @@
           "id": "phase-6-task-3",
           "name": "Add RoleBudget and BriefAdmission",
           "description": "Add optional role budget keys with defaults, BriefContext injection and admission in the transaction and at dispatch.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/**",
             "crates/common/src/config.rs",
             "crates/common/src/domain/factory.rs",
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/src/services/**"
-          ]
+          ],
+          "commit_sha": "0edcaa7"
         },
         {
           "id": "phase-6-task-4",
           "name": "Execute test scenarios TS-12..TS-74",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "backlog",
+          "status": "doing",
           "test_scenarios": [
             "TS-12",
             "TS-13",
