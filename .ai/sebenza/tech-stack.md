@@ -26,6 +26,13 @@ React 19, Zustand 5, Vite 6, Tailwind 4, TypeScript 5.
 `@xterm/xterm` (+ fit, web-links addons) for terminals, `mermaid` for diagrams, `marked` for
 markdown, `diff2html` for diffs.
 
+**BPMN diagram notes (2026-12-11, track `bpmn_diagram_notes_20261210`).** `bpmn-js` 18.33.1
+and `bpmn-auto-layout` 1.3.0, pinned exactly (no `^` or `~`), draw and edit `diagram` notes.
+Both load only through `import()` chunks (viewer and editor), so they stay out of the core
+bundle. The bpmn.io watermark is never hidden or restyled. Workflow engines and simulators are
+out of scope: `manifestStatic.test.ts` allow-lists the BPMN packages in `package-lock.json` and
+refuses any engine package. CI runs `cargo audit` and fails on any RustSec vulnerability.
+
 ## Contract
 
 `ts-rest` + Zod 3, shared contract in `frontend/src/lib/api-contract` — the typed seam between
