@@ -1,0 +1,3 @@
+Task phase-2-task-2: Add dispatch ids and authorise_reply.
+Files: services/solution/dispatch.rs (DispatchBook, authorise, stage rules), services/solution.rs (dispatch(), authorise_reply(), CAS write_docs, wiring for analyst, architect, reviewer, handover drafting and coordinator), role_runner/mod.rs (RoleJobError::StaleReply 'stale_reply', From<InboxStoreError>), solution_jobs.rs (failure text and hint for stale_reply).
+Evidence: dispatch unit tests 8/8; authorise e2e TS-28..TS-32 and TS-34 pass; TS-33 waits for phase-2-task-3. Full server suite: only the 4 store_isolation stubs (task 4) and TS-33 fail.
