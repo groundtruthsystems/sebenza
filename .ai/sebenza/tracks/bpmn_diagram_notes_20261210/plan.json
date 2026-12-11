@@ -631,7 +631,7 @@
           "id": "phase-9-task-4",
           "name": "Execute test scenarios TS-48..TS-75",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "doing",
+          "status": "done",
           "test_scenarios": [
             "TS-48",
             "TS-49",
