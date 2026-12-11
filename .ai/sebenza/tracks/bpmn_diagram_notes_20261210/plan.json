@@ -99,13 +99,14 @@
           "id": "phase-2-task-3",
           "name": "Bind verdicts and proposals to hashes",
           "description": "Bind reviewer verdicts to the dispatched hash set and proposals to base_hash with an atomic applied marker.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/solution*.rs",
             "crates/sebenza-server/src/services/solution/**",
             "crates/common/src/services/inbox_service.rs",
             "crates/common/src/adapters/inbox_store.rs"
-          ]
+          ],
+          "commit_sha": "56cdc9f"
         },
         {
           "id": "phase-2-task-4",
