@@ -612,9 +612,12 @@ async fn ts14_concurrent_http_writes_that_fit_alone_but_not_together_commit_once
     )
     .await;
     assert_eq!(code, 200, "A commits: {v}");
-    let (code, v) = answered
-        .recv_timeout(Duration::from_secs(20))
-        .expect("B answered");
+    // Off the runtime: B's handler needs it to answer.
+    let (code, v) =
+        tokio::task::spawn_blocking(move || answered.recv_timeout(Duration::from_secs(20)))
+            .await
+            .unwrap()
+            .expect("B answered");
     assert_budget_exceeded(code, &v);
     let after = it.notes(&d);
     let body_of = |nid: &str| after.iter().find(|n| n.id == nid).unwrap().body.clone();

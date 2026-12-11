@@ -557,6 +557,20 @@ pub struct RoleRunner {
 /// Largest per-turn prompt a job accepts (FT-13).
 pub const MAX_PROMPT_BYTES: usize = 128 * 1024;
 
+/// Largest single argument Linux passes to a program (`MAX_ARG_STRLEN`,
+/// 32 pages, less its NUL). codex and grok take the prompt as one argument.
+pub const MAX_ARG_BYTES: usize = 128 * 1024 - 1;
+
+/// The most bytes `role`'s job prompt may take so any agent can be sent it:
+/// [`MAX_PROMPT_BYTES`], and the argument codex or grok receives it in,
+/// which also carries the code view (`code_view` bytes) and, for codex, the
+/// fenced system prompt. Admission holds every write to this, whichever
+/// agent the role runs on later.
+pub fn prompt_byte_limit(role: Role, code_view: usize) -> usize {
+    let system = crate::services::agent_stream::codex_prompt(role.instructions(), "").len();
+    MAX_PROMPT_BYTES.min(MAX_ARG_BYTES.saturating_sub(code_view + system))
+}
+
 pub const CHAT_TIMEOUT: Duration = Duration::from_secs(180);
 pub const BATCH_TIMEOUT: Duration = Duration::from_secs(600);
 

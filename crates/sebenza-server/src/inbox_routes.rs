@@ -279,6 +279,21 @@ impl From<InboxServiceError> for ApiError {
             InboxServiceError::VersionNotFound { .. } => {
                 ApiError::coded(404, "version_not_found", err.to_string())
             }
+            InboxServiceError::BudgetExceeded(_) | InboxServiceError::PromptTooLarge(_) => {
+                ApiError::coded(
+                    422,
+                    common::services::brief::BudgetExceeded::CODE,
+                    err.to_string(),
+                )
+            }
+            // Neither is the caller's fault: the daemon cannot admit the
+            // write right now, so nothing is stored and a retry may pass.
+            InboxServiceError::BriefUnavailable(_) => {
+                ApiError::coded(503, "brief_unavailable", err.to_string())
+            }
+            InboxServiceError::NoBriefContext => {
+                ApiError::coded(503, "no_brief_context", err.to_string())
+            }
             other => ApiError::new(500, other.to_string()),
         }
     }
@@ -600,9 +615,9 @@ fn log_confirmation(item: &str, note: &str, findings: &[(&'static str, ScanFindi
 }
 
 /// `POST /api/inbox/{id}/notes/diagram/validate` — the dry-run: steps 0–3
-/// and the scan on `xml`, as a save would run them. Advisory only: it
-/// stores nothing, and a save re-runs everything. `replaces_note_id` must
-/// name a note of the item; brief admission (step 4) is not run here yet.
+/// and the scan on `xml`, then brief admission (step 4), in a save's order.
+/// Advisory only: it stores nothing, and a save re-runs everything.
+/// `replaces_note_id` must name a note of the item.
 pub async fn validate_diagram(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -620,7 +635,10 @@ pub async fn validate_diagram(
             format!("no note {replaces:?} on this item"),
         ));
     }
-    validate_blocking(body.xml, ScanMode::Refuse).await?;
+    let validated = validate_blocking(body.xml, ScanMode::Refuse).await?;
+    let svc = inbox(&state);
+    blocking(move || svc.dry_run_admission(&id, &validated.xml, body.replaces_note_id.as_deref()))
+        .await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -736,15 +754,20 @@ pub struct GenerationQuery {
 /// kind, duplicate, withheld, withheld_reason}]`. A withheld version is
 /// listed with its number, so numbers stay contiguous; a confirmed add's
 /// marker is not a version and is never listed. Works for deleted notes.
-/// Read under the item lock, so it matches the draft. Same-origin reads
-/// only ([`check_read`]).
+/// Read under the item lock, so it matches the draft. Operator token only
+/// (`require_operator`): agents hold the control token.
 pub async fn list_note_versions(
     State(state): State<AppState>,
     Path((id, nid)): Path<(String, String)>,
     Query(query): Query<GenerationQuery>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    check_read(&headers)?;
+    crate::operator_routes::require_operator(
+        &state,
+        &headers,
+        "inbox.note.versions.list",
+        Some(&id),
+    )?;
     let svc = inbox(&state);
     let listed = note_blocking(move || svc.note_versions(&id, &nid, query.generation)).await??;
     Ok(Json(
@@ -775,14 +798,19 @@ pub async fn get_note_version(
 
 /// `GET /api/inbox/{id}/deleted-notes` — `[{note_id, generation, title,
 /// deleted_at}]`, one row per generation that ended in a committed
-/// `deleted` version. Read-only: there is no restore in v1. Same-origin
-/// reads only ([`check_read`]).
+/// `deleted` version. Read-only: there is no restore in v1. Operator token
+/// only (`require_operator`).
 pub async fn list_deleted_notes(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    check_read(&headers)?;
+    crate::operator_routes::require_operator(
+        &state,
+        &headers,
+        "inbox.notes.deleted.list",
+        Some(&id),
+    )?;
     let svc = inbox(&state);
     let deleted = note_blocking(move || svc.deleted_notes(&id)).await??;
     Ok(Json(serde_json::to_value(deleted).unwrap_or_default()))
@@ -5797,10 +5825,7 @@ mod diagram_tests {
         assert_eq!(code, 200, "{v}");
         assert_eq!(versions(&d, &id, &nid, "").await.0, 404);
         assert_eq!(version(&d, &id, &nid, 1, &op).await.0, 404);
-        assert_eq!(
-            deleted_notes(&d, &id).await.0,
-            404
-        );
+        assert_eq!(deleted_notes(&d, &id).await.0, 404);
         assert!(
             !d.base
                 .join("inbox")
@@ -5973,11 +5998,7 @@ mod diagram_tests {
         let (_, v) = version(&d, &id, &nid, 1, &op).await;
         assert_eq!(v["body"].as_str(), Some(marker.as_str()), "{v}");
         // Cross-origin, the list is refused even with the operator token.
-        let mut c = d.spa(
-            "GET",
-            &format!("/api/inbox/{id}/notes/{nid}/versions"),
-            &op,
-        );
+        let mut c = d.spa("GET", &format!("/api/inbox/{id}/notes/{nid}/versions"), &op);
         c.origin = Some("http://evil.example".into());
         c.sec_fetch_site = Some("cross-site");
         assert_eq!(d.send(c).await.0, 403);

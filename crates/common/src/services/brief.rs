@@ -15,8 +15,9 @@
 //!
 //! [`admit`] is step 4 of the note pipeline (FR-06, FR-07): for every
 //! solution role a [`BriefContext`] names, the brief with the written notes
-//! must fit `tokens + max_output <= context_window`, unless the write does
-//! not grow that role's brief (Q3).
+//! must fit `tokens + max_output <= context_window`, and its rendered prompt
+//! must fit the role's byte limit, unless the write does not grow that
+//! role's brief (Q3).
 
 use crate::domain::factory::{RoleBudget, Tokenizer};
 use crate::domain::note_codec::{InboxNote, is_diagram};
@@ -67,12 +68,14 @@ pub fn notes_block(notes: &[InboxNote]) -> String {
 /// `head` (the role header), then the notes, then `tail` (documents,
 /// catalogue, state and the task). `reserve` counts what the request carries
 /// besides the rendered text (the role's system prompt, slots counted at
-/// their cap); it is never rendered.
+/// their cap); it is never rendered. `slot` is the part of `reserve` the
+/// prompt itself will carry: the variable ask at its cap.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FixedParts {
     pub head: String,
     pub tail: String,
     pub reserve: u64,
+    pub slot: u64,
 }
 
 /// Read by a role before its notes when any of them is a diagram.
@@ -96,13 +99,15 @@ pub trait TokenCounter: Send + Sync {
     fn count(&self, text: &str) -> u64;
 }
 
-/// One solution role as admission sees it: its name, budget and, for an
-/// exact tokenizer, the counter.
+/// One solution role as admission sees it: its name, budget, for an exact
+/// tokenizer the counter, and the most bytes its prompt may take to be sent
+/// at all (`None`: no byte limit).
 #[derive(Clone)]
 pub struct BriefRole {
     pub role: String,
     pub budget: RoleBudget,
     pub counter: Option<Arc<dyn TokenCounter>>,
+    pub max_prompt_bytes: Option<u64>,
 }
 
 impl std::fmt::Debug for BriefRole {
@@ -111,6 +116,7 @@ impl std::fmt::Debug for BriefRole {
             .field("role", &self.role)
             .field("budget", &self.budget)
             .field("counter", &self.counter.is_some())
+            .field("max_prompt_bytes", &self.max_prompt_bytes)
             .finish()
     }
 }
@@ -119,7 +125,17 @@ impl BriefRole {
     /// The tokens of this role's brief with `notes`: the rendered text by
     /// the counter (bytes without one), plus the parts' reserve.
     pub fn tokens(&self, fixed: &FixedParts, notes: &[InboxNote]) -> u64 {
-        self.count(&render_brief(fixed, notes)) + fixed.reserve
+        self.measure(fixed, notes).tokens
+    }
+
+    /// The brief with `notes`, rendered once: its tokens (as [`Self::tokens`])
+    /// and the bytes of the prompt it becomes, the slot at its cap included.
+    pub fn measure(&self, fixed: &FixedParts, notes: &[InboxNote]) -> Measure {
+        let text = render_brief(fixed, notes);
+        Measure {
+            tokens: self.count(&text) + fixed.reserve,
+            bytes: text.len() as u64 + fixed.slot,
+        }
     }
 
     /// Tokens of `text` as this role's tokenizer counts them. An exact
@@ -144,6 +160,25 @@ impl BriefRole {
             context_window: b.context_window,
         })
     }
+
+    /// The prompt's `bytes` fit [`Self::max_prompt_bytes`], or the refusal.
+    pub fn check_bytes(&self, bytes: u64) -> Result<(), PromptTooLarge> {
+        match self.max_prompt_bytes {
+            Some(limit) if bytes > limit => Err(PromptTooLarge {
+                role: self.role.clone(),
+                bytes,
+                limit,
+            }),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A brief's size by both of admission's limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Measure {
+    pub tokens: u64,
+    pub bytes: u64,
 }
 
 /// What the server supplies about an item's roles. Called under the item
@@ -178,11 +213,31 @@ impl BudgetExceeded {
     }
 }
 
+/// A prompt over the most bytes its role can be sent (`MAX_PROMPT_BYTES`,
+/// or the argv limit of a CLI that takes the prompt as an argument): 422
+/// `item_budget_exceeded`, like a budget refusal.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the {role}'s prompt would be {bytes} bytes, over the {limit} bytes it can be sent")]
+pub struct PromptTooLarge {
+    pub role: String,
+    pub bytes: u64,
+    pub limit: u64,
+}
+
+impl PromptTooLarge {
+    /// [`BudgetExceeded::CODE`].
+    pub fn code(&self) -> &'static str {
+        BudgetExceeded::CODE
+    }
+}
+
 /// Why a write was not admitted.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AdmissionError {
     #[error(transparent)]
     Exceeded(#[from] BudgetExceeded),
+    #[error(transparent)]
+    PromptTooLarge(#[from] PromptTooLarge),
     /// The context could not render a brief; the write is refused.
     #[error("the role briefs could not be rendered: {0}")]
     Context(String),
@@ -193,14 +248,14 @@ impl AdmissionError {
     pub fn exceeded(&self) -> Option<&BudgetExceeded> {
         match self {
             AdmissionError::Exceeded(e) => Some(e),
-            AdmissionError::Context(_) => None,
+            _ => None,
         }
     }
 }
 
 /// Step 4: admit a write that turns the item's notes from `before` into
-/// `after`. Every role must fit, except that a role whose brief does not
-/// grow is never refused (Q3).
+/// `after`. Every role must fit both limits, except that a role whose brief
+/// does not grow is never refused (Q3).
 pub fn admit(
     ctx: &dyn BriefContext,
     item: &str,
@@ -211,11 +266,12 @@ pub fn admit(
         let fixed = ctx
             .fixed_parts(item, &role.role)
             .map_err(AdmissionError::Context)?;
-        let tokens = role.tokens(&fixed, after);
-        if let Err(e) = role.check(tokens)
-            && tokens > role.tokens(&fixed, before)
-        {
-            return Err(e.into());
+        let (now, was) = (role.measure(&fixed, after), role.measure(&fixed, before));
+        if now.tokens > was.tokens {
+            role.check(now.tokens)?;
+        }
+        if now.bytes > was.bytes {
+            role.check_bytes(now.bytes)?;
         }
     }
     Ok(())

@@ -30,7 +30,7 @@ use crate::domain::request_lifecycle::{
     NoticeState, RequestFilter, RequestHistory, request_history,
 };
 use crate::domain::solution::CredentialClass;
-use crate::services::brief::{AdmissionError, BriefContext, BudgetExceeded, admit};
+use crate::services::brief::{AdmissionError, BriefContext, BudgetExceeded, PromptTooLarge, admit};
 use crate::services::content_scan::{ScanFinding, scan_findings};
 use crate::services::inbox_convert::{
     ConversionItem, ConversionOutcome, ConversionRunner, ConversionTarget, TargetError,
@@ -108,6 +108,11 @@ pub enum InboxServiceError {
     /// (FR-06): 422 `item_budget_exceeded`. Nothing was written.
     #[error(transparent)]
     BudgetExceeded(BudgetExceeded),
+    /// The write would make a solution role's prompt too large to send
+    /// (`MAX_PROMPT_BYTES` or the argv limit): 422 `item_budget_exceeded`.
+    /// Nothing was written.
+    #[error(transparent)]
+    PromptTooLarge(PromptTooLarge),
     /// The role briefs could not be rendered to admit the write, so it was
     /// refused. Nothing was written.
     #[error("{0}")]
@@ -123,6 +128,7 @@ impl From<AdmissionError> for InboxServiceError {
     fn from(e: AdmissionError) -> Self {
         match e {
             AdmissionError::Exceeded(e) => InboxServiceError::BudgetExceeded(e),
+            AdmissionError::PromptTooLarge(e) => InboxServiceError::PromptTooLarge(e),
             AdmissionError::Context(why) => InboxServiceError::BriefUnavailable(why),
         }
     }
@@ -561,6 +567,12 @@ impl Default for NotifySettings {
             base_delay_secs: 5,
         }
     }
+}
+
+/// The title a new diagram's dry-run reserves: [`MAX_TITLE_CHARS`]
+/// four-byte characters, the most bytes a valid title can render to.
+pub fn widest_title() -> String {
+    "\u{1D54F}".repeat(MAX_TITLE_CHARS)
 }
 
 /// The actor recorded on backfill events.
@@ -1618,9 +1630,10 @@ impl InboxService {
     }
 
     /// Step 4 for the dry-run (FR-05): admit `xml` as a diagram in place of
-    /// note `replaces` (keeping its title), or added last with an empty
-    /// title. The same rule as a save, Q3 included, against the current
-    /// notes; advisory, and nothing is stored.
+    /// note `replaces` (keeping its title), or added last with the widest
+    /// valid title ([`widest_title`]), so a passing dry-run means the save
+    /// passes whatever title it carries (TS-74). The same rule as a save,
+    /// Q3 included, against the current notes; nothing is stored.
     pub fn dry_run_admission(
         &self,
         id: &str,
@@ -1649,7 +1662,7 @@ impl InboxService {
                 None => after.push(InboxNote {
                     id: new_note_id(&after),
                     note_type: crate::domain::note_codec::DIAGRAM_NOTE_TYPE.to_string(),
-                    title: String::new(),
+                    title: widest_title(),
                     body,
                 }),
             }

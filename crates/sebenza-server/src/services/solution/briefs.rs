@@ -7,7 +7,10 @@
 //! counts what the request will carry besides its text, as `reserve`: the
 //! role's system prompt, the code-view fence for the roles that read code,
 //! and the variable slot at its cap (the operator's message for the
-//! coordinator, the findings for the architect and the reviewer).
+//! coordinator, the findings for the architect and the reviewer). It also
+//! gives each role the most bytes its prompt may take to be sent at all
+//! ([`prompt_byte_limit`]): admission refuses a write past it, so dispatch
+//! never meets a prompt it cannot send.
 //!
 //! It holds its own store handle over the inbox directory, not the
 //! `InboxService`, so the service can own it without a cycle. Everything
@@ -15,10 +18,10 @@
 //! holding that lock.
 
 use crate::operator_routes::FactorySettings;
-use crate::services::role_runner::Role;
 use crate::services::role_runner::code_view::{CodeSource, fence_estimate};
 use crate::services::role_runner::output::MAX_TEXT_BYTES;
 use crate::services::role_runner::store_isolation::settings_key;
+use crate::services::role_runner::{Role, prompt_byte_limit};
 use crate::services::solution::{DIGEST_TURNS, MAX_TURN_BYTES};
 use common::adapters::inbox_store::InboxStore;
 use common::adapters::projects_registry::ProjectEntry;
@@ -96,10 +99,12 @@ impl SolutionBriefs {
         if let Some(warning) = settings.budget_warning(key) {
             warn_once(warning);
         }
+        let max_bytes = prompt_byte_limit(role, self.code_estimate(role));
         BriefRole {
             role: role.as_str().to_string(),
             budget: settings.budget(),
             counter: None,
+            max_prompt_bytes: Some(max_bytes as u64),
         }
     }
 
@@ -131,14 +136,15 @@ impl SolutionBriefs {
             Role::SolutionsArchitect => self.architect_tail(id, ask)?,
             _ => self.reviewer_tail(id, ask)?,
         };
-        let reserve = match ask {
-            Ask::Reserve => slot + self.unrendered(role),
-            _ => 0,
+        let (slot, reserve) = match ask {
+            Ask::Reserve => (slot, slot + self.unrendered(role)),
+            _ => (0, 0),
         };
         Ok(FixedParts {
             head: header(role, round),
             tail,
             reserve: reserve as u64,
+            slot: slot as u64,
         })
     }
 
@@ -146,8 +152,13 @@ impl SolutionBriefs {
     /// for the roles that read code, the code-view fence as if every
     /// project were included.
     fn unrendered(&self, role: Role) -> usize {
-        let system = role.instructions().map_or(0, str::len);
-        let code = match role {
+        role.instructions().map_or(0, str::len) + self.code_estimate(role)
+    }
+
+    /// The code-view fence `role` is sent, as if every project were
+    /// included; nothing for the roles that read no code.
+    fn code_estimate(&self, role: Role) -> usize {
+        match role {
             Role::Coordinator | Role::SystemAnalyst => {
                 let sources: Vec<CodeSource> = (self.catalogue)()
                     .into_iter()
@@ -159,8 +170,7 @@ impl SolutionBriefs {
                 fence_estimate(&sources)
             }
             _ => 0,
-        };
-        system + code
+        }
     }
 
     fn coordinator_tail(&self, id: &str, ask: Ask<'_>) -> Result<(String, usize), String> {
