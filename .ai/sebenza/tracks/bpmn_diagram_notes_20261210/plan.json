@@ -252,7 +252,7 @@
           "id": "phase-4-task-5",
           "name": "Execute test scenarios TS-01..TS-67",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "doing",
+          "status": "done",
           "test_scenarios": [
             "TS-01",
             "TS-02",
@@ -274,7 +274,8 @@
             "TS-36",
             "TS-37",
             "TS-67"
-          ]
+          ],
+          "commit_sha": "83e2e97"
         },
         {
           "id": "phase-4-task-6",
