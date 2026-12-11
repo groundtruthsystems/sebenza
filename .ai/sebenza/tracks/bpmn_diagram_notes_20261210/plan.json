@@ -364,7 +364,7 @@
           "status": "backlog",
           "request": {
             "request_id": "01M9JYESZ930K605QR6642QQTY",
-            "status": "open",
+            "status": "resolved",
             "raised_at": "2026-12-11T16:19:53Z"
           }
         }
@@ -444,7 +444,7 @@
           "blocked_reason": "TS-14 over HTTP returns 500 instead of 422 item_budget_exceeded and TS-35 is partial: the fixes are in crates/sebenza-server/src/inbox_routes.rs, which no open task may edit. Plan revision requested.",
           "request": {
             "request_id": "01M9K0HTVH4MSYE0KZWPBB4KS4",
-            "status": "open",
+            "status": "resolved",
             "raised_at": "2026-12-11T16:56:30Z"
           }
         },
@@ -554,7 +554,7 @@
           "blocked_reason": "TS-46 and TS-61 fail in the full-screen request view: RequestFullscreen.tsx renders a diagram note's XML as sanitised markdown via dangerouslySetInnerHTML instead of the read-only viewer. That file is in no phase-8 task's boundary; plan revision requested. Evidence for the rest is in the git note on cf37405.",
           "request": {
             "request_id": "01M9K21PHDWCDGJGWKARCZAK3F",
-            "status": "open",
+            "status": "resolved",
             "raised_at": "2026-12-11T17:22:38Z"
           }
         },
