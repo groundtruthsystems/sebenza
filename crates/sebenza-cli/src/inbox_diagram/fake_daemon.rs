@@ -212,7 +212,9 @@ fn route(s: &mut State, req: &Recorded) -> Reply {
         ("POST", ["notes", "diagram", "validate"]) => validate(s, req),
         ("POST", ["notes"]) => add(s, req),
         ("PUT", ["notes", nid]) => update(s, req, nid),
-        ("GET", ["notes", nid, "versions"]) => (200, version_rows(s, nid)),
+        ("GET", ["notes", nid, "versions"]) => {
+            operator_only(req).unwrap_or_else(|| (200, version_rows(s, nid)))
+        }
         ("GET", ["notes", nid, "versions", n]) => version_body(s, req, nid, n),
         _ => {
             let _ = query;
@@ -378,17 +380,23 @@ fn version_rows(s: &State, nid: &str) -> Value {
     )
 }
 
-fn version_body(s: &State, req: &Recorded, nid: &str, n: &str) -> Reply {
+/// The daemon's refusal when `req` lacks the operator token, as the real
+/// version routes answer.
+fn operator_only(req: &Recorded) -> Option<Reply> {
     match req.bearer().unwrap_or("") {
-        OPERATOR => {}
-        CONTROL => {
-            return error(
-                403,
-                "operator_required",
-                "This action needs the operator: sign in from the dashboard, or run `sebenza-cli login`.",
-            );
-        }
-        _ => return (401, json!({ "error": "Unauthorized" })),
+        OPERATOR => None,
+        CONTROL => Some(error(
+            403,
+            "operator_required",
+            "This action needs the operator: sign in from the dashboard, or run `sebenza-cli login`.",
+        )),
+        _ => Some((401, json!({ "error": "Unauthorized" }))),
+    }
+}
+
+fn version_body(s: &State, req: &Recorded, nid: &str, n: &str) -> Reply {
+    if let Some(refused) = operator_only(req) {
+        return refused;
     }
     let found = s
         .versions

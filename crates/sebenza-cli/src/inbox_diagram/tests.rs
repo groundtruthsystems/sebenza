@@ -456,15 +456,16 @@ async fn ts39_versions_lists_what_the_api_returns() {
     let g = file("versions-2", &MINIMAL.replacen("Done", "Closed", 1));
     run(&d, &control_only(), &["put", "item", &g, "--note", "n1"]).await;
 
-    let json_run = run(&d, &control_only(), &["versions", "item", "n1", "--json"]).await;
+    let json_run = run(&d, &operator(), &["versions", "item", "n1", "--json"]).await;
     assert_eq!(json_run.code, 0, "stderr: {}", json_run.err);
     let printed: Value = serde_json::from_slice(&json_run.out).expect("JSON");
     let req = d.requests().pop().unwrap();
     assert_eq!(req.path, "/api/inbox/item/notes/n1/versions");
+    assert_eq!(req.bearer(), Some(OPERATOR));
     assert_eq!(printed.as_array().map(Vec::len), Some(2));
     assert_eq!(printed[1]["note_hash"], "hash-2", "the API's own rows");
 
-    let table = run(&d, &control_only(), &["versions", "item", "n1"]).await;
+    let table = run(&d, &operator(), &["versions", "item", "n1"]).await;
     assert_eq!(table.code, 0, "stderr: {}", table.err);
     let text = stdout(&table);
     assert!(text.contains("replaced"), "{text}");
@@ -479,7 +480,7 @@ async fn ts39_versions_passes_the_generation() {
     let d = FakeDaemon::start().await;
     let r = run(
         &d,
-        &control_only(),
+        &operator(),
         &["versions", "item", "n1", "--generation", "2"],
     )
     .await;
@@ -488,6 +489,18 @@ async fn ts39_versions_passes_the_generation() {
         d.requests().pop().unwrap().path,
         "/api/inbox/item/notes/n1/versions?generation=2"
     );
+}
+
+#[tokio::test]
+async fn ts39_versions_without_login_is_a_clear_403_message() {
+    let d = FakeDaemon::start().await;
+    let f = file("versions-nologin", MINIMAL);
+    run(&d, &control_only(), &["put", "item", &f, "--note", "n1"]).await;
+    let r = run(&d, &control_only(), &["versions", "item", "n1"]).await;
+    assert_ne!(r.code, 0);
+    assert!(r.out.is_empty(), "no metadata printed");
+    assert!(r.err.contains("operator_required"), "{}", r.err);
+    assert!(r.err.contains("sebenza-cli login"), "{}", r.err);
 }
 
 // ── Failures: invalid file, missing token, unreachable daemon ────────────
