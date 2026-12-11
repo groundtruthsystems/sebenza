@@ -318,3 +318,36 @@ export const COLLABORATION_NO_DI = `<?xml version="1.0" encoding="UTF-8"?>
     <bpmn:startEvent id="C_Start"/>
   </bpmn:process>
 </bpmn:definitions>`;
+
+/**
+ * Load the lazy viewer chunk now, so `LazyBpmnViewer` resolves it from the
+ * module cache. Cold, its first `import()` transforms all of bpmn-js and,
+ * under a busy full-suite run, can outlast a `findBy*` wait; tests that are
+ * not about chunk loading (LazyBpmnViewer.test.tsx is) call this in
+ * `beforeAll`.
+ */
+export async function preloadViewerChunk(): Promise<void> {
+  await import("./BpmnViewer");
+}
+
+/**
+ * Record every string written to `innerHTML` on any element until `stop()`.
+ * React's `dangerouslySetInnerHTML` writes through this setter, so a diagram
+ * text that never shows up here never reached a raw-HTML sink (TS-61).
+ */
+export function recordInnerHtml(): { writes: string[]; stop: () => void } {
+  let proto: object | null = Element.prototype;
+  while (proto && !Object.getOwnPropertyDescriptor(proto, "innerHTML")) proto = Object.getPrototypeOf(proto);
+  if (!proto) throw new Error("no innerHTML setter");
+  const owner = proto;
+  const original = Object.getOwnPropertyDescriptor(owner, "innerHTML") as PropertyDescriptor;
+  const writes: string[] = [];
+  Object.defineProperty(owner, "innerHTML", {
+    ...original,
+    set(this: Element, value: string) {
+      writes.push(String(value));
+      original.set?.call(this, value);
+    },
+  });
+  return { writes, stop: () => Object.defineProperty(owner, "innerHTML", original) };
+}

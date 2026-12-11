@@ -6,13 +6,24 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import NoteVersions from "./NoteVersions";
 import { installSvgShims } from "./svgShim";
-import { type Answer, type Call, fakeDaemon, resetFakeDaemon, SAVED_IDS, SAVED_PROCESS } from "./testHarness";
+import {
+  type Answer,
+  type Call,
+  fakeDaemon,
+  preloadViewerChunk,
+  resetFakeDaemon,
+  SAVED_IDS,
+  SAVED_PROCESS,
+} from "./testHarness";
 import { OPERATOR_REQUIRED_MESSAGE } from "../../operator";
 
 const modelerBuilt = vi.hoisted(() => vi.fn());
 vi.mock("bpmn-js/lib/Modeler", () => ({ default: modelerBuilt }));
 
-beforeAll(() => installSvgShims());
+beforeAll(async () => {
+  installSvgShims();
+  await preloadViewerChunk();
+});
 afterEach(() => {
   cleanup();
   resetFakeDaemon();
