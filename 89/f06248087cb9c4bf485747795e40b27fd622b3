@@ -23,3 +23,10 @@ TS-47 PASSED (evidence on cf37405, suite still green).
 TS-61 PASSED in every view: DOM tests plus diagramViewsStatic.test.ts.
 TS-62, TS-63 PASSED (evidence on cf37405, suite still green).
 Re-checked by the orchestrator in a clean worktree at 89f0624: tsc clean; vitest 75 files / 781 tests green in 3 of 3 runs.
+
+Phase checkpoint: phase-9 'Editor, import and export' (2026-12-11).
+Coverage: modules without a colocated test (FailureNotice, LazyBpmnEditor, newDiagram, noteWrites, refusals, SensitiveConfirm, staging) are editor internals exercised by BpmnEditor.test.tsx, BpmnEditorTransfer.test.tsx, importDiagram.test.ts and notesPanelEditing.test.tsx. Line coverage (vitest --coverage): BpmnEditor 95.7, noteWrites 88.4, refusals 90, staging 100, SensitiveConfirm 100, importDiagram 100, exportDiagram 100, BpmnViewer 96.3, NoteVersions 100, DeletedNotes 94.1, NotesPanel 87.5, RequestFullscreen 100, CoordinatorTab 90.
+Automated command: cargo test --workspace && (cd frontend && npm run check && CI=true npx vitest run)
+Result: Rust green at c95aba2 (common 639/1 ignored, cli 102, server 596/1 ignored). Frontend tsc clean; 77 files / 786 tests green (coverage run at 0cdbfed).
+Manual verification (for the operator's end review): cd frontend && npm run dev; on an inbox item add a diagram note, place start/task/end from the palette, connect, save; reopen with Edit and save a change; import a .bpmn without DI (it is laid out); export .bpmn and SVG; open Versions (needs the operator session).
+Operator confirmation: 'everything is in doing so needs to be completed' (chat, 2026-12-11).
