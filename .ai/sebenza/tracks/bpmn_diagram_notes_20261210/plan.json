@@ -112,7 +112,7 @@
           "id": "phase-2-task-4",
           "name": "Enforce role store isolation",
           "description": "Add path denies per CLI where supported and the cli_unverified dispatch gate with accept_unverified_history.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/role_runner/**",
             "crates/common/src/config.rs",
@@ -122,13 +122,14 @@
             "request_id": "01M9JRD909E58EJZA9EP40BR0M",
             "status": "resolved",
             "raised_at": "2026-12-11T14:34:12Z"
-          }
+          },
+          "commit_sha": "37c210c"
         },
         {
           "id": "phase-2-task-5",
           "name": "Execute test scenarios TS-28..TS-76",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "backlog",
+          "status": "doing",
           "test_scenarios": [
             "TS-28",
             "TS-29",
