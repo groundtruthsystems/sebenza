@@ -21,3 +21,10 @@ TS-68 PASSED (code_view, system_agent prompt, solution golden_tests byte-identic
 TS-69, TS-70 PASSED (admission_tests ts69_*, solution::brief_tests ts69_*, ts70_*).
 TS-74 PASSED as amended: admission_tests ts74_the_dry_run_equals_the_save_at_the_boundary.
 Clients updated for the operator-only lists: frontend 10cc786/88d0787, CLI f-tests + c95aba2. Frontend 76 files / 783 tests green twice.
+
+Phase checkpoint: phase-6 'Daemon: brief admission and fenced inclusion' (2026-12-11).
+Coverage: every code file changed under phase-6 tasks has inline tests or a dedicated *_tests.rs (brief.rs -> brief_tests.rs/admission_tests.rs; solution/briefs.rs -> solution/brief_tests.rs); project_review.rs only gained a field.
+Automated command: cargo test --workspace && (cd frontend && npm run check && CI=true npx vitest run)
+Result: Rust green at c95aba2 (common 639/1 ignored, cli 102, server 596/1 ignored; exit 0). Frontend tsc clean, 76 files / 783 tests green in 2 of 2 runs.
+Manual verification (for the operator's end review): with a solution role budget configured small, PUT a diagram that exceeds it: expect 422 item_budget_exceeded and nothing stored; POST .../notes/diagram/validate with the same XML: same refusal, nothing stored; GET .../notes/<n>/versions with only the control token: 403 operator_required.
+Operator confirmation: 'everything is in doing so needs to be completed' (chat, 2026-12-11).
