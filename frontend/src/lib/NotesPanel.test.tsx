@@ -1,5 +1,5 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi, beforeAll, beforeEach } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import NotesPanel, { NoteAdder, isDefaultOnly, notesChangedSinceConversion } from "./NotesPanel";
 import {
@@ -9,6 +9,12 @@ import {
   updateInboxNote,
   type InboxNote,
 } from "./api";
+
+import { installSvgShims } from "./diagram/bpmn/svgShim";
+import { SAVED_IDS, SAVED_PROCESS } from "./diagram/bpmn/testHarness";
+
+const modelerBuilt = vi.hoisted(() => vi.fn());
+vi.mock("bpmn-js/lib/Modeler", () => ({ default: modelerBuilt }));
 
 vi.mock("./api", () => ({
   addInboxNote: vi.fn(),
@@ -112,6 +118,58 @@ describe("NotesPanel", () => {
     const { onhelp } = setup();
     await user.click(within(card("Acceptance Criteria")).getByRole("button", { name: "Improve with agent" }));
     expect(onhelp).toHaveBeenCalledWith(B);
+  });
+});
+
+// TS-46: an item view shows a diagram note through the read-only viewer:
+// the saved elements are drawn, and nothing edits or saves the diagram.
+describe("NotesPanel diagram notes", () => {
+  beforeAll(() => installSvgShims());
+
+  const D = note({ id: "dg1", type: "diagram", title: "Flow", body: SAVED_PROCESS, hash: "hd" });
+
+  it("shows the saved diagram read-only", async () => {
+    setup({ notes: [A, D] });
+    const d = card("Flow");
+    const fig = await within(d).findByRole("figure", { name: "Diagram: Flow" });
+    await waitFor(() => expect(fig.querySelector('[data-element-id="Task_1"]')).not.toBeNull());
+    for (const id of SAVED_IDS) {
+      expect(fig.querySelector(`[data-element-id="${id}"]`)).not.toBeNull();
+    }
+    expect(d.querySelector(".djs-palette")).toBeNull();
+    expect(within(d).queryByLabelText("Note body: Flow")).toBeNull();
+    expect(within(d).queryByLabelText("Note title")).toBeNull();
+    expect(within(d).queryByLabelText("Note type")).toBeNull();
+    expect(within(d).queryByRole("button", { name: /save/i })).toBeNull();
+    expect(within(d).queryByRole("button", { name: /edit/i })).toBeNull();
+    expect(within(d).queryByRole("textbox")).toBeNull();
+    expect(within(d).getByText("Flow")).toBeInTheDocument();
+    expect(modelerBuilt).not.toHaveBeenCalled();
+  });
+
+  it("never shows a diagram body as editable text", async () => {
+    setup({ notes: [D] });
+    await within(card("Flow")).findByRole("figure", { name: "Diagram: Flow" });
+    expect(screen.queryByDisplayValue(/bpmn:definitions/)).toBeNull();
+    expect(screen.queryByText(/bpmn:definitions/)).toBeNull();
+  });
+
+  it("keeps the other notes editable beside a diagram", async () => {
+    setup({ notes: [A, D] });
+    await within(card("Flow")).findByRole("figure", { name: "Diagram: Flow" });
+    expect(within(card("Problem")).getByLabelText("Note title")).toHaveValue("Problem");
+    expect(within(card("Problem")).getByRole("button", { name: "Save note" })).toBeInTheDocument();
+  });
+
+  it("still moves and deletes a diagram note as a whole", async () => {
+    const user = userEvent.setup();
+    vi.mocked(deleteInboxNote).mockResolvedValue({ kind: "ok", notes: [A], listHash: "lh2" });
+    setup({ notes: [A, D] });
+    const d = card("Flow");
+    expect(within(d).getByRole("button", { name: "Move note up" })).toBeEnabled();
+    await user.click(within(d).getByRole("button", { name: "Delete note" }));
+    await user.click(within(d).getByRole("button", { name: "Confirm delete" }));
+    expect(deleteInboxNote).toHaveBeenCalledWith("01D", "dg1", "lh");
   });
 });
 
