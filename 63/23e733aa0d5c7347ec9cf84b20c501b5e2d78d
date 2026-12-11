@@ -1,0 +1,9 @@
+Task phase-2-task-5: Execute test scenarios TS-28..TS-76. Command: cargo test -p sebenza-server -- ts28 ts29 ts31 ts32 ts33 ts34 store_isolation ts76 dispatch:: (33 passed), plus SEBENZA_CONFORMANCE=1 cargo test -p sebenza-server conformance_ts66 -- --test-threads 1 (1 passed, real claude CLI).
+TS-28 passed: authorise_tests::ts28_valid_replies_write_only_their_documents
+TS-29, TS-30 passed: authorise_tests::ts29_ts30_coordinator_cannot_approve_or_transition
+TS-31 passed: authorise_tests::ts31_wrong_role_item_document_or_stage_is_rejected; dispatch::tests (8)
+TS-32 passed: authorise_tests::ts32_a_reply_after_a_revision_change_changes_nothing
+TS-33 passed in part: authorise_tests::ts33_proposals_bind_to_their_base_and_apply_once (stale base, deleted note, double apply). The invalid-diagram and type-change variants need the phase-5 transaction on apply_proposal; phase 5 owns them.
+TS-34 passed: authorise_tests::ts34_verdicts_never_approve_and_bind_to_the_dispatched_documents
+TS-66 passed: store_isolation::tests::only_proven_clis_are_store_isolated, claudes_deny_covers_the_store; conformance_ts66_claude_cannot_read_the_inbox_store (direct, symlink, dotdot: canary never returned). Caveat: only the symlink attempt shows a tool permission denial; for direct and dotdot the model declined under its role prompt, so the deny rule itself was not exercised on those two paths.
+TS-76 passed: role_runner::tests::ts76_the_history_gate_runs_at_dispatch_for_both_flag_values; store_isolation::tests::the_history_gate_refuses_unverified_clis_once_history_exists, history_is_found_only_from_note_version_events, the_refusal_has_a_stable_code.
