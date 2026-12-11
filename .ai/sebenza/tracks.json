@@ -12,7 +12,7 @@
     {
       "track_id": "bpmn_diagram_notes_20261210",
       "type": "feature",
-      "status": "doing",
+      "status": "done",
       "description": "BPMN 2.0 diagram notes in the Sebenza inbox",
       "design_path": "./tracks/bpmn_diagram_notes_20261210/design.md",
       "test_plan_path": "./tracks/bpmn_diagram_notes_20261210/test-plan.md",
@@ -74,7 +74,7 @@
         "percentage": 100
       },
       "created_at": "2026-12-10T19:29:49Z",
-      "updated_at": "2026-12-11T22:29:35Z",
+      "updated_at": "2026-12-11T22:34:56Z",
       "origin": {
         "inbox_item_id": "01M9G67M4D201D239QEZYK0T0W",
         "worktree": "sebenza-74d124",
