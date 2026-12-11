@@ -2,10 +2,11 @@
 //! the diagram note routes from the command line.
 //!
 //! Writes and the dry run carry the control token and `x-sebenza-caller:
-//! cli`. Confirming sensitive content and reading an earlier version need
-//! the operator token from `sebenza-cli login`; without it the CLI sends the
-//! control token and the daemon's 403 `operator_required` is explained, so
-//! the daemon stays the one place that decides.
+//! cli`. Confirming sensitive content, listing versions and reading an
+//! earlier version need the operator token from `sebenza-cli login`; without
+//! it the CLI sends the control token and the daemon's 403
+//! `operator_required` is explained, so the daemon stays the one place that
+//! decides.
 
 use std::io::Write;
 use std::path::Path;
@@ -219,7 +220,7 @@ pub async fn run(
             note,
             generation,
             json,
-        } => versions(http, &id, &note, generation, json, out).await,
+        } => versions(http, tokens, &id, &note, generation, json, out).await,
     };
     result.map_err(|e| anyhow!(describe(&e)))
 }
@@ -388,13 +389,15 @@ async fn latest_xml(http: &Http, id: &str, nid: &str, generation: Option<u32>) -
 
 async fn versions(
     http: &Http,
+    tokens: &Tokens,
     id: &str,
     nid: &str,
     generation: Option<u32>,
     as_json: bool,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let rows = http.note_versions(id, nid, generation).await?;
+    let token = tokens.operator_or_control()?;
+    let rows = http.note_versions(id, nid, generation, &token).await?;
     if as_json {
         writeln!(out, "{}", serde_json::to_string_pretty(&rows)?)?;
         return Ok(());

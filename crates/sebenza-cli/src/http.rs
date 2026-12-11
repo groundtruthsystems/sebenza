@@ -1154,12 +1154,14 @@ impl Http {
     }
 
     /// `GET /api/inbox/{id}/notes/{nid}/versions[?generation=g]` — version
-    /// metadata, as the API returns it.
+    /// metadata, as the API returns it (the daemon requires the operator
+    /// token).
     pub async fn note_versions(
         &self,
         id: &str,
         nid: &str,
         generation: Option<u32>,
+        token: &str,
     ) -> Result<Value> {
         let path = format!(
             "/api/inbox/{}/notes/{}/versions{}",
@@ -1167,7 +1169,7 @@ impl Http {
             urlencode(nid),
             generation_query(generation)
         );
-        self.note_request(reqwest::Method::GET, &path, None, None)
+        self.note_request(reqwest::Method::GET, &path, None, Some(token))
             .await
     }
 
