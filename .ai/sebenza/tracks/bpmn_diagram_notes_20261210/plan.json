@@ -196,19 +196,20 @@
           "id": "phase-4-task-1",
           "name": "Write pipeline tests",
           "description": "Write failing tests with hostile and valid corpora for steps 0\u20133, the body limit and the dry-run route.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/bpmn/**",
             "crates/common/src/domain/note_codec.rs",
             "crates/sebenza-server/src/inbox_routes.rs",
             "crates/common/tests/**"
-          ]
+          ],
+          "commit_sha": "16821d8"
         },
         {
           "id": "phase-4-task-2",
           "name": "Add the diagram note type",
           "description": "Add `diagram` to the note codec with LF normalisation and unchanged text-note behaviour.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/domain/note_codec.rs",
             "crates/common/src/domain/**"
