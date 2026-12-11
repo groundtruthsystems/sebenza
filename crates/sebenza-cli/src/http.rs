@@ -584,7 +584,7 @@ const CALLER_HEADER: &str = "x-sebenza-caller";
 
 /// Read the control token the server requires on mutating inbox routes. Same
 /// file the server generates, so no handshake is needed.
-fn control_token() -> Result<String> {
+pub(crate) fn control_token() -> Result<String> {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
     let path = std::path::PathBuf::from(home)
         .join(".config")
@@ -1039,6 +1039,163 @@ impl Http {
         self.get(&format!("{}/api/inbox/jobs/{job_id}", self.hub))
             .await
     }
+}
+
+// --- Note routes (diagram commands) ----------------------------------------
+
+/// A non-2xx answer from the daemon, kept whole so a command can show its
+/// `code`, `reasons` and other details, not just the message.
+#[derive(Debug)]
+pub struct ApiFailure {
+    /// The HTTP status.
+    pub status: u16,
+    /// The `{error, code, ...}` body, or `Null` when it was not JSON.
+    pub body: Value,
+}
+
+impl ApiFailure {
+    /// The machine code (`schema_invalid`, `operator_required`, ...), if any.
+    pub fn code(&self) -> Option<&str> {
+        self.body.get("code").and_then(Value::as_str)
+    }
+}
+
+impl std::fmt::Display for ApiFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.body.get("error").and_then(Value::as_str) {
+            Some(msg) => f.write_str(msg),
+            None => write!(f, "HTTP {}", self.status),
+        }
+    }
+}
+
+impl std::error::Error for ApiFailure {}
+
+impl Http {
+    /// Like `read_json`, but a refusal keeps its whole body as [`ApiFailure`].
+    async fn read_api(&self, resp: reqwest::Response) -> Result<Value> {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        if !status.is_success() {
+            let body = serde_json::from_str(&body).unwrap_or(Value::Null);
+            return Err(ApiFailure {
+                status: status.as_u16(),
+                body,
+            }
+            .into());
+        }
+        if body.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_str(&body).context("invalid JSON from server")
+    }
+
+    /// Send one note-route request, with the bearer token when given and
+    /// the CLI caller marker on writes.
+    async fn note_request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        token: Option<&str>,
+    ) -> Result<Value> {
+        let mut req = self
+            .http
+            .request(method.clone(), format!("{}{path}", self.hub));
+        if let Some(token) = token {
+            req = req.bearer_auth(token);
+        }
+        if method != reqwest::Method::GET {
+            req = req.header(CALLER_HEADER, "cli");
+        }
+        if let Some(body) = body {
+            req = req.json(body);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| friendly_connect_error(&e, self.port))?;
+        self.read_api(resp).await
+    }
+
+    /// `GET /api/inbox/{id}/notes` — the notes and list hash.
+    pub async fn note_list(&self, id: &str) -> Result<Value> {
+        let path = format!("/api/inbox/{}/notes", urlencode(id));
+        self.note_request(reqwest::Method::GET, &path, None, None)
+            .await
+    }
+
+    /// `POST /api/inbox/{id}/notes/diagram/validate` — the dry run; `body`
+    /// is exactly `{xml, replaces_note_id?}` (control token).
+    pub async fn diagram_validate(&self, id: &str, body: &Value, token: &str) -> Result<Value> {
+        let path = format!("/api/inbox/{}/notes/diagram/validate", urlencode(id));
+        self.note_request(reqwest::Method::POST, &path, Some(body), Some(token))
+            .await
+    }
+
+    /// `POST /api/inbox/{id}/notes` — add a note.
+    pub async fn note_add(&self, id: &str, body: &Value, token: &str) -> Result<Value> {
+        let path = format!("/api/inbox/{}/notes", urlencode(id));
+        self.note_request(reqwest::Method::POST, &path, Some(body), Some(token))
+            .await
+    }
+
+    /// `PUT /api/inbox/{id}/notes/{nid}` — replace a note.
+    pub async fn note_update(
+        &self,
+        id: &str,
+        nid: &str,
+        body: &Value,
+        token: &str,
+    ) -> Result<Value> {
+        let path = format!("/api/inbox/{}/notes/{}", urlencode(id), urlencode(nid));
+        self.note_request(reqwest::Method::PUT, &path, Some(body), Some(token))
+            .await
+    }
+
+    /// `GET /api/inbox/{id}/notes/{nid}/versions[?generation=g]` — version
+    /// metadata, as the API returns it.
+    pub async fn note_versions(
+        &self,
+        id: &str,
+        nid: &str,
+        generation: Option<u32>,
+    ) -> Result<Value> {
+        let path = format!(
+            "/api/inbox/{}/notes/{}/versions{}",
+            urlencode(id),
+            urlencode(nid),
+            generation_query(generation)
+        );
+        self.note_request(reqwest::Method::GET, &path, None, None)
+            .await
+    }
+
+    /// `GET /api/inbox/{id}/notes/{nid}/versions/{n}[?generation=g]` — one
+    /// earlier body (the daemon requires the operator token).
+    pub async fn note_version(
+        &self,
+        id: &str,
+        nid: &str,
+        n: u32,
+        generation: Option<u32>,
+        token: &str,
+    ) -> Result<Value> {
+        let path = format!(
+            "/api/inbox/{}/notes/{}/versions/{n}{}",
+            urlencode(id),
+            urlencode(nid),
+            generation_query(generation)
+        );
+        self.note_request(reqwest::Method::GET, &path, None, Some(token))
+            .await
+    }
+}
+
+fn generation_query(generation: Option<u32>) -> String {
+    generation
+        .map(|g| format!("?generation={g}"))
+        .unwrap_or_default()
 }
 
 /// Minimal percent-encoding for a query value.

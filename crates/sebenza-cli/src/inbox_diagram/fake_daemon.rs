@@ -393,7 +393,7 @@ fn version_body(s: &State, req: &Recorded, nid: &str, n: &str) -> Reply {
     let found = s
         .versions
         .iter()
-        .find(|v| v.0 == nid && v.1["version"].to_string() == n);
+        .find(|v| v.0 == nid && v.1["version"].as_u64() == n.parse().ok());
     match found {
         Some((_, row, body)) => {
             let mut v = row.clone();
