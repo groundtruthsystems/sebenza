@@ -4,3 +4,5 @@ frontend: tsc clean; vitest 77 files / 786 tests passed; npm run build ok.
 cargo audit: exit 0 (0 vulnerabilities).
 Static link (Linux x86_64): sebenza_server, common and bpmn_validator test binaries load no dynamic libxml2/zlib/lzma/iconv/ICU; xmlSchemaValidateDoc linked statically.
 Scenario status: 89 in test-plan.md. 87 pass with evidence (task notes plus TS-78..81 on 6953cde; TS-64 amended to bpmn.io, 7642b31). Open: TS-43 (CI-only: static link on every release target) and the CI half of TS-42 (new cargo audit job). Both wait on the operator's CI run.
+
+Completion (2026-12-11): TS-43 and the CI half of TS-42 passed in PR #25 run 48889032566 at e83ae7c (note on e83ae7c). All 89 scenarios in test-plan.md now pass, with evidence; no traceability gap remains (TS-78..81 evidenced on 6953cde; TS-64 amended to bpmn.io).
