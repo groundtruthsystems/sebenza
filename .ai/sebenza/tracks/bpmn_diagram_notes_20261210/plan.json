@@ -504,14 +504,14 @@
     {
       "id": "phase-8",
       "name": "Viewer",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-8-task-1",
           "name": "Write viewer tests",
           "description": "Write failing tests for the read-only viewer, lazy chunk, watermark and inert labels.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/diagram/**",
             "frontend/src/lib/NotesPanel.test.tsx"
