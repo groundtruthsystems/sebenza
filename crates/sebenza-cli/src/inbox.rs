@@ -1849,4 +1849,27 @@ mod tests {
             assert!(u.contains(cmd), "usage lists {cmd}");
         }
     }
+
+    // TS-39 (FR-22): `inbox diagram …` reaches the diagram commands, and the
+    // usage names each of them.
+    #[test]
+    fn ts39_inbox_diagram_routes_to_the_diagram_commands() {
+        use crate::inbox_diagram::DiagramCommand;
+        assert!(matches!(
+            parse(&a(&["diagram", "get", "item", "n2"])).unwrap(),
+            Some(InboxCommand::Diagram(DiagramCommand::Get { .. }))
+        ));
+        assert!(parse(&a(&["diagram"])).is_err(), "a subcommand is required");
+        assert!(parse(&a(&["diagram", "get", "item"])).is_err());
+        let u = usage();
+        for cmd in [
+            "inbox diagram validate",
+            "inbox diagram put",
+            "inbox diagram get",
+            "inbox diagram versions",
+            "--confirm-sensitive",
+        ] {
+            assert!(u.contains(cmd), "usage lists {cmd}");
+        }
+    }
 }
