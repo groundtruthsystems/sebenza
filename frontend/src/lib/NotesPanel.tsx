@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Btn from "./Btn";
+import LazyBpmnViewer from "./diagram/bpmn/LazyBpmnViewer";
 import MarkdownEditor from "./MarkdownEditor";
 import PhiNotice from "./PhiNotice";
 import {
@@ -19,6 +20,9 @@ export const NOTE_TYPES: { type: string; label: string }[] = [
   { type: "context", label: "Context" },
   { type: "constraints", label: "Constraints" },
 ];
+
+/** The note type whose body is BPMN 2.0 XML. */
+export const DIAGRAM_NOTE_TYPE = "diagram";
 
 const labelFor = (type: string) => NOTE_TYPES.find((t) => t.type === type)?.label ?? type;
 
@@ -133,26 +137,99 @@ export function NoteAdder({
   );
 }
 
-function NoteCard({
-  draftId,
-  note,
-  first,
-  last,
-  busy,
-  onsaved,
-  onmove,
-  ondelete,
-  onhelp,
-  coordinator = false,
-}: {
-  draftId: string;
-  note: InboxNote;
+interface ListControlProps {
   first: boolean;
   last: boolean;
   busy: boolean;
-  onsaved: Changed;
   onmove: (delta: -1 | 1) => void;
   ondelete: () => void;
+}
+
+/** Move and delete a note as a whole. Deleting asks first. */
+function NoteListControls({
+  first,
+  last,
+  busy,
+  onmove,
+  ondelete,
+  children,
+}: ListControlProps & { children?: ReactNode }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <Btn small disabled={first || busy} onClick={() => onmove(-1)} aria-label="Move note up">
+        ↑
+      </Btn>
+      <Btn small disabled={last || busy} onClick={() => onmove(1)} aria-label="Move note down">
+        ↓
+      </Btn>
+      {children}
+      {!confirming ? (
+        <Btn small variant="danger-outline" disabled={busy} onClick={() => setConfirming(true)}>
+          Delete note
+        </Btn>
+      ) : (
+        <>
+          <Btn
+            small
+            variant="danger-outline"
+            disabled={busy}
+            onClick={() => {
+              setConfirming(false);
+              ondelete();
+            }}
+          >
+            Confirm delete
+          </Btn>
+          <Btn small onClick={() => setConfirming(false)}>
+            Cancel
+          </Btn>
+        </>
+      )}
+    </>
+  );
+}
+
+const CoordinatorBadge = () => (
+  <span
+    className="px-1 rounded border border-accent text-accent"
+    title="Written by the solution coordinator and not edited since. Edit it to make it yours."
+  >
+    coordinator
+  </span>
+);
+
+/** A `diagram` note, shown read-only (UC-06): its body is BPMN XML, drawn by
+ *  the lazy viewer and never offered as editable text. */
+function DiagramNoteCard({
+  note,
+  coordinator,
+  ...controls
+}: ListControlProps & { note: InboxNote; coordinator: boolean }) {
+  return (
+    <section aria-label={`Note: ${note.title}`} className="border-b border-edge px-4 py-3 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {coordinator && <CoordinatorBadge />}
+        <span className="px-1 rounded border border-edge text-muted">Diagram</span>
+        <h3 className="m-0 flex-1 min-w-32 text-xs font-semibold">{note.title}</h3>
+        <NoteListControls {...controls} />
+      </div>
+      <LazyBpmnViewer xml={note.body} label={note.title} />
+    </section>
+  );
+}
+
+function NoteCard({
+  draftId,
+  note,
+  onsaved,
+  onhelp,
+  coordinator = false,
+  ...controls
+}: ListControlProps & {
+  draftId: string;
+  note: InboxNote;
+  onsaved: Changed;
   onhelp?: (note: InboxNote) => void;
   /** Last written by the solution coordinator, and unchanged since. */
   coordinator?: boolean;
@@ -162,7 +239,6 @@ function NoteCard({
   const [body, setBody] = useState(note.body);
   const [conflict, setConflict] = useState<InboxNote | null>(null);
   const [saving, setSaving] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
 
   // A new version from the server (after any write) resets the editor.
@@ -204,14 +280,7 @@ function NoteCard({
       className="border-b border-edge px-4 py-3 flex flex-col gap-2"
     >
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        {coordinator && (
-          <span
-            className="px-1 rounded border border-accent text-accent"
-            title="Written by the solution coordinator and not edited since. Edit it to make it yours."
-          >
-            coordinator
-          </span>
-        )}
+        {coordinator && <CoordinatorBadge />}
         <select
           aria-label="Note type"
           className="h-7 rounded-md border border-edge bg-surface px-2"
@@ -233,39 +302,13 @@ function NoteCard({
           maxLength={120}
           onChange={(e) => setTitle(e.currentTarget.value)}
         />
-        <Btn small disabled={first || busy} onClick={() => onmove(-1)} aria-label="Move note up">
-          ↑
-        </Btn>
-        <Btn small disabled={last || busy} onClick={() => onmove(1)} aria-label="Move note down">
-          ↓
-        </Btn>
-        {onhelp && (
-          <Btn small onClick={() => onhelp(note)}>
-            Improve with agent
-          </Btn>
-        )}
-        {!confirming ? (
-          <Btn small variant="danger-outline" disabled={busy} onClick={() => setConfirming(true)}>
-            Delete note
-          </Btn>
-        ) : (
-          <>
-            <Btn
-              small
-              variant="danger-outline"
-              disabled={busy}
-              onClick={() => {
-                setConfirming(false);
-                ondelete();
-              }}
-            >
-              Confirm delete
+        <NoteListControls {...controls}>
+          {onhelp && (
+            <Btn small onClick={() => onhelp(note)}>
+              Improve with agent
             </Btn>
-            <Btn small onClick={() => setConfirming(false)}>
-              Cancel
-            </Btn>
-          </>
-        )}
+          )}
+        </NoteListControls>
       </div>
       <MarkdownEditor
         value={body}
@@ -372,21 +415,29 @@ export default function NotesPanel({
           {error}
         </p>
       )}
-      {notes.map((n, i) => (
-        <NoteCard
-          key={n.id}
-          draftId={draftId}
-          note={n}
-          first={i === 0}
-          last={i === notes.length - 1}
-          busy={busy}
-          onsaved={(next, lh) => (next.length ? onchange(next, lh) : onstale?.())}
-          onmove={(d) => move(i, d)}
-          ondelete={() => void structural(() => deleteInboxNote(draftId, n.id, listHash))}
-          onhelp={onhelp}
-          coordinator={coordinatorNotes?.[n.id] === n.hash}
-        />
-      ))}
+      {notes.map((n, i) => {
+        const controls: ListControlProps = {
+          first: i === 0,
+          last: i === notes.length - 1,
+          busy,
+          onmove: (d) => move(i, d),
+          ondelete: () => void structural(() => deleteInboxNote(draftId, n.id, listHash)),
+        };
+        const coordinator = coordinatorNotes?.[n.id] === n.hash;
+        return n.type === DIAGRAM_NOTE_TYPE ? (
+          <DiagramNoteCard key={n.id} note={n} coordinator={coordinator} {...controls} />
+        ) : (
+          <NoteCard
+            key={n.id}
+            draftId={draftId}
+            note={n}
+            {...controls}
+            onsaved={(next, lh) => (next.length ? onchange(next, lh) : onstale?.())}
+            onhelp={onhelp}
+            coordinator={coordinator}
+          />
+        );
+      })}
     </div>
   );
 }
