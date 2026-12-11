@@ -1,0 +1,3 @@
+Task phase-1-task-1: Write link-check tests.
+Files: crates/libxml2-sys/tests/smoke.rs (new), .github/workflows/ci.yml (libxml2-link job).
+Why: the design requires proving vendored static libxml2 with pinned hardening options on every release target before any diagram validation is built (TS-43). Tests fail until phase-1-task-2 adds the crate.
