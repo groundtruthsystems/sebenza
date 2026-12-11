@@ -116,7 +116,9 @@ jobs:
           test -n "$bins" || { echo "::error::no test binaries found"; exit 1; }
           found_symbols=0
           for bin in $bins; do
-            if [ "$RUNNER_OS" = "macOS" ]; then deps=$(otool -L "$bin"); else deps=$(ldd "$bin"); fi
+            # otool's first line is the binary's own path, which contains
+            # "libxml2_sys"; only the lines after it are dependencies.
+            if [ "$RUNNER_OS" = "macOS" ]; then deps=$(otool -L "$bin" | tail -n +2); else deps=$(ldd "$bin"); fi
             echo "$deps"
             if grep -E -i 'libxml2|libz\.|liblzma|libiconv|libicu' <<<"$deps"; then
               echo "::error::$bin links a forbidden dynamic library"
