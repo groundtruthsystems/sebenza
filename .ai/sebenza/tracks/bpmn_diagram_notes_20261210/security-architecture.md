@@ -39,7 +39,7 @@ flowchart LR
 ```
 
 ## Decisions
-- `check()` guards every new route. Fetching a version body also needs the operator token, because agents hold the control token (T-024, T-037). Listing version metadata needs only `check()`.
+- `check()` guards every new note write and the dry-run. Fetching a version body, listing a note's versions and listing deleted notes need the operator token (`require_operator`), because agents hold the control token (T-024, T-037); without it the answer is 401/403 with no metadata.
 - The pre-pass rejects DOCTYPE and ENTITY and caps depth and elements before libxml2 runs. Parser options are pinned and tested, and the fetch and parser counters are tested at 0.
 - The Q7 scan runs in step 1 on every note write, including `save_body` and `apply_proposal`, and refuses with `sensitive_content` (category and location, never the text). `confirm_sensitive` is honoured only with the operator token and never for a proposal. A confirmation is logged with item, note and category only, and recorded on the version event.
 - Every reply effect is bound to its dispatch (id, role, item, phase), re-checked under the item lock. A reviewer verdict is bound to the hashes of the documents and notes it saw; a proposal to its `base_hash`.

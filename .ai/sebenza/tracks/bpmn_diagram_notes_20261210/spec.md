@@ -17,7 +17,7 @@ Operators need to describe processes as BPMN 2.0 diagrams on inbox items, and so
 - FR-09: Step 4 and the writes run under `with_item_lock`: admit, append `note_version` durably, then write the draft with its write id.
 - FR-10: All write paths (add, update, delete, `apply_proposal`, `save_body`) use that transaction; a byte-equal write is a no-op.
 - FR-11: Each replace or delete appends a `note_version` with SHA-1, SHA-256, generation, write id and previous write id; delete ends a generation.
-- FR-12: Version list and deleted-notes routes show committed entries only; fetching a version body needs the operator token.
+- FR-12: Version list and deleted-notes routes show committed entries only; fetching a version body, the version list and the deleted-notes list need the operator token.
 - FR-13: A superseded body that hits the scan is recorded as `withheld` with hashes only.
 - FR-14: A scan hit refuses the write with `sensitive_content` naming category and location; the operator token with `confirm_sensitive` saves it (Q7).
 - FR-15: Each solution role receives each current note once, latest only, fenced; diagrams use the reversible fence mode and unfence byte-equal.
