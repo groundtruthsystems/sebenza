@@ -49,6 +49,7 @@ async fn run_raw(
         acknowledged_unverified: true,
         cwd: None,
         code: Vec::new(),
+        budget: None,
     };
     let launch = build_launch(&job, dir, Duration::from_secs(240), None, std::env::vars()).unwrap();
     AgentStreamManager::new()
@@ -205,6 +206,7 @@ async fn coordinator_reply_is_valid(agent: &str) {
         acknowledged_unverified: true,
         cwd: None,
         code: Vec::new(),
+        budget: None,
     };
     let out = runner
         .run(job)

@@ -12,8 +12,15 @@
 //!
 //! [`render_brief`] is the one renderer of a role's brief: the fixed parts
 //! the server supplies around every current note, fenced once, in order.
+//!
+//! [`admit`] is step 4 of the note pipeline (FR-06, FR-07): for every
+//! solution role a [`BriefContext`] names, the brief with the written notes
+//! must fit `tokens + max_output <= context_window`, unless the write does
+//! not grow that role's brief (Q3).
 
+use crate::domain::factory::{RoleBudget, Tokenizer};
 use crate::domain::note_codec::{InboxNote, is_diagram};
+use std::sync::Arc;
 
 /// The tag fencing untrusted text.
 pub const FENCE_TAG: &str = "untrusted-data";
@@ -81,6 +88,137 @@ pub fn render_brief(fixed: &FixedParts, notes: &[InboxNote]) -> String {
         false => "",
     };
     format!("{}{rule}{}{}", fixed.head, notes_block(notes), fixed.tail)
+}
+
+/// Counts tokens exactly, for a role configured with `tokenizer: exact`.
+pub trait TokenCounter: Send + Sync {
+    /// The tokens in `text`.
+    fn count(&self, text: &str) -> u64;
+}
+
+/// One solution role as admission sees it: its name, budget and, for an
+/// exact tokenizer, the counter.
+#[derive(Clone)]
+pub struct BriefRole {
+    pub role: String,
+    pub budget: RoleBudget,
+    pub counter: Option<Arc<dyn TokenCounter>>,
+}
+
+impl std::fmt::Debug for BriefRole {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BriefRole")
+            .field("role", &self.role)
+            .field("budget", &self.budget)
+            .field("counter", &self.counter.is_some())
+            .finish()
+    }
+}
+
+impl BriefRole {
+    /// The tokens of this role's brief with `notes`: the rendered text by
+    /// the counter (bytes without one), plus the parts' reserve.
+    pub fn tokens(&self, fixed: &FixedParts, notes: &[InboxNote]) -> u64 {
+        self.count(&render_brief(fixed, notes)) + fixed.reserve
+    }
+
+    /// Tokens of `text` as this role's tokenizer counts them. An exact
+    /// tokenizer without a counter falls back to bytes, an upper bound.
+    pub fn count(&self, text: &str) -> u64 {
+        match (&self.counter, self.budget.tokenizer) {
+            (Some(counter), Tokenizer::Exact) => counter.count(text),
+            _ => text.len() as u64,
+        }
+    }
+
+    /// `tokens + max_output <= context_window`, or the refusal.
+    pub fn check(&self, tokens: u64) -> Result<(), BudgetExceeded> {
+        let b = &self.budget;
+        if tokens.saturating_add(b.max_output) <= b.context_window {
+            return Ok(());
+        }
+        Err(BudgetExceeded {
+            role: self.role.clone(),
+            tokens,
+            max_output: b.max_output,
+            context_window: b.context_window,
+        })
+    }
+}
+
+/// What the server supplies about an item's roles. Called under the item
+/// lock: implementations only read, and never call a locked store method.
+pub trait BriefContext: Send + Sync {
+    /// The solution roles whose briefs carry the item's notes, with their
+    /// budgets; none for an item no solution role reads.
+    fn roles(&self, item: &str) -> Result<Vec<BriefRole>, String>;
+    /// Role `role`'s brief around its notes, every slot at its cap.
+    fn fixed_parts(&self, item: &str, role: &str) -> Result<FixedParts, String>;
+}
+
+/// A brief over its role's budget: 422 `item_budget_exceeded`.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "the {role}'s brief would need {tokens} tokens plus {max_output} for its output, over its {context_window}-token context window"
+)]
+pub struct BudgetExceeded {
+    pub role: String,
+    pub tokens: u64,
+    pub max_output: u64,
+    pub context_window: u64,
+}
+
+impl BudgetExceeded {
+    /// The API error code.
+    pub const CODE: &'static str = "item_budget_exceeded";
+
+    /// [`Self::CODE`].
+    pub fn code(&self) -> &'static str {
+        Self::CODE
+    }
+}
+
+/// Why a write was not admitted.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AdmissionError {
+    #[error(transparent)]
+    Exceeded(#[from] BudgetExceeded),
+    /// The context could not render a brief; the write is refused.
+    #[error("the role briefs could not be rendered: {0}")]
+    Context(String),
+}
+
+impl AdmissionError {
+    /// The budget refusal, if that is what this is.
+    pub fn exceeded(&self) -> Option<&BudgetExceeded> {
+        match self {
+            AdmissionError::Exceeded(e) => Some(e),
+            AdmissionError::Context(_) => None,
+        }
+    }
+}
+
+/// Step 4: admit a write that turns the item's notes from `before` into
+/// `after`. Every role must fit, except that a role whose brief does not
+/// grow is never refused (Q3).
+pub fn admit(
+    ctx: &dyn BriefContext,
+    item: &str,
+    before: &[InboxNote],
+    after: &[InboxNote],
+) -> Result<(), AdmissionError> {
+    for role in ctx.roles(item).map_err(AdmissionError::Context)? {
+        let fixed = ctx
+            .fixed_parts(item, &role.role)
+            .map_err(AdmissionError::Context)?;
+        let tokens = role.tokens(&fixed, after);
+        if let Err(e) = role.check(tokens)
+            && tokens > role.tokens(&fixed, before)
+        {
+            return Err(e.into());
+        }
+    }
+    Ok(())
 }
 
 fn wrap(name: &str, text: &str) -> String {

@@ -354,6 +354,9 @@ pub struct RoleJob {
     /// `projects/<slug>/`. Empty for roles that see no code. Ignored with
     /// `cwd`.
     pub code: Vec<code_view::CodeSource>,
+    /// The role's budget, re-checked against the whole request before it
+    /// is sent (FR-09). `None` for roles without one.
+    pub budget: Option<common::services::brief::BriefRole>,
 }
 
 /// How a role job failed. None of these consume a review round.
@@ -373,6 +376,9 @@ pub enum RoleJobError {
     /// documents moved on while the job ran), so it changed nothing.
     #[error("the reply was not used: {0}")]
     StaleReply(String),
+    /// The request is over the role's budget, so it was not sent (FR-09).
+    #[error(transparent)]
+    BudgetExceeded(common::services::brief::BudgetExceeded),
 }
 
 impl From<common::adapters::inbox_store::InboxStoreError> for RoleJobError {
@@ -392,8 +398,22 @@ impl RoleJobError {
             RoleJobError::InvalidOutput(_) => "invalid_output",
             RoleJobError::PromptTooLarge => "too_large",
             RoleJobError::StaleReply(_) => "stale_reply",
+            RoleJobError::BudgetExceeded(e) => e.code(),
         }
     }
+}
+
+/// The dispatch re-check (FR-09): the system prompt, the prompt and the
+/// code view (every source included) must fit the role's budget.
+pub fn check_budget(job: &RoleJob) -> Result<(), RoleJobError> {
+    let Some(budget) = &job.budget else {
+        return Ok(());
+    };
+    let system = job.role.instructions().unwrap_or_default();
+    let tokens = budget.count(system)
+        + budget.count(&job.prompt)
+        + code_view::fence_estimate(&job.code) as u64;
+    budget.check(tokens).map_err(RoleJobError::BudgetExceeded)
 }
 
 /// The argv-and-env launch for a job, built without running it.
@@ -631,6 +651,7 @@ impl RoleRunner {
         if job.prompt.len() > MAX_PROMPT_BYTES {
             return Err(RoleJobError::PromptTooLarge);
         }
+        check_budget(&job)?;
         role_allowed(&job.profile.agent, job.role, job.acknowledged_unverified)?;
         if let Some(paths) = &self.isolation {
             paths.check(job.role, &job.profile.agent)?;

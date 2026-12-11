@@ -1165,6 +1165,28 @@ mod factory_config_tests {
         );
     }
 
+    // FR-08 (track bpmn_diagram_notes_20261210): role budgets are file-only
+    // keys too, so a dashboard save keeps them.
+    #[test]
+    fn save_keeps_role_budgets() {
+        let path = temp("budgets");
+        fs::write(
+            &path,
+            "factory:\n  solution:\n    designer: { agent: claude, context_window: 200000, max_output: 32000, tokenizer: bytes }\n",
+        )
+        .unwrap();
+        let cfg = load_factory_config_from(&path).unwrap();
+        save_factory_config_to(&path, &cfg).unwrap();
+        let budget = load_factory_config_from(&path)
+            .unwrap()
+            .role_settings("solution.designer")
+            .budget();
+        assert_eq!(
+            (budget.context_window, budget.max_output),
+            (200_000, 32_000)
+        );
+    }
+
     #[test]
     fn a_malformed_block_is_an_error() {
         let path = temp("bad");

@@ -61,6 +61,7 @@ fn job(
         acknowledged_unverified: false,
         cwd: None,
         code: Vec::new(),
+        budget: None,
     }
 }
 

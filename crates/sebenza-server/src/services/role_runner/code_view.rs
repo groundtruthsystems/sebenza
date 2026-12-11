@@ -56,6 +56,23 @@ impl CodeViewReport {
     }
 }
 
+/// The bytes the code view adds to a prompt (a newline and the fence) when
+/// every source is included; nothing without sources.
+pub fn fence_estimate(sources: &[CodeSource]) -> usize {
+    if sources.is_empty() {
+        return 0;
+    }
+    let included = slugs(sources)
+        .into_iter()
+        .zip(sources.iter().map(|s| s.name.clone()))
+        .collect();
+    let report = CodeViewReport {
+        included,
+        skipped: Vec::new(),
+    };
+    1 + report.fence().len()
+}
+
 /// A directory-safe slug per source, in order: lowercase `[a-z0-9-]`, with
 /// `-2`, `-3`, ... when two names collide.
 pub fn slugs(sources: &[CodeSource]) -> Vec<String> {

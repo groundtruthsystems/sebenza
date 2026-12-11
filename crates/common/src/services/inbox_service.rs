@@ -20,7 +20,8 @@ use crate::domain::model::{
     DraftStatus, InboxDraft, InboxDraftView, Priority, PrioritySource, ProjectRef, inbox_order,
 };
 use crate::domain::note_codec::{
-    InboxNote, MAX_DIAGRAM_BYTES, NOTES_SCHEMA_VERSION, is_diagram, parse_notes, render_notes,
+    InboxNote, MAX_DIAGRAM_BYTES, MAX_TITLE_CHARS, NOTES_SCHEMA_VERSION, is_diagram, is_valid_type,
+    list_hash, new_note_id, normalize_newlines, parse_notes, render_notes,
 };
 use crate::domain::note_history::{
     self, DeletedNote, NoteVersionBody, NoteVersionMeta, NoteVersions,
@@ -29,6 +30,7 @@ use crate::domain::request_lifecycle::{
     NoticeState, RequestFilter, RequestHistory, request_history,
 };
 use crate::domain::solution::CredentialClass;
+use crate::services::brief::{AdmissionError, BriefContext, BudgetExceeded, admit};
 use crate::services::content_scan::{ScanFinding, scan_findings};
 use crate::services::inbox_convert::{
     ConversionItem, ConversionOutcome, ConversionRunner, ConversionTarget, TargetError,
@@ -38,7 +40,8 @@ use crate::services::inbox_limits::{InboxLimits, RateLimiter};
 use crate::services::resolution_delivery::{PaneSink, ResolutionDelivery};
 use crate::util::id::random_ulid;
 use serde::Serialize;
-use std::sync::{Arc, Mutex, RwLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, TryLockError};
 use thiserror::Error;
 
 /// Failures callers must distinguish. Everything else surfaces as the
@@ -101,8 +104,28 @@ pub enum InboxServiceError {
     /// No committed version with this number in the note's generation.
     #[error("note {note_id} has no version {version}")]
     VersionNotFound { note_id: String, version: u32 },
+    /// The write would grow a solution role's brief past its budget
+    /// (FR-06): 422 `item_budget_exceeded`. Nothing was written.
+    #[error(transparent)]
+    BudgetExceeded(BudgetExceeded),
+    /// The role briefs could not be rendered to admit the write, so it was
+    /// refused. Nothing was written.
+    #[error("{0}")]
+    BriefUnavailable(String),
+    /// A service for solution roles was built without a brief context.
+    #[error("the inbox service needs a brief context to admit note writes")]
+    NoBriefContext,
     #[error(transparent)]
     Store(#[from] InboxStoreError),
+}
+
+impl From<AdmissionError> for InboxServiceError {
+    fn from(e: AdmissionError) -> Self {
+        match e {
+            AdmissionError::Exceeded(e) => InboxServiceError::BudgetExceeded(e),
+            AdmissionError::Context(why) => InboxServiceError::BriefUnavailable(why),
+        }
+    }
 }
 
 /// Who is writing notes, and whether the operator confirmed a
@@ -481,6 +504,46 @@ pub struct InboxService {
     /// Serialises notice attempts (dispatcher and manual Retry), so an
     /// attempt number is never used twice.
     notices: Mutex<()>,
+    /// Renders each solution role's brief for admission (step 4). `None`
+    /// admits every write: a service with no solution roles.
+    briefs: RwLock<Option<Arc<dyn BriefContext>>>,
+    /// One gate per item, held from admission until the write commits, so
+    /// two writes are never admitted against the same notes (TS-14).
+    note_gates: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    admission_hooks: AdmissionHooks,
+}
+
+/// Instrumentation of admission: a count of admitted or refused writes,
+/// and one-shot hooks tests use to interleave writers deterministically.
+#[derive(Default)]
+pub struct AdmissionHooks {
+    on_admitted: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    on_gate_wait: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    admissions: std::sync::atomic::AtomicUsize,
+}
+
+impl AdmissionHooks {
+    /// Run `f` once, after the next admission and before its write.
+    pub fn on_admitted(&self, f: impl FnOnce() + Send + 'static) {
+        *self.on_admitted.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+    }
+
+    /// Run `f` once, when the next writer finds its item's gate held.
+    pub fn on_gate_wait(&self, f: impl FnOnce() + Send + 'static) {
+        *self.on_gate_wait.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+    }
+
+    /// How many writes this service has admitted or refused.
+    pub fn admissions(&self) -> usize {
+        self.admissions.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn fire(slot: &Mutex<Option<Box<dyn FnOnce() + Send>>>) {
+        let hook = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(f) = hook {
+            f();
+        }
+    }
 }
 
 /// `notify:` settings the service needs: when a notice counts as failed and
@@ -522,7 +585,43 @@ impl InboxService {
             decisions: Mutex::new(()),
             notify: NotifySettings::default(),
             notices: Mutex::new(()),
+            briefs: RwLock::new(None),
+            note_gates: Mutex::new(HashMap::new()),
+            admission_hooks: AdmissionHooks::default(),
         }
+    }
+
+    /// Build the service solution roles read from: every note write is
+    /// admitted against `briefs` (FR-06). Without a context this is a
+    /// construction error, never a service that skips admission.
+    pub fn for_roles(
+        store: InboxStore,
+        projects: ProjectsRegistry,
+        briefs: Option<Arc<dyn BriefContext>>,
+    ) -> Result<Self, InboxServiceError> {
+        let briefs = briefs.ok_or(InboxServiceError::NoBriefContext)?;
+        let svc = Self::new(store, projects);
+        svc.set_brief_context(briefs);
+        Ok(svc)
+    }
+
+    /// Admit every later note write against `briefs`.
+    pub fn set_brief_context(&self, briefs: Arc<dyn BriefContext>) {
+        *self.briefs.write().unwrap_or_else(|e| e.into_inner()) = Some(briefs);
+    }
+
+    /// The context note writes are admitted against, if any.
+    pub fn brief_context(&self) -> Option<Arc<dyn BriefContext>> {
+        self.briefs
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// The admission instrumentation of this service.
+    #[doc(hidden)]
+    pub fn admission_hooks(&self) -> &AdmissionHooks {
+        &self.admission_hooks
     }
 
     /// Replace the dismissal-notice settings.
@@ -759,7 +858,11 @@ impl InboxService {
             .flat_map(|(nid, f)| confirmed_categories(nid, f))
             .collect();
         let ctx = note_ctx(actor, categories);
-        let draft = self.store.save_body_with(id, expected_hash, &text, &ctx)?;
+        let draft = self.admitted(
+            id,
+            |draft| plan_save(draft, expected_hash, &text),
+            || Ok(self.store.save_body_with(id, expected_hash, &text, &ctx)?),
+        )?;
         Ok(BodySaved { draft, confirmed })
     }
 
@@ -1242,9 +1345,26 @@ impl InboxService {
         )?;
         let body = screened.body.unwrap_or_default();
         self.cap_body(note_type, body.len())?;
-        let (note, notes) =
-            self.store
-                .add_note(id, expected_list_hash, note_type, title, &body, after_id)?;
+        let candidate = InboxNote {
+            id: String::new(),
+            note_type: note_type.to_string(),
+            title: title.to_string(),
+            body: body.clone(),
+        };
+        let (note, notes) = self.admitted(
+            id,
+            |draft| plan_add(draft, expected_list_hash, candidate, after_id),
+            || {
+                Ok(self.store.add_note(
+                    id,
+                    expected_list_hash,
+                    note_type,
+                    title,
+                    &body,
+                    after_id,
+                )?)
+            },
+        )?;
         self.audit_note(
             "inbox.note.added",
             id,
@@ -1325,9 +1445,15 @@ impl InboxService {
             self.cap_body(&new_type, body.len())?;
         }
         let ctx = note_ctx(actor, confirmed_categories(note_id, &screened.findings));
-        let (note, notes) = self
-            .store
-            .update_note_with(id, note_id, expected_hash, patch, &ctx)?;
+        let (note, notes) = self.admitted(
+            id,
+            |draft| plan_update(draft, note_id, expected_hash, &patch),
+            || {
+                Ok(self
+                    .store
+                    .update_note_with(id, note_id, expected_hash, patch.clone(), &ctx)?)
+            },
+        )?;
         self.audit_note(
             "inbox.note.updated",
             id,
@@ -1476,6 +1602,94 @@ impl InboxService {
             findings.extend(scanned("title", title, confirmed, note_id)?);
         }
         Ok(Screened { body, findings })
+    }
+
+    /// Step 4 for the dry-run (FR-05): admit `xml` as a diagram in place of
+    /// note `replaces` (keeping its title), or added last with an empty
+    /// title. The same rule as a save, Q3 included, against the current
+    /// notes; advisory, and nothing is stored.
+    pub fn dry_run_admission(
+        &self,
+        id: &str,
+        xml: &str,
+        replaces: Option<&str>,
+    ) -> Result<(), InboxServiceError> {
+        let Some(ctx) = self.brief_context() else {
+            return Ok(());
+        };
+        let body = normalize_newlines(xml);
+        self.store.with_item_lock(id, || {
+            let draft = self.parsed(id)?;
+            let before = current_notes(&draft);
+            let mut after = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
+            match replaces {
+                Some(nid) => {
+                    let note = after.iter_mut().find(|n| n.id == nid).ok_or_else(|| {
+                        InboxStoreError::NoteNotFound {
+                            id: id.to_string(),
+                            note_id: nid.to_string(),
+                        }
+                    })?;
+                    note.note_type = crate::domain::note_codec::DIAGRAM_NOTE_TYPE.to_string();
+                    note.body = body;
+                }
+                None => after.push(InboxNote {
+                    id: new_note_id(&after),
+                    note_type: crate::domain::note_codec::DIAGRAM_NOTE_TYPE.to_string(),
+                    title: String::new(),
+                    body,
+                }),
+            }
+            Ok(admit(ctx.as_ref(), id, &before, &after)?)
+        })
+    }
+
+    /// Run `write` admitted (FR-09). Under the item's note gate, step 4 runs
+    /// inside the item lock against the notes `plan` makes of the current
+    /// draft; `write` then commits through the store, still under the gate,
+    /// so no other note write lands in between. A `plan` of `None` means
+    /// the store will refuse the write (a stale hash, an unknown note), so
+    /// there is nothing to admit. Without a context every write is admitted.
+    fn admitted<T>(
+        &self,
+        id: &str,
+        plan: impl FnOnce(&InboxDraft) -> Option<Vec<InboxNote>>,
+        write: impl FnOnce() -> Result<T, InboxServiceError>,
+    ) -> Result<T, InboxServiceError> {
+        let Some(ctx) = self.brief_context() else {
+            return write();
+        };
+        let gate = self.note_gate(id);
+        let _held = self.enter_gate(&gate);
+        self.store
+            .with_item_lock(id, || -> Result<(), InboxServiceError> {
+                let draft = self.parsed(id)?;
+                if let Some(after) = plan(&draft) {
+                    self.admission_hooks
+                        .admissions
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    admit(ctx.as_ref(), id, &current_notes(&draft), &after)?;
+                }
+                Ok(())
+            })?;
+        AdmissionHooks::fire(&self.admission_hooks.on_admitted);
+        write()
+    }
+
+    fn note_gate(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut gates = self.note_gates.lock().unwrap_or_else(|e| e.into_inner());
+        gates.entry(id.to_string()).or_default().clone()
+    }
+
+    fn enter_gate<'g>(&self, gate: &'g Mutex<()>) -> MutexGuard<'g, ()> {
+        match gate.try_lock() {
+            Ok(held) => held,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                AdmissionHooks::fire(&self.admission_hooks.on_gate_wait);
+                gate.lock().unwrap_or_else(|e| e.into_inner())
+            }
+        }
     }
 
     /// The body cap for `note_type`: `MAX_DIAGRAM_BYTES` for a diagram, the
@@ -2992,6 +3206,85 @@ fn resolve_generation(
             }
             .into()
         })
+}
+
+/// The notes every solution role reads now.
+fn current_notes(draft: &InboxDraft) -> Vec<InboxNote> {
+    parse_notes(&draft.body, draft.frontmatter.schema_version)
+}
+
+/// A title as the store keeps it, or `None` if the store will refuse it.
+fn stored_title(title: &str) -> Option<String> {
+    let title = title.trim().replace(['\n', '\r'], " ");
+    let len = title.chars().count();
+    (1..=MAX_TITLE_CHARS).contains(&len).then_some(title)
+}
+
+/// The notes an add of `candidate` leaves, as the store will write them (a
+/// new id is always eight characters, so the brief's length is exact).
+fn plan_add(
+    draft: &InboxDraft,
+    expected_list_hash: &str,
+    candidate: InboxNote,
+    after_id: Option<&str>,
+) -> Option<Vec<InboxNote>> {
+    let mut notes = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
+    if list_hash(&notes) != expected_list_hash {
+        return None;
+    }
+    let at = match after_id {
+        None => notes.len(),
+        Some(after) => notes.iter().position(|n| n.id == after)? + 1,
+    };
+    if !is_valid_type(&candidate.note_type) {
+        return None;
+    }
+    let note = InboxNote {
+        id: new_note_id(&notes),
+        title: stored_title(&candidate.title)?,
+        body: candidate.body.replace("\r\n", "\n"),
+        ..candidate
+    };
+    notes.insert(at, note);
+    Some(notes)
+}
+
+/// The notes an edit of `note_id` leaves, as the store will write them.
+fn plan_update(
+    draft: &InboxDraft,
+    note_id: &str,
+    expected_hash: &str,
+    patch: &NotePatch,
+) -> Option<Vec<InboxNote>> {
+    let mut notes = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
+    let note = notes.iter_mut().find(|n| n.id == note_id)?;
+    if note.hash() != expected_hash {
+        return None;
+    }
+    if let Some(t) = &patch.note_type {
+        if !is_valid_type(t) {
+            return None;
+        }
+        note.note_type = t.clone();
+    }
+    if let Some(t) = &patch.title {
+        note.title = stored_title(t)?;
+    }
+    if let Some(b) = &patch.body {
+        note.body = b.replace("\r\n", "\n");
+    }
+    Some(notes)
+}
+
+/// The notes a whole-body save leaves, unless its hash is stale.
+fn plan_save(draft: &InboxDraft, expected_hash: &str, text: &str) -> Option<Vec<InboxNote>> {
+    let current = crate::domain::model::FileRevision::of_body(&draft.body).body_hash;
+    (current == expected_hash).then(|| {
+        parse_notes(
+            &render_notes(&parse_notes(text, NOTES_SCHEMA_VERSION)),
+            NOTES_SCHEMA_VERSION,
+        )
+    })
 }
 
 fn title_from(body: &str) -> String {

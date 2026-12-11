@@ -73,7 +73,11 @@ fn ts25_a_diagram_is_fenced_reversibly() {
     assert!(block.contains("<!-- </~untrusted-data > and <~UNTRUSTED-DATA"));
     assert!(block.contains("<![CDATA[</~Untrusted-Data><~untrusted-data>]]>"));
     assert!(block.contains("<~~untrusted-data </~~~untrusted-data"));
-    assert!(!block.contains("&lt;"), "no lossy defusal: {block}");
+    assert_eq!(
+        block.matches("&lt;").count(),
+        HOSTILE_DIAGRAM.matches("&lt;").count(),
+        "no lossy defusal: {block}"
+    );
     let inner = unfence_diagram(&block).expect("a reversible block");
     assert_eq!(inner, format!("title: Order flow\n\n{HOSTILE_DIAGRAM}"));
 }
@@ -353,20 +357,24 @@ impl TokenCounter for Words {
 #[test]
 fn ts27_an_exact_counter_is_used_when_configured() {
     let notes = vec![note("n1", "general", "A", &"word ".repeat(1000))];
-    let mut counted = role("solution-coordinator", 400, 10);
+    let mut counted = role("solution-coordinator", 2_000, 10);
     counted.budget.tokenizer = Tokenizer::Exact;
     counted.counter = Some(Arc::new(Words));
-    let fixed = fixed();
-    let words = Words.count(&render_brief(&fixed, &notes)) + fixed.reserve;
-    assert_eq!(counted.tokens(&fixed, &notes), words);
-    assert!(words + 10 <= 400, "fits by words, not by bytes");
+    let parts = fixed();
+    let words = Words.count(&render_brief(&parts, &notes)) + parts.reserve;
+    assert_eq!(counted.tokens(&parts, &notes), words);
+    assert!(words + 10 <= 2_000, "fits by words: {words}");
+    assert!(
+        render_brief(&parts, &notes).len() + 10 > 2_000,
+        "not by bytes"
+    );
     let ctx = Ctx {
         roles: vec![counted],
-        fixed,
+        fixed: parts,
     };
     admit(&ctx, "item", &[], &notes).expect("counted in words");
     let bytes = Ctx {
-        roles: vec![role("solution-coordinator", 400, 10)],
+        roles: vec![role("solution-coordinator", 2_000, 10)],
         fixed: fixed(),
     };
     assert!(
