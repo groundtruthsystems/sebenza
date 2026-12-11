@@ -143,15 +143,23 @@ fn never_loads_an_external_entity() {
             let s = if content.is_null() {
                 String::new()
             } else {
-                CStr::from_ptr(content as *const c_char).to_string_lossy().into_owned()
+                CStr::from_ptr(content as *const c_char)
+                    .to_string_lossy()
+                    .into_owned()
             };
             sys::xmlFree.expect("xmlFree is set")(content.cast());
             sys::xmlFreeDoc(doc);
             s
         };
-        assert!(!text.contains("XXE-SENTINEL"), "external entity was expanded");
+        assert!(
+            !text.contains("XXE-SENTINEL"),
+            "external entity was expanded"
+        );
     }
-    assert_eq!(calls, 0, "the entity loader must not be asked for an external entity");
+    assert_eq!(
+        calls, 0,
+        "the entity loader must not be asked for an external entity"
+    );
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -168,7 +176,11 @@ fn does_not_expand_internal_entities() {
         let root = sys::xmlDocGetRootElement(doc);
         let child = (*root).children;
         assert!(!child.is_null());
-        assert_eq!((*child).type_, sys::XML_ENTITY_REF_NODE, "entity reference must stay unexpanded");
+        assert_eq!(
+            (*child).type_,
+            sys::XML_ENTITY_REF_NODE,
+            "entity reference must stay unexpanded"
+        );
         sys::xmlFreeDoc(doc);
     }
 }

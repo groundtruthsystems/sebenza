@@ -2,13 +2,14 @@
 
 ## Backend — Rust
 
-Rust 1.85+ (2024 edition), Cargo workspace, three crates:
+Rust 1.85+ (2024 edition), Cargo workspace, four crates:
 
 | Crate | Path | Role |
 |---|---|---|
 | `common` | `crates/common` | Shared library. **Ports-and-adapters**: `domain/` (config, model, events, policies), `adapters/` (git, tmux, fs, docker, `claude_cli`, `codex_session_log`, `agent_runtime`, hooks, registries), `services/` (orchestration logic). |
 | `sebenza-server` | `crates/sebenza-server` | axum 0.8 HTTP/WebSocket daemon. Default `127.0.0.1:5111` — loopback by default because most routes are unauthenticated; `--host` / `$SEBENZA_HOST` opts into other interfaces. Binary `sebenza-server`. |
 | `sebenza-cli` | `crates/sebenza-cli` | clap 4 all-HTTP client. Binary `sebenza-cli`. |
+| `libxml2-sys` | `crates/libxml2-sys` | Static FFI bindings to the vendored libxml2 (XML Schema validation for diagram notes). |
 
 **Key crates.** tokio (full), axum (ws), tower-http, `rust-embed` (embeds the SPA into the server
 binary), reqwest (rustls), `portable-pty`, serde / serde_json / serde_yaml, indexmap
@@ -35,6 +36,15 @@ wrapper in `frontend/src/lib/api.ts`.
 
 - Rust: `cargo test` — inline `#[cfg(test)] mod tests` colocated in the module under test.
 - Frontend: `npm test` (vitest) + Testing Library — `*.test.ts` / `*.test.tsx` colocated.
+
+**Vendored libxml2 (2026-12-11, track `bpmn_diagram_notes_20261210`).** A fourth crate,
+`libxml2-sys` (`crates/libxml2-sys`), builds libxml2 2.15.4 from `vendor/libxml2` with the
+`cmake` crate and links it statically. zlib, iconv, lzma, ICU, HTTP, catalogs, XInclude, HTML
+and modules are off. It exists because no mature pure-Rust XML Schema validator exists, and
+the `libxml` crate links only a system libxml2 and does not expose `XML_PARSE_NONET`. Parsing
+must use `HARDENED_PARSE_OPTIONS`; a system libxml2 is never linked. Building it needs a C
+compiler and `cmake`, which CI already installs for `aws-lc-sys`. The CI job `libxml2-link`
+checks the static link on all three release targets. See `vendor/libxml2/VENDORED.md`.
 
 ## External dependencies
 
