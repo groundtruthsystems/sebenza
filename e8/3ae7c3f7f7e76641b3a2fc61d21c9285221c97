@@ -3,3 +3,9 @@ TS-43 PASSED: 'libxml2 static link' on x86_64-unknown-linux-gnu, aarch64-unknown
 TS-42 CI half PASSED: job 'cargo audit' passes (0 vulnerabilities).
 Also green: Rust (cargo test --workspace), Frontend, Skills plugin (python).
 First run 48888346627 at 7642b31 failed only on aarch64-apple-darwin: a false positive. otool -L prints the binary's own path, containing libxml2_sys, first; the only dependency was libSystem. Fixed by e83ae7c (skip the header line).
+
+Phase checkpoint: phase-1 (2026-12-11).
+Automated: local final run at 7642b31 (cargo test --workspace exit 0; frontend tsc clean, 77 files / 786 tests, build ok; cargo audit exit 0), and PR #25 CI run 48889032566 at e83ae7c: all 7 jobs green (Rust, Frontend, Skills, cargo audit, libxml2 static link on x86_64 Linux, aarch64 Linux, aarch64 macOS).
+Coverage: phase-1 changed only libxml2-sys (its own tests), the vendored source, Cargo files and CI; phase-10 added tests only (a995bb2, 0cdbfed) and dependency/CI updates (bc3b373, d0cd4f2, e83ae7c).
+Manual verification (for the operator's end review): open PR #25's checks; all green. TS-64 checked by the operator in bpmn.io.
+Operator confirmation: 'everything is in doing so needs to be completed' and 'So go ahead run the final checks' (chat, 2026-12-11).
