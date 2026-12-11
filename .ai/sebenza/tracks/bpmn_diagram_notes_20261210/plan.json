@@ -381,7 +381,7 @@
     {
       "id": "phase-6",
       "name": "Daemon: brief admission and fenced inclusion",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -461,9 +461,11 @@
           "id": "phase-6-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "ad0f3e9"
         }
-      ]
+      ],
+      "checkpoint_sha": "ad0f3e9"
     },
     {
       "id": "phase-7",
