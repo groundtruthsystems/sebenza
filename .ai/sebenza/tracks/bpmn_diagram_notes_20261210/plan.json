@@ -115,7 +115,8 @@
           "status": "blocked",
           "files": [
             "crates/sebenza-server/src/services/role_runner/**",
-            "crates/common/src/config/**"
+            "crates/common/src/config.rs",
+            "crates/common/src/domain/factory.rs"
           ],
           "request": {
             "request_id": "01M9JRD909E58EJZA9EP40BR0M",
@@ -393,7 +394,8 @@
           "status": "backlog",
           "files": [
             "crates/common/src/services/**",
-            "crates/common/src/config/**",
+            "crates/common/src/config.rs",
+            "crates/common/src/domain/factory.rs",
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/src/services/**"
           ]
