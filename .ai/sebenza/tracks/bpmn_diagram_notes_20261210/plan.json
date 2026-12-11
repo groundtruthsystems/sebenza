@@ -5,7 +5,7 @@
     {
       "id": "phase-1",
       "name": "Spike: vendored libxml2 static link",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -42,24 +42,27 @@
           "id": "phase-1-task-3",
           "name": "Execute test scenarios TS-43..TS-43",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "blocked",
+          "status": "done",
           "test_scenarios": [
             "TS-43"
           ],
-          "blocked_reason": "TS-43 needs the libxml2-link CI job on all three release targets; the operator chose to run it and paste the result (request 01M9JQ32VCZZV8J9P7R0E0T2ZX).",
+          "blocked_reason": null,
           "request": {
             "request_id": "01M9JQ32VCZZV8J9P7R0E0T2ZX",
             "status": "resolved",
             "raised_at": "2026-12-11T14:11:09Z"
-          }
+          },
+          "commit_sha": "e83ae7c"
         },
         {
           "id": "phase-1-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "e83ae7c"
         }
-      ]
+      ],
+      "checkpoint_sha": "e83ae7c"
     },
     {
       "id": "phase-2",
@@ -670,14 +673,14 @@
     {
       "id": "phase-10",
       "name": "Final verification",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-10-task-1",
           "name": "Static and benchmark checks",
           "description": "Run the manifest, pin and benchmark checks and record the timings.",
-          "status": "doing",
+          "status": "done",
           "test_scenarios": [
             "TS-40",
             "TS-41",
@@ -688,7 +691,8 @@
             "request_id": "01M9KH303CP5X9KMWQAYFS8TYV",
             "status": "resolved",
             "raised_at": "2026-12-11T21:45:29Z"
-          }
+          },
+          "commit_sha": "d0cd4f2"
         },
         {
           "id": "phase-10-task-2",
@@ -710,15 +714,18 @@
           "id": "phase-10-task-3",
           "name": "Re-run the whole test plan",
           "description": "Re-run every scenario against the finished feature and close any traceability gap.",
-          "status": "doing"
+          "status": "done",
+          "commit_sha": "7642b31"
         },
         {
           "id": "phase-10-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "e83ae7c"
         }
-      ]
+      ],
+      "checkpoint_sha": "e83ae7c"
     }
   ]
 }
