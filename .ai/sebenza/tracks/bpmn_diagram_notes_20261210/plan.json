@@ -694,16 +694,17 @@
           "id": "phase-10-task-2",
           "name": "Manual portability check",
           "description": "Open an FR-02 export in bpmn.io and Camunda Modeler and record the result.",
-          "status": "blocked",
+          "status": "done",
           "test_scenarios": [
             "TS-64"
           ],
           "request": {
             "request_id": "01M9KH3HA8BY7STB76FWW7FF4G",
-            "status": "open",
+            "status": "resolved",
             "raised_at": "2026-12-11T21:45:47Z"
           },
-          "blocked_reason": "TS-64 is a manual check by the operator in bpmn.io and Camunda Modeler; waiting for their recorded result."
+          "blocked_reason": null,
+          "commit_sha": "a566763"
         },
         {
           "id": "phase-10-task-3",
