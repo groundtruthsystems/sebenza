@@ -4,3 +4,8 @@ Automated command: cargo test --workspace && (cd frontend && npm run check && CI
 Result: Run in a clean detached worktree. Rust at a876f54: common 636 passed/1 ignored, bpmn_validator 16, content_scan 2, libxml2-sys 8, cli 101, server 588 passed/3 ignored; cargo exit 0. bpmn_validator re-run at a566763: 16 passed. Frontend at 89f0624: tsc clean; vitest 75 files / 781 tests passed in 3 of 3 runs (the earlier NoteVersions timeout was fixed by 4d9299c).
 Manual verification (for the operator's end review): sebenza-cli inbox diagram validate <item> crates/common/tests/fixtures/bpmn/fr02_complete.bpmn: confirm 'valid'; repeat with a file containing a DOCTYPE: confirm dtd_forbidden; with a file over 128 KiB: confirm too_large.
 Operator confirmation: 'everything is in doing so needs to be completed' (chat, 2026-12-11), after 'do it all and I will review at the end'.
+
+phase-10-task-2 'Manual portability check' (TS-64), 2026-12-11.
+File: frontend/src/lib/diagram/bpmn/fixtures/fr02_editor.bpmn (editor-generated FR-02 diagram: pool, 2 lanes, start, user task, service task, exclusive and parallel gateway, intermediate throw, end, 6 sequence flows).
+Result: PASSED on the operator's report. Inbox answer to 01M9KH3HA8BY7STB76FWW7FF4G: 'It worked'; in chat: 'ok it loaded'.
+Not provided: tool versions and screenshots, which TS-64's evidence column asks for. Recorded as reported.
