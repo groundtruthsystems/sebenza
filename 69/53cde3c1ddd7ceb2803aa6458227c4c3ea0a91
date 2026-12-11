@@ -15,3 +15,10 @@ Automated command: cargo test --workspace && (cd frontend && npm run check && CI
 Result: Run in a clean detached worktree. Rust at a876f54: common 636 passed/1 ignored, bpmn_validator 16, content_scan 2, libxml2-sys 8, cli 101, server 588 passed/3 ignored; cargo exit 0. bpmn_validator re-run at a566763: 16 passed. Frontend at 89f0624: tsc clean; vitest 75 files / 781 tests passed in 3 of 3 runs (the earlier NoteVersions timeout was fixed by 4d9299c).
 Manual verification (for the operator's end review): Replace a diagram note twice, then sebenza-cli inbox diagram versions <item> <note>: confirm contiguous versions; GET a version with the operator token returns the body; an unconfirmed flagged version shows status withheld with no body.
 Operator confirmation: 'everything is in doing so needs to be completed' (chat, 2026-12-11), after 'do it all and I will review at the end'.
+
+phase-10-task-3 traceability (2026-12-11): TS-78..TS-81 are in test-plan.md but in no task's test_scenarios (added after plan approval with the Q7 rule; no plan edit made). Run here: cargo test --workspace ts78_/ts79_/ts80_/ts81_ -> all ok:
+TS-78: history_tests ts78_a_confirmed_add_keeps_its_body_when_replaced, ts78_an_uncommitted_confirmation_marker_does_not_count, ts78_a_note_added_by_a_confirmed_save_is_kept_when_replaced; inbox_routes diagram_tests ts78_ts80_confirmed_adds_are_kept_and_withheld_versions_say_so.
+TS-79: ts79_a_confirmed_replace_keeps_its_body_through_later_replaces.
+TS-80: ts80_an_unconfirmed_hit_is_withheld_and_numbering_stays_contiguous; ts78_ts80 route test.
+TS-81: ts81_a_confirmation_that_does_not_match_the_saved_body_has_no_effect.
+Traceability: 89 scenarios in test-plan.md; 80 claimed by done tasks; TS-78..81 evidenced here; TS-40..42 (phase-10-task-1, blocked on the TS-42 audit decision), TS-43 (phase-1-task-3, waiting for the operator's CI run), TS-64 (phase-10-task-2, operator manual check) still open.
