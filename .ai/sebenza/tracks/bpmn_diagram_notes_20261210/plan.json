@@ -391,7 +391,7 @@
           "id": "phase-6-task-2",
           "name": "Move fence and render_brief into common",
           "description": "Move fence() with a reversible diagram mode and a pure render_brief into common, with goldens proving existing prompts are byte-identical.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/brief.rs",
             "crates/common/src/services/**",
@@ -401,13 +401,14 @@
           ],
           "depends_on": [
             "phase-6-task-1"
-          ]
+          ],
+          "commit_sha": "3ba656c"
         },
         {
           "id": "phase-6-task-3",
           "name": "Add RoleBudget and BriefAdmission",
           "description": "Add optional role budget keys with defaults, BriefContext injection and admission in the transaction and at dispatch.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/**",
             "crates/common/src/config.rs",
