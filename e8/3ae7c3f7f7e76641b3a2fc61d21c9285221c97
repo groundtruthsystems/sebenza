@@ -1,0 +1,5 @@
+CI evidence, PR #25 run 48889032566 at e83ae7c (https://github.com/groundtruthsystems/sebenza/actions/runs/48889032566), 2026-12-11: all 7 jobs pass.
+TS-43 PASSED: 'libxml2 static link' on x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu and aarch64-apple-darwin: FFI smoke tests pass; no test binary loads libxml2, zlib, lzma, iconv or ICU dynamically; libxml2 symbols present.
+TS-42 CI half PASSED: job 'cargo audit' passes (0 vulnerabilities).
+Also green: Rust (cargo test --workspace), Frontend, Skills plugin (python).
+First run 48888346627 at 7642b31 failed only on aarch64-apple-darwin: a false positive. otool -L prints the binary's own path, containing libxml2_sys, first; the only dependency was libSystem. Fixed by e83ae7c (skip the header line).
