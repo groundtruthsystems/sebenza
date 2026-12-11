@@ -197,7 +197,7 @@
         {
           "id": "phase-4-task-1",
           "name": "Write pipeline tests",
-          "description": "Write failing tests with hostile and valid corpora for steps 0\u20133, the body limit and the dry-run route.",
+          "description": "Write failing tests with hostile and valid corpora for steps 0–3, the body limit and the dry-run route.",
           "status": "done",
           "files": [
             "crates/common/src/bpmn/**",
@@ -422,7 +422,7 @@
           "id": "phase-6-task-4",
           "name": "Execute test scenarios TS-12..TS-74",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "done",
+          "status": "blocked",
           "test_scenarios": [
             "TS-12",
             "TS-13",
@@ -439,7 +439,12 @@
             "TS-70",
             "TS-74"
           ],
-          "commit_sha": "20eb7da"
+          "blocked_reason": "TS-14 over HTTP returns 500 instead of 422 item_budget_exceeded and TS-35 is partial: the fixes are in crates/sebenza-server/src/inbox_routes.rs, which no open task may edit. Plan revision requested.",
+          "request": {
+            "request_id": "01M9K0HTVH4MSYE0KZWPBB4KS4",
+            "status": "open",
+            "raised_at": "2026-12-11T16:56:30Z"
+          }
         },
         {
           "id": "phase-6-task-5",
