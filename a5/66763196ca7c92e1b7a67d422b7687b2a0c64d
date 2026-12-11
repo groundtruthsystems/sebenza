@@ -11,3 +11,5 @@ Result: PASSED on the operator's report. Inbox answer to 01M9KH3HA8BY7STB76FWW7F
 Not provided: tool versions and screenshots, which TS-64's evidence column asks for. Recorded as reported.
 
 Correction (2026-12-11): the operator checked bpmn.io only (latest demo.bpmn.io; it loaded). They have no access to Camunda Modeler, so TS-64's Camunda half was NOT run.
+
+Operator decision (2026-12-11): TS-64 and AC-10 amended to bpmn.io only (commit 7642b31). TS-64 PASSED as amended: the FR-02 export loaded in the latest bpmn.io.
