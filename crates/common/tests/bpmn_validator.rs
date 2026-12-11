@@ -377,7 +377,11 @@ fn ts07_wrong_kind_or_out_of_scope_references_are_di_wrong_type() {
         MINIMAL,
         "<bpmndi:BPMNEdge id=\"Bad_di\" bpmnElement=\"Task_1\"><di:waypoint x=\"1\" y=\"1\" /><di:waypoint x=\"2\" y=\"2\" /></bpmndi:BPMNEdge>",
     );
-    let other_process = MINIMAL
+    // A collaboration draws only its participants' processes; Process_2 is
+    // no participant's, so its task is outside the plane. (Two processes
+    // without a collaboration have no single plane target at all, which
+    // is di_unsupported_plane.)
+    let other_process = FR02
         .replacen(
             "<bpmndi:BPMNDiagram",
             "<bpmn:process id=\"Process_2\" isExecutable=\"false\"><bpmn:task id=\"Task_9\" /></bpmn:process>\n  <bpmndi:BPMNDiagram",
