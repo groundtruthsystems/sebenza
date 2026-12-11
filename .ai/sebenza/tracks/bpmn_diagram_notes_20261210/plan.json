@@ -709,7 +709,7 @@
           "id": "phase-10-task-3",
           "name": "Re-run the whole test plan",
           "description": "Re-run every scenario against the finished feature and close any traceability gap.",
-          "status": "backlog"
+          "status": "doing"
         },
         {
           "id": "phase-10-task-4",
