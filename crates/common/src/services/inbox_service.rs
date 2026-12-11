@@ -5941,3 +5941,935 @@ mod resolution_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod history_tests {
+    //! Note history and the write transaction (track
+    //! `bpmn_diagram_notes_20261210`, phase 5): durable `note_version`
+    //! events, commit chains, generations, withheld bodies and no-ops.
+    //! TS-16, TS-16b, TS-16c, TS-17, TS-18, TS-18a, TS-18b, TS-22, TS-65,
+    //! TS-72, TS-73, TS-77 at the service level; the routes are tested in
+    //! `inbox_routes::diagram_tests`.
+
+    use super::*;
+    use crate::adapters::inbox_store::{Fault, NotePatch};
+    use crate::domain::note_codec::{InboxNote, list_hash, render_notes};
+    use crate::domain::note_history::{NOTE_VERSION_TYPE, NoteVersionKind};
+    use sha2::{Digest, Sha256};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Barrier, Mutex};
+
+    const MINIMAL: &str = include_str!("../../tests/fixtures/bpmn/minimal.bpmn");
+
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Default)]
+    struct Captured(Mutex<Vec<AuditRecord>>);
+
+    impl AuditSink for Captured {
+        fn record(&self, r: &AuditRecord) {
+            self.0.lock().unwrap().push(r.clone());
+        }
+    }
+
+    struct Fx {
+        svc: InboxService,
+        base: PathBuf,
+        audit: Arc<Captured>,
+    }
+
+    fn open(base: &Path) -> Fx {
+        let audit = Arc::new(Captured::default());
+        let svc = InboxService::new(
+            InboxStore::with_dir(base.join("inbox")),
+            ProjectsRegistry::with_file(base.join("projects.json")),
+        )
+        .with_audit_sink(audit.clone());
+        Fx {
+            svc,
+            base: base.to_path_buf(),
+            audit,
+        }
+    }
+
+    fn fixture() -> Fx {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!(
+            "sebenza-inbox-history-{}-{}",
+            std::process::id(),
+            n
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("temp base");
+        open(&base)
+    }
+
+    /// The same store opened by a fresh service: a daemon restart.
+    fn restart(f: &Fx) -> Fx {
+        open(&f.base)
+    }
+
+    fn draft_path(f: &Fx, id: &str) -> PathBuf {
+        f.base.join("inbox").join(format!("{id}.md"))
+    }
+
+    fn log_path(f: &Fx, id: &str) -> PathBuf {
+        f.base.join("inbox").join(format!("{id}.events.jsonl"))
+    }
+
+    fn raw(p: &Path) -> Vec<u8> {
+        std::fs::read(p).unwrap_or_default()
+    }
+
+    fn version_lines(f: &Fx, id: &str) -> Vec<serde_json::Value> {
+        String::from_utf8_lossy(&raw(&log_path(f, id)))
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|v| v["type"] == NOTE_VERSION_TYPE)
+            .collect()
+    }
+
+    fn operator() -> NoteActor {
+        NoteActor {
+            caller: None,
+            confirmed: false,
+        }
+    }
+
+    fn note(f: &Fx, id: &str, nid: &str) -> InboxNote {
+        f.svc
+            .notes(id)
+            .unwrap()
+            .0
+            .into_iter()
+            .find(|n| n.id == nid)
+            .unwrap_or_else(|| panic!("no note {nid}"))
+    }
+
+    fn add(f: &Fx, id: &str, note_type: &str, title: &str, body: &str) -> InboxNote {
+        let (_, lh) = f.svc.notes(id).unwrap();
+        f.svc
+            .add_note(id, &None, &lh, note_type, title, body, None)
+            .expect("add")
+            .0
+    }
+
+    fn replace_as(
+        f: &Fx,
+        id: &str,
+        nid: &str,
+        body: &str,
+        actor: &NoteActor,
+    ) -> Result<NoteWritten, InboxServiceError> {
+        let current = note(f, id, nid);
+        f.svc.update_note_as(
+            id,
+            actor,
+            nid,
+            &current.hash(),
+            NotePatch {
+                body: Some(body.to_string()),
+                ..Default::default()
+            },
+        )
+    }
+
+    fn replace(f: &Fx, id: &str, nid: &str, body: &str) -> Result<NoteWritten, InboxServiceError> {
+        replace_as(f, id, nid, body, &operator())
+    }
+
+    fn delete(f: &Fx, id: &str, nid: &str) -> Result<Vec<InboxNote>, InboxServiceError> {
+        let (_, lh) = f.svc.notes(id).unwrap();
+        f.svc.delete_note(id, &None, nid, &lh)
+    }
+
+    fn versions(f: &Fx, id: &str, nid: &str) -> Vec<(u32, NoteVersionKind)> {
+        f.svc
+            .note_versions(id, nid, None)
+            .expect("versions")
+            .versions
+            .iter()
+            .map(|v| (v.version, v.kind))
+            .collect()
+    }
+
+    fn body_hash_of(f: &Fx, id: &str) -> String {
+        match f.svc.get(id).unwrap().0 {
+            InboxDraftView::Parsed(d) => {
+                crate::domain::model::FileRevision::of_body(&d.body).body_hash
+            }
+            InboxDraftView::Raw { .. } => panic!("parsed"),
+        }
+    }
+
+    fn draft_body(f: &Fx, id: &str) -> String {
+        match f.svc.get(id).unwrap().0 {
+            InboxDraftView::Parsed(d) => d.body,
+            InboxDraftView::Raw { .. } => panic!("parsed"),
+        }
+    }
+
+    fn sha256_of(n: &InboxNote) -> String {
+        let mut h = Sha256::new();
+        h.update(n.note_type.as_bytes());
+        h.update(b"\n");
+        h.update(n.title.as_bytes());
+        h.update(b"\n");
+        h.update(n.body.as_bytes());
+        hex::encode(h.finalize())
+    }
+
+    fn fake_ssn() -> String {
+        format!("{}-{}-{}", "000", "00", "0000")
+    }
+
+    fn fake_token() -> String {
+        format!("ghp_{}", "TEST".repeat(10))
+    }
+
+    /// Writes `extra` into the draft without the pipeline: the test hook
+    /// for a note stored before the scan existed.
+    fn seed_legacy(f: &Fx, id: &str, extra: &[InboxNote]) {
+        let mut notes = f.svc.notes(id).unwrap().0;
+        notes.extend_from_slice(extra);
+        f.svc
+            .store()
+            .force_write_body(id, &render_notes(&notes))
+            .expect("seed");
+    }
+
+    fn legacy(nid: &str, body: &str) -> InboxNote {
+        InboxNote {
+            id: nid.to_string(),
+            note_type: "general".to_string(),
+            title: "Legacy".to_string(),
+            body: body.to_string(),
+        }
+    }
+
+    // TS-16: a failed note_version append aborts the write; the draft is
+    // byte-equal and no event is written.
+    #[test]
+    fn ts16_a_failed_append_aborts_the_write() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "one");
+        let (draft, log) = (raw(&draft_path(&f, &id)), raw(&log_path(&f, &id)));
+        f.svc.store().test_hooks().fail_next(Fault::AppendFails);
+        assert!(replace(&f, &id, &n.id, "two").is_err());
+        f.svc.store().test_hooks().fail_next(Fault::AppendFails);
+        assert!(delete(&f, &id, &n.id).is_err());
+        assert_eq!(raw(&draft_path(&f, &id)), draft, "draft byte-equal");
+        assert_eq!(raw(&log_path(&f, &id)), log, "no event");
+        assert_eq!(note(&f, &id, &n.id).body, "one");
+    }
+
+    // TS-16b: a draft write that fails after the append leaves only an
+    // uncommitted entry: never listed or fetchable, also after a restart;
+    // the retry commits as the next version, and a committed delete is
+    // listed. Covers replace, delete, delete of the last note `n1`, and a
+    // 2-note save_body (whole and partly appended).
+    #[test]
+    fn ts16b_uncommitted_entries_are_never_listed() {
+        #[derive(Clone, Copy, Debug)]
+        enum Op {
+            Replace,
+            Delete,
+            DeleteLast,
+            SaveBody(Fault),
+        }
+        for op in [
+            Op::Replace,
+            Op::Delete,
+            Op::DeleteLast,
+            Op::SaveBody(Fault::DraftWriteFails),
+            Op::SaveBody(Fault::PartialAppend),
+        ] {
+            let f = fixture();
+            let id = f.svc.create("Idea").unwrap().id;
+            let a = add(&f, &id, "general", "A", "alpha");
+            let b = add(&f, &id, "general", "B", "beta");
+            if let Op::DeleteLast = op {
+                delete(&f, &id, &a.id).unwrap();
+                delete(&f, &id, &b.id).unwrap();
+            }
+            let run = |f: &Fx| -> Result<(), InboxServiceError> {
+                match op {
+                    Op::Replace => replace(f, &id, &a.id, "alpha 2").map(|_| ()),
+                    Op::Delete => delete(f, &id, &a.id).map(|_| ()),
+                    Op::DeleteLast => delete(f, &id, "n1").map(|_| ()),
+                    Op::SaveBody(_) => {
+                        let mut notes = f.svc.notes(&id).unwrap().0;
+                        for n in notes.iter_mut().filter(|n| n.id != "n1") {
+                            n.body.push_str(" 2");
+                        }
+                        let hash = body_hash_of(f, &id);
+                        f.svc
+                            .save_body_as(&id, &operator(), &hash, &render_notes(&notes))
+                            .map(|_| ())
+                    }
+                }
+            };
+            // The recreated `n1` starts generation 2, so its first one is
+            // named explicitly.
+            let (target, generation) = match op {
+                Op::DeleteLast => ("n1".to_string(), Some(1)),
+                _ => (a.id.clone(), None),
+            };
+            let listed = |f: &Fx| -> Vec<(u32, NoteVersionKind)> {
+                f.svc
+                    .note_versions(&id, &target, generation)
+                    .map(|l| l.versions.iter().map(|v| (v.version, v.kind)).collect())
+                    .unwrap_or_default()
+            };
+            let before_versions = listed(&f);
+            let before_deleted = f.svc.deleted_notes(&id).unwrap();
+            let draft = raw(&draft_path(&f, &id));
+            let fault = match op {
+                Op::SaveBody(fault) => fault,
+                _ => Fault::DraftWriteFails,
+            };
+            let attempts = version_lines(&f, &id).len();
+            f.svc.store().test_hooks().fail_next(fault);
+            assert!(run(&f).is_err(), "{op:?}");
+            assert_eq!(raw(&draft_path(&f, &id)), draft, "{op:?}: draft unchanged");
+            assert!(
+                version_lines(&f, &id).len() > attempts,
+                "{op:?}: the attempt reached the log"
+            );
+
+            let f = restart(&f);
+            assert_eq!(listed(&f), before_versions, "{op:?}");
+            let next = before_versions.len() as u32 + 1;
+            assert!(
+                matches!(
+                    f.svc.note_version(&id, &target, generation, next),
+                    Err(InboxServiceError::VersionNotFound { .. })
+                ),
+                "{op:?}: the uncommitted entry is not fetchable"
+            );
+            assert_eq!(f.svc.deleted_notes(&id).unwrap(), before_deleted, "{op:?}");
+
+            run(&f).unwrap();
+            let after = listed(&f);
+            assert_eq!(after.len() as u32, next, "{op:?}: {after:?}");
+            assert_eq!(after.last().unwrap().0, next, "{op:?}: the next version");
+            if matches!(op, Op::Delete | Op::DeleteLast) {
+                let deleted = f.svc.deleted_notes(&id).unwrap();
+                assert!(
+                    deleted.iter().any(|d| d.note_id == target),
+                    "{op:?}: a committed delete is listed: {deleted:?}"
+                );
+            }
+            if let Op::SaveBody(_) = op {
+                assert_eq!(versions(&f, &id, &b.id).len(), 1, "{op:?}: both notes");
+            }
+        }
+    }
+
+    // TS-16c: a torn final line gets a newline before the next append; the
+    // torn line is skipped, the new event parses and numbering continues.
+    #[test]
+    fn ts16c_a_torn_tail_is_terminated_before_the_next_append() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "one");
+        replace(&f, &id, &n.id, "two").unwrap();
+        let torn = r#"{"schema_version":1,"type":"note_version","note_id":"#;
+        {
+            use std::io::Write;
+            let mut log = std::fs::OpenOptions::new()
+                .append(true)
+                .open(log_path(&f, &id))
+                .unwrap();
+            log.write_all(torn.as_bytes()).unwrap();
+        }
+        replace(&f, &id, &n.id, "three").unwrap();
+        let text = String::from_utf8(raw(&log_path(&f, &id))).unwrap();
+        assert!(text.contains(&format!("{torn}\n")), "newline added first");
+        let last = text.lines().last().unwrap();
+        let v: serde_json::Value = serde_json::from_str(last).expect("new event parses");
+        assert_eq!(v["type"], NOTE_VERSION_TYPE);
+        assert_eq!(
+            versions(&f, &id, &n.id),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Replaced)
+            ]
+        );
+        assert_eq!(
+            f.svc
+                .note_version(&id, &n.id, None, 2)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some("two")
+        );
+    }
+
+    // TS-17: a diagram and a text note, each replaced twice by different
+    // callers: versions 1 and 2 hold the prior bodies and the actor; the
+    // SHA-1 is the audit's hash_before and the SHA-256 is over the same
+    // bytes.
+    #[test]
+    fn ts17_versions_hold_prior_bodies_and_the_actor() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let renamed = |s: &str| MINIMAL.replacen("Review request", s, 1);
+        for (note_type, first, second, third) in [
+            (
+                "diagram",
+                MINIMAL.to_string(),
+                renamed("Check"),
+                renamed("Approve"),
+            ),
+            (
+                "general",
+                "one".to_string(),
+                "two".to_string(),
+                "three".to_string(),
+            ),
+        ] {
+            let n = add(&f, &id, note_type, "Flow", &first);
+            let mut prior = vec![note(&f, &id, &n.id)];
+            for (caller, body) in [("ui", &second), ("cli", &third)] {
+                let actor = NoteActor {
+                    caller: Some(caller.to_string()),
+                    confirmed: false,
+                };
+                replace_as(&f, &id, &n.id, body, &actor).expect("replace");
+                prior.push(note(&f, &id, &n.id));
+            }
+            let listed = f.svc.note_versions(&id, &n.id, None).unwrap().versions;
+            assert_eq!(listed.len(), 2, "{note_type}");
+            let audits: Vec<AuditRecord> = f
+                .audit
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| {
+                    r.action == "inbox.note.updated" && r.note_id.as_deref() == Some(n.id.as_str())
+                })
+                .cloned()
+                .collect();
+            for (i, caller) in ["ui", "cli"].iter().enumerate() {
+                let v = &listed[i];
+                assert_eq!(v.version, i as u32 + 1);
+                assert_eq!(v.kind, NoteVersionKind::Replaced);
+                assert_eq!(v.caller.as_deref(), Some(*caller));
+                assert_eq!(v.author, AuthorKind::Operator);
+                assert_eq!(v.note_hash, prior[i].hash());
+                assert_eq!(
+                    v.note_hash.as_str(),
+                    audits[i].hash_before.as_deref().unwrap()
+                );
+                assert_eq!(v.sha256, sha256_of(&prior[i]));
+                assert_eq!(v.bytes, prior[i].body.len());
+                let fetched = f.svc.note_version(&id, &n.id, None, v.version).unwrap();
+                assert_eq!(fetched.body.as_deref(), Some(prior[i].body.as_str()));
+                assert_eq!(fetched.note_type, note_type);
+            }
+        }
+    }
+
+    // TS-18a: a replace refused by a stale hash, by validation or by the
+    // scan writes no event.
+    #[test]
+    fn ts18a_a_refused_replace_writes_no_event() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let d = add(&f, &id, "diagram", "Flow", MINIMAL);
+        let t = add(&f, &id, "general", "T", "text");
+        let log = raw(&log_path(&f, &id));
+        let stale = f.svc.update_note_as(
+            &id,
+            &operator(),
+            &t.id,
+            "0000000000000000000000000000000000000000",
+            NotePatch {
+                body: Some("new".into()),
+                ..Default::default()
+            },
+        );
+        assert!(matches!(
+            stale,
+            Err(InboxServiceError::Store(
+                InboxStoreError::NoteConflict { .. }
+            ))
+        ));
+        let invalid = replace(&f, &id, &d.id, "<bpmn:definitions");
+        assert!(
+            matches!(invalid, Err(InboxServiceError::Rejected { .. })),
+            "{invalid:?}"
+        );
+        let sensitive = replace(&f, &id, &t.id, &format!("patient {}", fake_ssn()));
+        assert!(
+            matches!(sensitive, Err(InboxServiceError::Sensitive { .. })),
+            "{sensitive:?}"
+        );
+        let retyped = f.svc.update_note_as(
+            &id,
+            &operator(),
+            &t.id,
+            &t.hash(),
+            NotePatch {
+                note_type: Some("diagram".into()),
+                ..Default::default()
+            },
+        );
+        assert!(
+            matches!(retyped, Err(InboxServiceError::Rejected { .. })),
+            "{retyped:?}"
+        );
+        assert_eq!(raw(&log_path(&f, &id)), log, "events.jsonl byte-equal");
+    }
+
+    // TS-18: versions 1..3: the list gives metadata only, a fetch gives one
+    // body, an unknown version is not found, and the latest is unchanged.
+    #[test]
+    fn ts18_the_list_is_metadata_and_a_fetch_is_one_body() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "v0");
+        for b in ["v1", "v2", "v3"] {
+            replace(&f, &id, &n.id, b).unwrap();
+        }
+        let latest = note(&f, &id, &n.id);
+        let listed = f.svc.note_versions(&id, &n.id, None).unwrap();
+        assert_eq!(
+            listed
+                .versions
+                .iter()
+                .map(|v| v.version)
+                .collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        let wire = serde_json::to_value(&listed.versions).unwrap();
+        assert!(!wire.to_string().contains("\"body\""), "{wire}");
+        assert_eq!(
+            f.svc
+                .note_version(&id, &n.id, None, 2)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some("v1")
+        );
+        assert!(matches!(
+            f.svc.note_version(&id, &n.id, None, 9),
+            Err(InboxServiceError::VersionNotFound { .. })
+        ));
+        assert!(matches!(
+            f.svc.note_versions(&id, "zz99", None),
+            Err(InboxServiceError::Store(
+                InboxStoreError::NoteNotFound { .. }
+            ))
+        ));
+        assert_eq!(note(&f, &id, &n.id), latest, "reads change nothing");
+    }
+
+    // TS-18b: deleting a note with 2 versions writes a final `deleted`
+    // version; versions stay listed and fetchable and the note is in the
+    // deleted list until the item is deleted, which removes the log.
+    #[test]
+    fn ts18b_a_deleted_note_keeps_its_history_until_the_item_goes() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "Gone", "v0");
+        replace(&f, &id, &n.id, "v1").unwrap();
+        replace(&f, &id, &n.id, "v2").unwrap();
+        delete(&f, &id, &n.id).unwrap();
+        assert_eq!(
+            versions(&f, &id, &n.id),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Replaced),
+                (3, NoteVersionKind::Deleted)
+            ]
+        );
+        assert_eq!(
+            f.svc
+                .note_version(&id, &n.id, None, 3)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some("v2"),
+            "delete records the final body"
+        );
+        let deleted = f.svc.deleted_notes(&id).unwrap();
+        assert_eq!(deleted.len(), 1, "{deleted:?}");
+        assert_eq!(deleted[0].note_id, n.id);
+        assert_eq!(deleted[0].generation, 1);
+        assert_eq!(deleted[0].title, "Gone");
+        assert!(
+            !draft_body(&f, &id).contains("v2"),
+            "the draft holds latest notes only"
+        );
+
+        f.svc.delete(&id, true).unwrap();
+        assert!(!log_path(&f, &id).exists(), "events.jsonl removed");
+        assert!(f.svc.note_versions(&id, &n.id, None).is_err());
+        assert!(f.svc.deleted_notes(&id).is_err());
+    }
+
+    // TS-22: re-saving identical bytes is a no-op: no event, no draft write.
+    #[test]
+    fn ts22_an_identical_resave_is_a_noop() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "diagram", "Flow", MINIMAL);
+        let t = add(&f, &id, "general", "T", "text  \n");
+        let (draft, log) = (raw(&draft_path(&f, &id)), raw(&log_path(&f, &id)));
+        let writes = f.svc.store().test_hooks().draft_writes();
+        let crlf = MINIMAL.replace('\n', "\r\n");
+        let same = replace(&f, &id, &n.id, &crlf).expect("same bytes after LF");
+        assert_eq!(same.note, n);
+        replace(&f, &id, &t.id, "text  \n").unwrap();
+        f.svc
+            .update_note_as(
+                &id,
+                &operator(),
+                &t.id,
+                &t.hash(),
+                NotePatch {
+                    note_type: Some("general".into()),
+                    title: Some("T".into()),
+                    body: None,
+                },
+            )
+            .unwrap();
+        f.svc
+            .save_body_as(
+                &id,
+                &operator(),
+                &body_hash_of(&f, &id),
+                &draft_body(&f, &id),
+            )
+            .unwrap();
+        assert_eq!(raw(&draft_path(&f, &id)), draft, "no draft write");
+        assert_eq!(raw(&log_path(&f, &id)), log, "no event");
+        assert_eq!(f.svc.store().test_hooks().draft_writes(), writes);
+    }
+
+    // TS-65: a whole-body save that changes a text note and a diagram runs
+    // the pipeline on each changed note and versions each change in one
+    // draft write; an invalid diagram refuses the whole save; an unchanged
+    // legacy note that would hit the scan does not block.
+    #[test]
+    fn ts65_a_whole_body_save_versions_each_changed_note() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let t = add(&f, &id, "general", "T", "text");
+        let d = add(&f, &id, "diagram", "Flow", MINIMAL);
+        seed_legacy(&f, &id, &[legacy("ll11", &format!("old {}", fake_ssn()))]);
+        let edit = |text: &str, xml: &str| {
+            let mut notes = f.svc.notes(&id).unwrap().0;
+            for n in notes.iter_mut() {
+                if n.id == t.id {
+                    n.body = text.to_string();
+                }
+                if n.id == d.id {
+                    n.body = xml.to_string();
+                }
+            }
+            render_notes(&notes)
+        };
+
+        let (draft, log) = (raw(&draft_path(&f, &id)), raw(&log_path(&f, &id)));
+        let bad = edit(
+            "text 2",
+            &MINIMAL.replacen("</bpmn:process>", "<bpmn:frobnicate/></bpmn:process>", 1),
+        );
+        let refused = f
+            .svc
+            .save_body_as(&id, &operator(), &body_hash_of(&f, &id), &bad);
+        match refused {
+            Err(InboxServiceError::Rejected { note_id, .. }) => {
+                assert_eq!(note_id.as_deref(), Some(d.id.as_str()))
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            raw(&draft_path(&f, &id)),
+            draft,
+            "draft byte-equal on refusal"
+        );
+        assert_eq!(raw(&log_path(&f, &id)), log);
+
+        let writes = f.svc.store().test_hooks().draft_writes();
+        let good = edit("text 2", &MINIMAL.replacen("Review request", "Check", 1));
+        f.svc
+            .save_body_as(&id, &operator(), &body_hash_of(&f, &id), &good)
+            .expect("the legacy note does not block");
+        assert_eq!(
+            f.svc.store().test_hooks().draft_writes(),
+            writes + 1,
+            "one draft write"
+        );
+        let lines = version_lines(&f, &id);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0]["write_id"], lines[1]["write_id"], "one write");
+        let ids: Vec<&str> = lines.iter().filter_map(|l| l["note_id"].as_str()).collect();
+        assert!(
+            ids.contains(&t.id.as_str()) && ids.contains(&d.id.as_str()),
+            "{ids:?}"
+        );
+        assert_eq!(
+            versions(&f, &id, "ll11"),
+            [],
+            "the unchanged note has no version"
+        );
+    }
+
+    // TS-72: legacy notes holding a secret are replaced and deleted without
+    // copying the secret into history (`withheld`); an operator-confirmed
+    // write records `sensitive_confirmed` and the category on its event.
+    #[test]
+    fn ts72_withheld_and_confirmed_versions() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let secret = fake_token();
+        seed_legacy(
+            &f,
+            &id,
+            &[
+                legacy("ll11", &format!("key {secret}")),
+                legacy("ll22", &format!("also {secret}")),
+            ],
+        );
+        let seeded = note(&f, &id, "ll11");
+        replace(&f, &id, "ll11", "clean").expect("cleanup is never blocked");
+        delete(&f, &id, "ll22").expect("cleanup is never blocked");
+        for nid in ["ll11", "ll22"] {
+            let listed = f.svc.note_versions(&id, nid, None).unwrap().versions;
+            assert_eq!(listed.len(), 1, "{nid}");
+            assert!(listed[0].withheld, "{nid}: the list shows the marker");
+            let fetched = f.svc.note_version(&id, nid, None, 1).unwrap();
+            assert_eq!(fetched.body, None, "{nid}: no body");
+            assert!(!fetched.view.note_hash.is_empty() && !fetched.view.sha256.is_empty());
+        }
+        assert_eq!(
+            f.svc
+                .note_version(&id, "ll11", None, 1)
+                .unwrap()
+                .view
+                .note_hash,
+            seeded.hash()
+        );
+        let text = String::from_utf8_lossy(&raw(&log_path(&f, &id))).to_string();
+        assert!(
+            !text.contains(&secret),
+            "raw events.jsonl lacks the legacy secret"
+        );
+        assert!(version_lines(&f, &id).iter().all(|l| l["withheld"] == true));
+
+        let c = add(&f, &id, "general", "C", "clean before");
+        let ssn = fake_ssn();
+        let confirmed = NoteActor {
+            caller: None,
+            confirmed: true,
+        };
+        let written = replace_as(&f, &id, &c.id, &format!("patient {ssn}"), &confirmed).unwrap();
+        assert!(!written.findings.is_empty());
+        let lines = version_lines(&f, &id);
+        let event = lines.last().unwrap();
+        assert_eq!(event["note_id"], c.id.as_str());
+        assert_eq!(event["sensitive_confirmed"], true, "{event}");
+        assert_eq!(
+            event["sensitive_categories"],
+            serde_json::json!(["likely_phi"]),
+            "{event}"
+        );
+        assert!(!event.to_string().contains(&ssn), "never the matched text");
+        // The confirmed body stays in history when it is superseded (Q7).
+        replace(&f, &id, &c.id, "clean after").unwrap();
+        let v2 = f.svc.note_version(&id, &c.id, None, 2).unwrap();
+        assert!(!v2.view.withheld);
+        assert_eq!(v2.body, Some(format!("patient {ssn}")));
+    }
+
+    // TS-73: deleting the last default note `n1` ends its generation and the
+    // recreated `n1` starts the next; legacy ids `deleted` and `diagram`
+    // version like any other note.
+    #[test]
+    fn ts73_generations_keep_reused_ids_apart() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        f.svc
+            .update_note_as(
+                &id,
+                &operator(),
+                "n1",
+                &note(&f, &id, "n1").hash(),
+                NotePatch {
+                    body: Some("first".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let _ = lh;
+        delete(&f, &id, "n1").unwrap();
+        assert_eq!(note(&f, &id, "n1").body, "", "n1 is recreated");
+        replace(&f, &id, "n1", "second").unwrap();
+        let current = f.svc.note_versions(&id, "n1", None).unwrap();
+        assert_eq!(current.generation, 2);
+        assert_eq!(
+            current
+                .versions
+                .iter()
+                .map(|v| (v.version, v.kind))
+                .collect::<Vec<_>>(),
+            [(1, NoteVersionKind::Replaced)]
+        );
+        assert_eq!(
+            f.svc
+                .note_version(&id, "n1", None, 1)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some(""),
+            "generation 2 starts from the recreated empty note"
+        );
+        let first_gen = f.svc.note_versions(&id, "n1", Some(1)).unwrap();
+        assert_eq!(
+            first_gen
+                .versions
+                .iter()
+                .map(|v| (v.version, v.kind))
+                .collect::<Vec<_>>(),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Deleted)
+            ]
+        );
+        assert_eq!(
+            f.svc
+                .note_version(&id, "n1", Some(1), 2)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some("first")
+        );
+        delete(&f, &id, "n1").unwrap();
+        let deleted: Vec<(String, u32)> = f
+            .svc
+            .deleted_notes(&id)
+            .unwrap()
+            .into_iter()
+            .map(|d| (d.note_id, d.generation))
+            .collect();
+        assert_eq!(deleted, [("n1".to_string(), 1), ("n1".to_string(), 2)]);
+
+        seed_legacy(&f, &id, &[legacy("deleted", "d0"), legacy("diagram", "g0")]);
+        for nid in ["deleted", "diagram"] {
+            replace(&f, &id, nid, &format!("{nid} 1")).unwrap();
+            assert_eq!(
+                versions(&f, &id, nid),
+                [(1, NoteVersionKind::Replaced)],
+                "{nid}"
+            );
+        }
+        assert_eq!(
+            f.svc.deleted_notes(&id).unwrap().len(),
+            2,
+            "legacy ids are not deletions"
+        );
+    }
+
+    // TS-77: a version list read during a concurrent replace waits for the
+    // write and sees one consistent state; a same-content write is a no-op.
+    #[test]
+    fn ts77_a_read_during_a_replace_sees_one_state() {
+        let f = Arc::new(fixture());
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "one");
+        let inside = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let (i2, r2) = (inside.clone(), release.clone());
+        f.svc.store().test_hooks().on_commit(move || {
+            i2.wait();
+            r2.wait();
+        });
+        let writer = {
+            let (f, id, nid) = (f.clone(), id.clone(), n.id.clone());
+            std::thread::spawn(move || replace(&f, &id, &nid, "two").map(|_| ()))
+        };
+        inside.wait();
+        let reader = {
+            let (f, id, nid) = (f.clone(), id.clone(), n.id.clone());
+            std::thread::spawn(move || f.svc.note_versions(&id, &nid, None))
+        };
+        release.wait();
+        writer.join().unwrap().unwrap();
+        let seen = reader.join().unwrap().unwrap();
+        assert_eq!(seen.versions.len(), 1, "the read waited for the commit");
+        assert_eq!(
+            seen.current_hash.as_deref(),
+            Some(note(&f, &id, &n.id).hash().as_str())
+        );
+        assert_eq!(seen.versions[0].note_hash, n.hash());
+
+        let log = raw(&log_path(&f, &id));
+        replace(&f, &id, &n.id, "two").unwrap();
+        assert_eq!(
+            raw(&log_path(&f, &id)),
+            log,
+            "a same-content write adds no event"
+        );
+    }
+
+    // The list hash is unchanged by reads (guards the read path's lock).
+    #[test]
+    fn version_reads_do_not_write() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "one");
+        replace(&f, &id, &n.id, "two").unwrap();
+        let (draft, log) = (raw(&draft_path(&f, &id)), raw(&log_path(&f, &id)));
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        let _ = f.svc.note_versions(&id, &n.id, None).unwrap();
+        let _ = f.svc.note_version(&id, &n.id, None, 1).unwrap();
+        let _ = f.svc.deleted_notes(&id).unwrap();
+        assert_eq!(raw(&draft_path(&f, &id)), draft);
+        assert_eq!(raw(&log_path(&f, &id)), log);
+        assert_eq!(f.svc.notes(&id).unwrap().1, lh);
+        let _ = list_hash;
+    }
+
+    // phase-4 carry-over: a diagram over 16 KiB and up to MAX_DIAGRAM_BYTES
+    // is stored; text notes keep the 16 KiB cap.
+    #[test]
+    fn the_body_cap_is_type_aware() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let open = "<bpmn:documentation>";
+        let big = MINIMAL.replacen(
+            "<bpmn:startEvent id=\"Start_1\" name=\"Request received\">",
+            &format!(
+                "<bpmn:startEvent id=\"Start_1\" name=\"Request received\">{open}{}</bpmn:documentation>",
+                "x".repeat(40 * 1024)
+            ),
+            1,
+        );
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        f.svc
+            .add_note(&id, &None, &lh, "diagram", "Big", &big, None)
+            .expect("a 40 KiB diagram is stored");
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        let text = f.svc.add_note(
+            &id,
+            &None,
+            &lh,
+            "general",
+            "Big",
+            &"x".repeat(17 * 1024),
+            None,
+        );
+        assert!(
+            matches!(text, Err(InboxServiceError::TooLarge { .. })),
+            "{text:?}"
+        );
+    }
+}

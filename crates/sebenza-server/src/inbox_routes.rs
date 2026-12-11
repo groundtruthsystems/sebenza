@@ -4957,8 +4957,6 @@ mod diagram_tests {
 
     // TS-21a (save half): a diagram of exactly MAX_DIAGRAM_BYTES is stored.
     #[tokio::test]
-    #[ignore = "blocked: InboxService::add_note caps every note body at 16 KiB \
-                (crates/common/src/services/inbox_service.rs, outside phase-4 boundaries)"]
     async fn ts21a_a_diagram_at_the_cap_is_stored() {
         let _g = PIPELINE.lock().await;
         let d = Daemon::start().await;
@@ -5156,6 +5154,17 @@ mod diagram_tests {
         .await;
         assert_eq!(code, 200, "{v}");
         assert_eq!(v["notes"][0]["id"], "aa11");
+
+        // `/deleted-notes` sits outside `/notes/{nid}`.
+        let (code, v) = d
+            .send(d.spa("GET", &format!("/api/inbox/{id}/deleted-notes"), TOKEN))
+            .await;
+        assert_eq!(code, 200, "{v}");
+        assert!(v.is_array(), "{v}");
+        let (code, _) = d
+            .send(d.spa("POST", &format!("/api/inbox/{id}/deleted-notes"), TOKEN))
+            .await;
+        assert_eq!(code, 405, "only GET");
     }
 
     // TS-22: CRLF and lone CR are stored as LF with trailing whitespace kept;
@@ -5478,10 +5487,613 @@ mod diagram_tests {
         )
         .await;
         assert!(code < 300, "{v}");
+        let log = std::fs::read_to_string(d.base.join("inbox").join(format!("{id}.events.jsonl")))
+            .unwrap();
+        assert!(
+            log.contains("\"note_version\""),
+            "the replace wrote history"
+        );
         for suffix in ["md", "events.jsonl"] {
             let p = d.base.join("inbox").join(format!("{id}.{suffix}"));
             let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600, "{suffix}");
         }
+    }
+
+    // --- Phase 5: note history routes (TS-15..TS-77) ---------------------
+
+    fn events_text(d: &Daemon, id: &str) -> String {
+        std::fs::read_to_string(d.base.join("inbox").join(format!("{id}.events.jsonl")))
+            .unwrap_or_default()
+    }
+
+    fn version_events(d: &Daemon, id: &str) -> Vec<Value> {
+        events_text(d, id)
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| v["type"] == "note_version")
+            .collect()
+    }
+
+    fn draft_bytes(d: &Daemon, id: &str) -> Vec<u8> {
+        std::fs::read(d.base.join("inbox").join(format!("{id}.md"))).unwrap()
+    }
+
+    /// PUT one note's body as `caller` (no marker when `None`).
+    async fn put_as(
+        d: &Daemon,
+        id: &str,
+        nid: &str,
+        bearer: &str,
+        caller: Option<&str>,
+        body: Value,
+    ) -> (u16, Value) {
+        let mut c = d.spa("PUT", &format!("/api/inbox/{id}/notes/{nid}"), bearer);
+        if let Some(caller) = caller {
+            c.extra.push(("x-sebenza-caller", caller.to_string()));
+        }
+        c.body = Some(body);
+        d.send(c).await
+    }
+
+    /// Replace a note's body with the control token, reading its hash first.
+    async fn replace(d: &Daemon, id: &str, nid: &str, body: &str) -> (u16, Value) {
+        let hash = note_hash(d, id, nid).await;
+        put_as(
+            d,
+            id,
+            nid,
+            TOKEN,
+            None,
+            json!({"body": body, "expectedHash": hash}),
+        )
+        .await
+    }
+
+    async fn note_hash(d: &Daemon, id: &str, nid: &str) -> Value {
+        notes(d, id).await["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == nid)
+            .unwrap_or_else(|| panic!("no note {nid}"))["hash"]
+            .clone()
+    }
+
+    async fn delete_note(d: &Daemon, id: &str, nid: &str) -> (u16, Value) {
+        let lh = notes(d, id).await["listHash"].as_str().unwrap().to_string();
+        d.send(d.spa(
+            "DELETE",
+            &format!("/api/inbox/{id}/notes/{nid}?expectedListHash={lh}"),
+            TOKEN,
+        ))
+        .await
+    }
+
+    async fn get(d: &Daemon, path: &str, bearer: &str) -> (u16, Value) {
+        d.send(d.spa("GET", path, bearer)).await
+    }
+
+    async fn versions(d: &Daemon, id: &str, nid: &str, query: &str) -> (u16, Value) {
+        get(
+            d,
+            &format!("/api/inbox/{id}/notes/{nid}/versions{query}"),
+            TOKEN,
+        )
+        .await
+    }
+
+    async fn version(d: &Daemon, id: &str, nid: &str, n: u32, bearer: &str) -> (u16, Value) {
+        get(
+            d,
+            &format!("/api/inbox/{id}/notes/{nid}/versions/{n}"),
+            bearer,
+        )
+        .await
+    }
+
+    // TS-15: a replace with a stale hash is the existing 409 and changes
+    // nothing; a retry with the fresh hash succeeds and versions the note.
+    #[tokio::test]
+    async fn ts15_a_stale_replace_conflicts_and_a_fresh_retry_succeeds() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let (_, v) = add(&d, &id, "diagram", "Flow", MINIMAL).await;
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        let first = v["note"]["hash"].clone();
+        assert_eq!(replace(&d, &id, &nid, FR02).await.0, 200);
+        let before = snapshot(&d);
+        let (code, v) = put_as(
+            &d,
+            &id,
+            &nid,
+            TOKEN,
+            None,
+            json!({"body": MINIMAL, "expectedHash": first}),
+        )
+        .await;
+        assert_eq!(code, 409, "{v}");
+        assert_eq!(v["current"]["body"], FR02, "the existing conflict body");
+        assert_eq!(snapshot(&d), before, "state unchanged");
+        let (code, v) = replace(&d, &id, &nid, MINIMAL).await;
+        assert_eq!(code, 200, "{v}");
+        let (code, listed) = versions(&d, &id, &nid, "").await;
+        assert_eq!(code, 200, "{listed}");
+        assert_eq!(listed.as_array().unwrap().len(), 2, "{listed}");
+    }
+
+    // TS-17: a diagram and a text note, each replaced twice through the UI,
+    // API and CLI paths: versions 1 and 2 hold the prior bodies and the
+    // actor; the version's SHA-1 is the audit's `hash_before`.
+    #[tokio::test]
+    async fn ts17_versions_hold_prior_bodies_and_the_actor() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let op = d.operator_token().await;
+        let id = item(&d);
+        let renamed = |s: &str| MINIMAL.replacen("Review request", s, 1);
+        let cases = [
+            (
+                "diagram",
+                [MINIMAL.to_string(), renamed("Check"), renamed("Approve")],
+                [Some("ui"), Some("cli")],
+            ),
+            (
+                "general",
+                ["one".to_string(), "two".to_string(), "three".to_string()],
+                [None, Some("cli")],
+            ),
+        ];
+        for (note_type, bodies, callers) in cases {
+            let (code, v) = add(&d, &id, note_type, "Flow", &bodies[0]).await;
+            assert_eq!(code, 201, "{v}");
+            let nid = v["note"]["id"].as_str().unwrap().to_string();
+            let mut prior = vec![v["note"]["hash"].clone()];
+            for (i, caller) in callers.iter().enumerate() {
+                let hash = prior.last().unwrap().clone();
+                let (code, v) = put_as(
+                    &d,
+                    &id,
+                    &nid,
+                    TOKEN,
+                    *caller,
+                    json!({"body": bodies[i + 1], "expectedHash": hash}),
+                )
+                .await;
+                assert_eq!(code, 200, "{v}");
+                prior.push(v["note"]["hash"].clone());
+            }
+            let (code, listed) = versions(&d, &id, &nid, "").await;
+            assert_eq!(code, 200, "{listed}");
+            let listed = listed.as_array().unwrap().clone();
+            assert_eq!(listed.len(), 2, "{note_type}: {listed:?}");
+            let audits: Vec<_> = d
+                .audit
+                .with("inbox.note.updated")
+                .into_iter()
+                .filter(|r| r.note_id.as_deref() == Some(nid.as_str()))
+                .collect();
+            for (i, caller) in callers.iter().enumerate() {
+                let v = &listed[i];
+                assert_eq!(v["version"], i as u64 + 1);
+                assert_eq!(v["kind"], "replaced");
+                assert_eq!(v["caller"].as_str(), *caller, "{v}");
+                assert_eq!(v["note_hash"], prior[i]);
+                assert_eq!(v["note_hash"].as_str(), audits[i].hash_before.as_deref());
+                assert_eq!(v["bytes"], bodies[i].len() as u64);
+                let (code, fetched) = version(&d, &id, &nid, i as u32 + 1, &op).await;
+                assert_eq!(code, 200, "{fetched}");
+                assert_eq!(fetched["body"], bodies[i].as_str(), "fetched bytes equal");
+                assert_eq!(fetched["sha256"], v["sha256"]);
+            }
+        }
+    }
+
+    // TS-18: versions 1..3: the list is metadata only, a fetch is one body,
+    // an unknown version is 404 and the latest note is unchanged.
+    #[tokio::test]
+    async fn ts18_the_list_is_metadata_and_a_fetch_is_one_body() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let op = d.operator_token().await;
+        let id = item(&d);
+        let (_, v) = add(&d, &id, "general", "T", "v0").await;
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        for b in ["v1", "v2", "v3"] {
+            assert_eq!(replace(&d, &id, &nid, b).await.0, 200);
+        }
+        let latest = notes(&d, &id).await;
+        let (code, listed) = versions(&d, &id, &nid, "").await;
+        assert_eq!(code, 200, "{listed}");
+        let rows = listed.as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|r| r["version"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        let mut keys: Vec<&String> = rows[0].as_object().unwrap().keys().collect();
+        keys.sort();
+        for want in [
+            "at",
+            "bytes",
+            "caller",
+            "duplicate",
+            "kind",
+            "note_hash",
+            "sha256",
+            "version",
+        ] {
+            assert!(keys.iter().any(|k| *k == want), "{want} missing: {keys:?}");
+        }
+        assert!(!listed.to_string().contains("\"body\""), "metadata only");
+        let (code, v) = version(&d, &id, &nid, 2, &op).await;
+        assert_eq!((code, v["body"].as_str()), (200, Some("v1")), "{v}");
+        let (code, v) = version(&d, &id, &nid, 9, &op).await;
+        assert_eq!(code, 404, "{v}");
+        let (code, v) = versions(&d, &id, "zz99", "").await;
+        assert_eq!(code, 404, "{v}");
+        assert_eq!(notes(&d, &id).await, latest, "latest unchanged");
+    }
+
+    // TS-18b: a deleted note keeps its versions and a final `deleted` one;
+    // "Deleted notes" lists it; deleting the item removes the history.
+    #[tokio::test]
+    async fn ts18b_a_deleted_note_is_listed_until_the_item_goes() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let op = d.operator_token().await;
+        let id = item(&d);
+        let (_, v) = add(&d, &id, "general", "Gone", "v0").await;
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        assert_eq!(replace(&d, &id, &nid, "v1").await.0, 200);
+        assert_eq!(replace(&d, &id, &nid, "v2").await.0, 200);
+        let (code, v) = delete_note(&d, &id, &nid).await;
+        assert_eq!(code, 200, "{v}");
+        let (code, listed) = versions(&d, &id, &nid, "").await;
+        assert_eq!(code, 200, "{listed}");
+        let kinds: Vec<&str> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["replaced", "replaced", "deleted"]);
+        let (code, v) = version(&d, &id, &nid, 3, &op).await;
+        assert_eq!((code, v["body"].as_str()), (200, Some("v2")), "{v}");
+        let (code, deleted) = get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN).await;
+        assert_eq!(code, 200, "{deleted}");
+        let row = &deleted[0];
+        assert_eq!(row["note_id"], nid.as_str());
+        assert_eq!(row["generation"], 1);
+        assert_eq!(row["title"], "Gone");
+        assert!(row["deleted_at"].is_string(), "{row}");
+
+        let (code, v) = d
+            .send(d.spa("DELETE", &format!("/api/inbox/{id}"), TOKEN))
+            .await;
+        assert_eq!(code, 200, "{v}");
+        assert_eq!(versions(&d, &id, &nid, "").await.0, 404);
+        assert_eq!(version(&d, &id, &nid, 1, &op).await.0, 404);
+        assert_eq!(
+            get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN)
+                .await
+                .0,
+            404
+        );
+        assert!(
+            !d.base
+                .join("inbox")
+                .join(format!("{id}.events.jsonl"))
+                .exists(),
+            "events.jsonl absent from disk"
+        );
+    }
+
+    // TS-18a / TS-22 / TS-77 (route side): a refused replace and a
+    // same-content PUT write no event and leave the draft as it was.
+    #[tokio::test]
+    async fn ts18a_ts22_ts77_refusals_and_identical_resaves_write_nothing() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let (_, v) = add(&d, &id, "diagram", "Flow", MINIMAL).await;
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        let hash = v["note"]["hash"].clone();
+        let (draft, log) = (draft_bytes(&d, &id), events_text(&d, &id));
+        let crlf = MINIMAL.replace('\n', "\r\n");
+        let (code, v) = put_as(
+            &d,
+            &id,
+            &nid,
+            TOKEN,
+            None,
+            json!({"body": crlf, "expectedHash": hash}),
+        )
+        .await;
+        assert_eq!(code, 200, "{v}");
+        assert_eq!(v["note"]["hash"], hash);
+        let bad = MINIMAL.replacen("</bpmn:process>", "<bpmn:frobnicate/></bpmn:process>", 1);
+        let (code, v) = put_as(
+            &d,
+            &id,
+            &nid,
+            TOKEN,
+            None,
+            json!({"body": bad, "expectedHash": hash}),
+        )
+        .await;
+        assert_eq!(
+            (code, v["code"].as_str()),
+            (422, Some("schema_invalid")),
+            "{v}"
+        );
+        let (code, _) = put_as(
+            &d,
+            &id,
+            &nid,
+            TOKEN,
+            None,
+            json!({"body": FR02, "expectedHash": "0000"}),
+        )
+        .await;
+        assert_eq!(code, 409);
+        assert_eq!(draft_bytes(&d, &id), draft, "no draft write");
+        assert_eq!(events_text(&d, &id), log, "no event");
+        assert!(version_events(&d, &id).is_empty());
+    }
+
+    // TS-65: a whole-body save versions each changed note (one write id), an
+    // invalid diagram refuses the whole save, and an unchanged legacy note
+    // that would hit the scan does not block.
+    #[tokio::test]
+    async fn ts65_a_whole_body_save_versions_each_changed_note() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let ssn = fake_ssn();
+        d.store
+            .force_write_body(
+                &id,
+                &format!(
+                    "<!-- sebenza:note id=tt11 type=general title=\"Text\" -->\ntext\n\
+<!-- sebenza:note id=dd11 type=diagram title=\"Flow\" -->\n{MINIMAL}\
+<!-- sebenza:note id=ll11 type=general title=\"Legacy\" -->\nold {ssn}\n"
+                ),
+            )
+            .unwrap();
+        let before = version_events(&d, &id).len();
+        let save = |text: &str, xml: &str| {
+            format!(
+                "<!-- sebenza:note id=tt11 type=general title=\"Text\" -->\n{text}\n\
+<!-- sebenza:note id=dd11 type=diagram title=\"Flow\" -->\n{xml}\
+<!-- sebenza:note id=ll11 type=general title=\"Legacy\" -->\nold {ssn}\n"
+            )
+        };
+        let draft = d.state.inbox.get(&id).unwrap().0;
+        let crate::domain::model::InboxDraftView::Parsed(draft) = draft else {
+            panic!("parsed")
+        };
+        let hash = common::domain::model::FileRevision::of_body(&draft.body).body_hash;
+        let path = format!("/api/inbox/{id}/body");
+        let bad = MINIMAL.replacen("</bpmn:process>", "<bpmn:frobnicate/></bpmn:process>", 1);
+        let snap = snapshot(&d);
+        let (code, v) = call(
+            &d,
+            "PUT",
+            &path,
+            TOKEN,
+            json!({"expectedHash": hash, "body": save("text 2", &bad)}),
+        )
+        .await;
+        assert_eq!(
+            (code, v["code"].as_str()),
+            (422, Some("schema_invalid")),
+            "{v}"
+        );
+        assert_eq!(v["noteId"], "dd11", "{v}");
+        assert_eq!(snapshot(&d), snap, "draft byte-equal on refusal");
+
+        let good = MINIMAL.replacen("Review request", "Check", 1);
+        let (code, v) = call(
+            &d,
+            "PUT",
+            &path,
+            TOKEN,
+            json!({"expectedHash": hash, "body": save("text 2", &good)}),
+        )
+        .await;
+        assert_eq!(code, 200, "the unchanged legacy note does not block: {v}");
+        let lines = version_events(&d, &id);
+        let new: Vec<&Value> = lines[before..].iter().collect();
+        assert_eq!(new.len(), 2, "{new:?}");
+        assert_eq!(new[0]["write_id"], new[1]["write_id"], "one write");
+        let mut ids: Vec<&str> = new.iter().map(|l| l["note_id"].as_str().unwrap()).collect();
+        ids.sort();
+        assert_eq!(ids, ["dd11", "tt11"]);
+        for nid in ["dd11", "tt11"] {
+            let (code, listed) = versions(&d, &id, nid, "").await;
+            assert_eq!(
+                (code, listed.as_array().map(Vec::len)),
+                (200, Some(1)),
+                "{listed}"
+            );
+        }
+    }
+
+    // TS-71: a version body needs the operator token; the list and
+    // /deleted-notes need only the control token.
+    #[tokio::test]
+    async fn ts71_version_bodies_need_the_operator() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let op = d.operator_token().await;
+        let id = item(&d);
+        let marker = format!("BODY{}", id.len() * 31);
+        let (_, v) = add(&d, &id, "general", "T", &marker).await;
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        assert_eq!(replace(&d, &id, &nid, "next").await.0, 200);
+        let (code, v) = version(&d, &id, &nid, 1, TOKEN).await;
+        assert_eq!(
+            (code, v["code"].as_str()),
+            (403, Some("operator_required")),
+            "{v}"
+        );
+        assert!(!v.to_string().contains(&marker), "no body leaked");
+        let (code, v) = version(&d, &id, &nid, 1, &op).await;
+        assert_eq!(
+            (code, v["body"].as_str()),
+            (200, Some(marker.as_str())),
+            "{v}"
+        );
+        assert_eq!(versions(&d, &id, &nid, "").await.0, 200);
+        assert_eq!(
+            get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN)
+                .await
+                .0,
+            200
+        );
+        // Without any token, or cross-origin, the list is refused like every
+        // inbox route.
+        let mut c = d.spa(
+            "GET",
+            &format!("/api/inbox/{id}/notes/{nid}/versions"),
+            TOKEN,
+        );
+        c.origin = Some("http://evil.example".into());
+        c.sec_fetch_site = Some("cross-site");
+        assert!(d.send(c).await.0 >= 400);
+    }
+
+    // TS-72: legacy notes holding a secret are replaced and deleted, their
+    // history is withheld (hashes, no body), and the raw log lacks the
+    // secret; an operator-confirmed write records `sensitive_confirmed`.
+    #[tokio::test]
+    async fn ts72_withheld_and_confirmed_versions() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let op = d.operator_token().await;
+        let id = item(&d);
+        let secret = fake_token();
+        d.store
+            .force_write_body(
+                &id,
+                &format!(
+                    "<!-- sebenza:note id=ll11 type=general title=\"Legacy\" -->\nkey {secret}\n\
+<!-- sebenza:note id=ll22 type=general title=\"Legacy 2\" -->\nalso {secret}\n\
+<!-- sebenza:note id=cc11 type=general title=\"Clean\" -->\nclean\n"
+                ),
+            )
+            .unwrap();
+        let (code, v) = replace(&d, &id, "ll11", "clean now").await;
+        assert_eq!(code, 200, "cleanup is never blocked: {v}");
+        let (code, v) = delete_note(&d, &id, "ll22").await;
+        assert_eq!(code, 200, "{v}");
+        for nid in ["ll11", "ll22"] {
+            let (code, listed) = versions(&d, &id, nid, "").await;
+            assert_eq!(code, 200, "{listed}");
+            assert_eq!(listed[0]["withheld"], true, "{nid}: {listed}");
+            let (code, v) = version(&d, &id, nid, 1, &op).await;
+            assert_eq!(code, 200, "{v}");
+            assert!(v["body"].is_null(), "{nid}: no body: {v}");
+            assert!(v["note_hash"].is_string() && v["sha256"].is_string(), "{v}");
+        }
+        assert!(
+            !events_text(&d, &id).contains(&secret),
+            "raw log lacks the secret"
+        );
+
+        let ssn = fake_ssn();
+        let hash = note_hash(&d, &id, "cc11").await;
+        let (code, v) = put_as(
+            &d,
+            &id,
+            "cc11",
+            &op,
+            None,
+            json!({"body": format!("patient {ssn}"), "expectedHash": hash, "confirm_sensitive": true}),
+        )
+        .await;
+        assert_eq!(code, 200, "{v}");
+        let event = version_events(&d, &id)
+            .into_iter()
+            .rfind(|e| e["note_id"] == "cc11")
+            .expect("the confirmed write's event");
+        assert_eq!(event["sensitive_confirmed"], true, "{event}");
+        assert_eq!(
+            event["sensitive_categories"],
+            json!(["likely_phi"]),
+            "{event}"
+        );
+        assert!(!event.to_string().contains(&ssn), "{event}");
+    }
+
+    // TS-73: deleting the last default note `n1` ends its generation and the
+    // recreated `n1` versions separately; legacy notes called `deleted` and
+    // `diagram` version normally and the neighbouring routes still work.
+    #[tokio::test]
+    async fn ts73_generations_keep_reused_ids_apart() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let op = d.operator_token().await;
+        let id = item(&d);
+        assert_eq!(replace(&d, &id, "n1", "first").await.0, 200);
+        let (code, v) = delete_note(&d, &id, "n1").await;
+        assert_eq!(code, 200, "{v}");
+        assert_eq!(v["notes"][0]["id"], "n1", "n1 is recreated");
+        assert_eq!(replace(&d, &id, "n1", "second").await.0, 200);
+        let (_, current) = versions(&d, &id, "n1", "").await;
+        assert_eq!(current.as_array().unwrap().len(), 1, "{current}");
+        assert_eq!(current[0]["generation"], 2, "{current}");
+        let (_, first) = versions(&d, &id, "n1", "?generation=1").await;
+        let kinds: Vec<&str> = first
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["replaced", "deleted"], "{first}");
+        let (code, v) = get(
+            &d,
+            &format!("/api/inbox/{id}/notes/n1/versions/2?generation=1"),
+            &op,
+        )
+        .await;
+        assert_eq!((code, v["body"].as_str()), (200, Some("first")), "{v}");
+        let (_, deleted) = get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN).await;
+        assert_eq!(deleted.as_array().unwrap().len(), 1, "{deleted}");
+
+        let draft = d.state.inbox.notes(&id).unwrap().0;
+        let mut body = common::domain::note_codec::render_notes(&draft);
+        body.push_str(
+            "<!-- sebenza:note id=deleted type=general title=\"Old\" -->\nd0\n\
+<!-- sebenza:note id=diagram type=general title=\"Old\" -->\ng0\n",
+        );
+        d.store.force_write_body(&id, &body).unwrap();
+        for nid in ["deleted", "diagram"] {
+            let (code, v) = replace(&d, &id, nid, &format!("{nid} 1")).await;
+            assert_eq!(code, 200, "{nid}: {v}");
+            let (code, listed) = versions(&d, &id, nid, "").await;
+            assert_eq!(
+                (code, listed.as_array().map(Vec::len)),
+                (200, Some(1)),
+                "{listed}"
+            );
+        }
+        let (code, deleted) = get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN).await;
+        assert_eq!(code, 200);
+        assert_eq!(
+            deleted.as_array().unwrap().len(),
+            1,
+            "a note called deleted is not one"
+        );
+        let (code, v) = dry_run(
+            &d,
+            &id,
+            json!({"xml": MINIMAL, "replaces_note_id": "diagram"}),
+        )
+        .await;
+        assert_eq!(code, 200, "{v}");
     }
 }

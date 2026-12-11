@@ -2281,3 +2281,96 @@ mod durable_tests {
         assert_eq!(mode & 0o777, 0o600);
     }
 }
+
+#[cfg(test)]
+mod history_store_tests {
+    //! The store side of note history (track `bpmn_diagram_notes_20261210`,
+    //! phase 5): TS-38 and the 0600 log (TS-67).
+
+    use super::*;
+    use crate::domain::inbox_events::{Thread, fold_requests};
+    use crate::domain::note_history::NOTE_VERSION_TYPE;
+
+    fn store() -> InboxStore {
+        let dir = std::env::temp_dir().join(format!(
+            "sebenza-history-store-{}-{}",
+            std::process::id(),
+            random_ulid()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("temp inbox dir");
+        InboxStore::with_dir(dir)
+    }
+
+    fn version_line(n: usize, body: &str) -> String {
+        serde_json::json!({
+            "schema_version": 1, "event_id": random_ulid(), "ts": "2026-12-11T00:00:00Z",
+            "author": "operator", "type": NOTE_VERSION_TYPE, "note_id": "aa11",
+            "generation": 1, "version": n, "kind": "replaced", "note_type": "general",
+            "title": "T", "body": body, "note_hash": "h", "sha256": "s", "bytes": body.len(),
+            "write_id": random_ulid(),
+        })
+        .to_string()
+    }
+
+    // TS-38: existing folds skip `note_version` lines without parsing their
+    // bodies into events; their output is unchanged.
+    #[test]
+    fn ts38_folds_skip_note_versions_without_loading_bodies() {
+        let s = store();
+        let id = s.create("T").unwrap().id;
+        let comment = || InboxEventKind::Comment {
+            thread: Thread::Overall,
+            body: "hello".into(),
+            warnings: vec![],
+        };
+        s.append_event(&id, EventAuthor::operator(), None, comment())
+            .unwrap();
+        s.append_event(&id, EventAuthor::operator(), None, comment())
+            .unwrap();
+        let before = s.read_events(&id).unwrap();
+        let path = s.dir().join(format!("{id}.events.jsonl"));
+        let mut log = fs::read_to_string(&path).unwrap();
+        for n in 1..=3 {
+            log.push_str(&version_line(n, &"x".repeat(64 * 1024)));
+            log.push('\n');
+        }
+        fs::write(&path, log).unwrap();
+
+        let parses = full_event_parses();
+        let after = s.read_events(&id).unwrap();
+        assert_eq!(after, before, "fold input unchanged");
+        assert_eq!(fold_requests(&after), fold_requests(&before));
+        assert_eq!(
+            full_event_parses() - parses,
+            before.len(),
+            "note_version lines are never parsed as events"
+        );
+    }
+
+    // TS-67 (store side): a note_version append leaves the log 0600.
+    #[test]
+    fn ts67_the_history_log_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let s = store();
+        let id = s.create("T").unwrap().id;
+        let (notes, lh) = s.notes(&id).unwrap();
+        let _ = notes;
+        let (n, _) = s.add_note(&id, &lh, "general", "T", "one", None).unwrap();
+        s.update_note(
+            &id,
+            &n.id,
+            &n.hash(),
+            NotePatch {
+                body: Some("two".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let path = s.dir().join(format!("{id}.events.jsonl"));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains(NOTE_VERSION_TYPE), "{text}");
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+}
