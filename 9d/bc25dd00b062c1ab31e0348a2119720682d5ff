@@ -1,0 +1,5 @@
+Task phase-8-task-1 'Write viewer tests'.
+Files: frontend/src/lib/diagram/bpmn/{BpmnViewer.test.tsx,LazyBpmnViewer.test.tsx,viewerStatic.test.ts,testHarness.ts (fixtures),BpmnViewer.tsx (stub),LazyBpmnViewer.tsx (stub)}, frontend/src/lib/NotesPanel.test.tsx.
+Why: TDD red phase for the read-only viewer (UC-06), lazy chunk, watermark and inert labels. DiagramViewer in the design maps to BpmnViewer + LazyBpmnViewer under src/lib/diagram/bpmn/ (the existing mermaid DiagramEditor.tsx is unrelated and untouched).
+Red evidence: CI=true npm test -> 15 failed / 629 passed (64 files); every failure is missing behaviour (stubs render nothing; NotesPanel shows no viewer; BpmnViewer does not import bpmn-js/lib/Viewer). Guards that already pass: no bpmn-js in the static graph from main.tsx, no raw-HTML sinks, diagram note move/delete. npm run check clean. No lint script exists in frontend/package.json.
+Note: stubs were added so tsc stays clean in the red commit. Contract/api.ts tests are written red-first inside phase-8-task-2, since api-contract/** is outside this task's file boundary.
