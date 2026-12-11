@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 pub mod adapters;
+pub mod bpmn;
 pub mod config;
 pub mod domain;
 pub mod services;

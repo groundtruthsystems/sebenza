@@ -46,6 +46,12 @@ must use `HARDENED_PARSE_OPTIONS`; a system libxml2 is never linked. Building it
 compiler and `cmake`, which CI already installs for `aws-lc-sys`. The CI job `libxml2-link`
 checks the static link on all three release targets. See `vendor/libxml2/VENDORED.md`.
 
+**Diagram validation (2026-12-11, track `bpmn_diagram_notes_20261210`).** `common` depends on
+`libxml2-sys` and on `roxmltree` 0.21 (pure Rust, read-only XML tree). `common::bpmn` uses
+`roxmltree` for the hardened pre-pass (DOCTYPE, entity and XInclude refusal, depth and element
+caps) and the plane-DI rules, then libxml2 for XSD validation against the OMG BPMN 2.0 schemas
+vendored in `crates/common/resources/bpmn/` (sources and SHA-256s in its `README.md`).
+
 ## External dependencies
 
 - **Required:** `git`, `tmux`.

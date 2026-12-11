@@ -1,11 +1,15 @@
-//! The warn-only content scan for comments, requests, proposals and
-//! resolutions (FR-10, T-07, BR-08).
+//! The content scan for comments, requests, proposals, resolutions and note
+//! writes (FR-10, T-07, BR-08).
 //!
 //! It reuses the convert-time secret patterns and adds a deliberately small
 //! likely-PHI heuristic. Hits are names, never the matched text, and they are
 //! advisory: the scanned text is stored unchanged and the operator decides
 //! whether to redact (DA-R4). Like the secret scan, it will miss things; the
 //! design assumes a no-PHI environment and this only prompts a second look.
+//!
+//! Note writes are the exception (Q7, track `bpmn_diagram_notes_20261210`):
+//! a hit there refuses the write until the operator confirms it.
+//! [`scan_findings`] gives each hit's category and line for that refusal.
 
 use crate::services::inbox_convert::secret_hit_names;
 
@@ -23,6 +27,78 @@ pub fn scan_hits(text: &str) -> Vec<String> {
         .into_iter()
         .chain(likely_phi(text))
         .map(str::to_string)
+        .collect()
+}
+
+/// Which family of patterns a scan hit came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanCategory {
+    /// A likely-PHI shape ([`likely_phi`]).
+    LikelyPhi,
+    /// A credential pattern ([`secret_hit_names`]).
+    Secret,
+}
+
+impl ScanCategory {
+    /// The machine name sent as `category` in a `sensitive_content` refusal.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ScanCategory::LikelyPhi => "likely_phi",
+            ScanCategory::Secret => "secret",
+        }
+    }
+}
+
+/// One kind of hit in a scanned text, located but never quoted (Q7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanFinding {
+    /// PHI shape or credential pattern.
+    pub category: ScanCategory,
+    /// The hit name, e.g. [`PHI_SSN`] or a secret pattern label.
+    pub kind: &'static str,
+    /// The first 1-based line the hit appears on; `None` if it only matches
+    /// across lines.
+    pub line: Option<usize>,
+}
+
+impl ScanFinding {
+    /// Where the hit is, for a refusal: `"<field> line <n>"`, or the field
+    /// alone when no single line matches.
+    pub fn location(&self, field: &str) -> String {
+        match self.line {
+            Some(n) => format!("{field} line {n}"),
+            None => field.to_string(),
+        }
+    }
+}
+
+/// Every scan hit in `text`, one per distinct kind, each with its category
+/// and first line. Secrets come first, as in [`scan_hits`].
+pub fn scan_findings(text: &str) -> Vec<ScanFinding> {
+    let secrets = secret_hit_names(text);
+    let phi = likely_phi(text);
+    if secrets.is_empty() && phi.is_empty() {
+        return Vec::new();
+    }
+    let first_line = |hit: fn(&str) -> Vec<&'static str>, kind: &str| {
+        text.split('\n')
+            .position(|line| hit(line).contains(&kind))
+            .map(|i| i + 1)
+    };
+    let secret_names: fn(&str) -> Vec<&'static str> = secret_hit_names;
+    let phi_names: fn(&str) -> Vec<&'static str> = likely_phi;
+    secrets
+        .into_iter()
+        .map(|kind| ScanFinding {
+            category: ScanCategory::Secret,
+            kind,
+            line: first_line(secret_names, kind),
+        })
+        .chain(phi.into_iter().map(|kind| ScanFinding {
+            category: ScanCategory::LikelyPhi,
+            kind,
+            line: first_line(phi_names, kind),
+        }))
         .collect()
 }
 
@@ -147,6 +223,29 @@ mod tests {
         ] {
             assert!(scan_hits(text).is_empty(), "false positive on {text:?}");
         }
+    }
+
+    #[test]
+    fn findings_carry_category_and_first_line() {
+        let ssn = format!("{}-{}-{}", "000", "00", "0000");
+        let f = scan_findings(&format!("a\nb {ssn}\n{ssn}"));
+        assert_eq!(
+            f,
+            vec![ScanFinding {
+                category: ScanCategory::LikelyPhi,
+                kind: PHI_SSN,
+                line: Some(2),
+            }]
+        );
+        assert_eq!(f[0].location("body"), "body line 2");
+        let unlocated = ScanFinding {
+            line: None,
+            ..f[0].clone()
+        };
+        assert_eq!(unlocated.location("title"), "title");
+        let secret = scan_findings("AKIAIOSFODNN7EXAMPLE");
+        assert_eq!(secret[0].category.as_str(), "secret");
+        assert_eq!(secret[0].line, Some(1));
     }
 
     #[test]
