@@ -42,10 +42,16 @@
           "id": "phase-1-task-3",
           "name": "Execute test scenarios TS-43..TS-43",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "backlog",
+          "status": "blocked",
           "test_scenarios": [
             "TS-43"
-          ]
+          ],
+          "blocked_reason": "TS-43 needs the libxml2-link CI job to run on all three release targets; the branch has not been pushed.",
+          "request": {
+            "request_id": "01M9JQ32VCZZV8J9P7R0E0T2ZX",
+            "status": "open",
+            "raised_at": "2026-12-11T14:11:09Z"
+          }
         },
         {
           "id": "phase-1-task-4",
@@ -178,7 +184,7 @@
         {
           "id": "phase-4-task-1",
           "name": "Write pipeline tests",
-          "description": "Write failing tests with hostile and valid corpora for steps 0\u20133, the body limit and the dry-run route.",
+          "description": "Write failing tests with hostile and valid corpora for steps 0–3, the body limit and the dry-run route.",
           "status": "backlog",
           "files": [
             "crates/common/src/bpmn/**",
