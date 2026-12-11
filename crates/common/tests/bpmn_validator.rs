@@ -18,6 +18,12 @@ use common::services::content_scan::ScanCategory;
 
 const MINIMAL: &str = include_str!("fixtures/bpmn/minimal.bpmn");
 const FR02: &str = include_str!("fixtures/bpmn/fr02_complete.bpmn");
+// The editor's golden diagram (TS-49) is read from the frontend tree so the
+// Rust and frontend tests share one file and cannot drift apart.
+const FR02_EDITOR: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../frontend/src/lib/diagram/bpmn/fixtures/fr02_editor.bpmn"
+));
 
 fn validator() -> BpmnValidator {
     BpmnValidator::new().expect("schemas compile")
@@ -107,12 +113,16 @@ fn assert_no_connection(listener: &TcpListener) {
     }
 }
 
-// TS-01: the minimal and the FR-02-complete diagrams validate, and a stored
-// (normalised) body re-validates.
+// TS-01 / TS-49: the minimal, the FR-02-complete and the editor's golden
+// diagrams validate, and a stored (normalised) body re-validates.
 #[test]
 fn ts01_valid_diagrams_pass_and_revalidate() {
     let v = validator();
-    for (name, xml) in [("minimal", MINIMAL), ("fr02", FR02)] {
+    for (name, xml) in [
+        ("minimal", MINIMAL),
+        ("fr02", FR02),
+        ("fr02_editor", FR02_EDITOR),
+    ] {
         let ok = v
             .validate(xml, ScanMode::Refuse)
             .unwrap_or_else(|e| panic!("{name}: {} {:?}", e.code(), e.reasons()));
