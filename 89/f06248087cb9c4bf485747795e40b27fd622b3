@@ -15,3 +15,11 @@ TS-44 full screen: "keeps the bpmn.io watermark visible full screen" PASS (a.bjs
 UC-02 edit: NotesPanel "replaces the note on save and returns to the viewer" -> updateInboxNote("01D","dg1",{title,body},"hd"), no addInboxNote.
 Flaky test root cause: LazyBpmnViewer's cold import("./BpmnViewer") outlasted findByRole's 1000 ms under full-suite load (DOM showed "Loading diagram..."). Fix: preloadViewerChunk() in beforeAll. The "AsyncTaskManager destroyed" stderr is from src/lib/inboxMarkdown.test.ts, unrelated.
 Runs: before fix 5/5 full runs failed NoteVersions (MobileChatSurface poll test also failed in 2/5, unrelated). After: npm run check clean; npx vitest run 5/5 green, 73+2 files, 781/781 tests.
+
+phase-8-task-3 'Execute test scenarios TS-44..TS-63' re-run (2026-12-11), after operator answer 01M9K21PHDWCDGJGWKARCZAK3F.
+TS-44 PASSED (earlier evidence on cf37405; full-screen watermark check above).
+TS-46 PASSED in NotesPanel, RequestFullscreen and CoordinatorTab by DOM test; in InboxView through those components plus the static scan.
+TS-47 PASSED (evidence on cf37405, suite still green).
+TS-61 PASSED in every view: DOM tests plus diagramViewsStatic.test.ts.
+TS-62, TS-63 PASSED (evidence on cf37405, suite still green).
+Re-checked by the orchestrator in a clean worktree at 89f0624: tsc clean; vitest 75 files / 781 tests green in 3 of 3 runs.
