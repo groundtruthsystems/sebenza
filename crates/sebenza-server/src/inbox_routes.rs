@@ -5996,6 +5996,80 @@ mod diagram_tests {
         assert!(!event.to_string().contains(&ssn), "{event}");
     }
 
+    // TS-78 / TS-80 over HTTP: an operator-confirmed add is kept, byte for
+    // byte, when it is replaced, and is never listed as a version itself;
+    // an unconfirmed hit is listed withheld and its fetch says so, with no
+    // body.
+    #[tokio::test]
+    async fn ts78_ts80_confirmed_adds_are_kept_and_withheld_versions_say_so() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let op = d.operator_token().await;
+        let id = item(&d);
+        let body = format!("patient {}\n  kept   as is", fake_ssn());
+        let (code, v) = add_with(
+            &d,
+            &id,
+            &op,
+            json!({"type": "general", "title": "Intake", "body": body, "confirm_sensitive": true}),
+        )
+        .await;
+        assert_eq!(code, 201, "the operator confirms: {v}");
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        let (code, listed) = versions(&d, &id, &nid, "").await;
+        assert_eq!(
+            (code, listed.clone()),
+            (200, json!([])),
+            "a marker is not a version"
+        );
+        assert_eq!(replace(&d, &id, &nid, "clean").await.0, 200);
+        let (code, v) = version(&d, &id, &nid, 1, &op).await;
+        assert_eq!(code, 200, "{v}");
+        assert_eq!(
+            v["body"].as_str(),
+            Some(body.as_str()),
+            "identical bytes: {v}"
+        );
+        assert_eq!(v["status"], "kept", "{v}");
+
+        let secret = fake_token();
+        let mut seeded = d.state.inbox.notes(&id).unwrap().0;
+        seeded.push(common::domain::note_codec::InboxNote {
+            id: "ll11".to_string(),
+            note_type: "general".to_string(),
+            title: "Legacy".to_string(),
+            body: format!("key {secret}"),
+        });
+        let text = common::domain::note_codec::render_notes(&seeded);
+        d.store.force_write_body(&id, &text).unwrap();
+        assert_eq!(replace(&d, &id, "ll11", "clean now").await.0, 200);
+        assert_eq!(replace(&d, &id, "ll11", "clean again").await.0, 200);
+        let (code, listed) = versions(&d, &id, "ll11", "").await;
+        assert_eq!(code, 200, "{listed}");
+        let numbers: Vec<u64> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["version"].as_u64())
+            .collect();
+        assert_eq!(numbers, [1, 2], "contiguous: {listed}");
+        assert_eq!(listed[0]["withheld"], true, "{listed}");
+        assert_eq!(
+            listed[0]["withheld_reason"], "sensitive_content",
+            "{listed}"
+        );
+        assert_eq!(listed[1]["withheld"], false, "{listed}");
+        let (code, v) = version(&d, &id, "ll11", 1, &op).await;
+        assert_eq!(code, 200, "{v}");
+        assert!(v["body"].is_null(), "no body: {v}");
+        assert_eq!(v["status"], "withheld", "{v}");
+        assert_eq!(v["withheld_reason"], "sensitive_content", "{v}");
+        assert!(
+            !events_text(&d, &id).contains(&secret),
+            "raw log lacks the secret"
+        );
+    }
+
     // TS-73: deleting the last default note `n1` ends its generation and the
     // recreated `n1` versions separately; legacy notes called `deleted` and
     // `diagram` version normally and the neighbouring routes still work.

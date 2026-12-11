@@ -7434,6 +7434,267 @@ mod history_tests {
         assert_eq!(v2.body, Some(format!("patient {ssn}")));
     }
 
+    fn confirming() -> NoteActor {
+        NoteActor {
+            caller: None,
+            confirmed: true,
+        }
+    }
+
+    /// A version read as the routes serialise it.
+    fn as_json<T: serde::Serialize>(v: &T) -> serde_json::Value {
+        serde_json::to_value(v).expect("serialises")
+    }
+
+    // TS-78: a confirmed add writes a version marker (note id, sha256 of
+    // the confirmed content, category, actor, time; no body) in the same
+    // commit as the draft. It is not a version and folds skip it. When the
+    // note is replaced, its body is kept with identical bytes.
+    #[test]
+    fn ts78_a_confirmed_add_keeps_its_body_when_replaced() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let events_before = f.svc.store().read_events(&id).unwrap();
+        let ssn = fake_ssn();
+        let body = format!("patient {ssn}\n\n  indented   line\ttab");
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        let written = f
+            .svc
+            .add_note_as(&id, &confirming(), &lh, "general", "Intake", &body, None)
+            .expect("the operator confirms the add");
+        assert!(!written.findings.is_empty(), "the add hit the scan");
+        let added = written.note;
+        assert_eq!(added.body, body, "stored as sent");
+
+        let lines = version_lines(&f, &id);
+        assert_eq!(lines.len(), 1, "one marker: {lines:?}");
+        let marker = &lines[0];
+        assert_eq!(marker["kind"], "confirmed", "{marker}");
+        assert_eq!(marker["note_id"], added.id.as_str(), "{marker}");
+        assert_eq!(marker["sha256"], sha256_of(&added), "{marker}");
+        assert_eq!(marker["confirmed_sha256"], sha256_of(&added), "{marker}");
+        assert_eq!(
+            marker["sensitive_categories"],
+            serde_json::json!(["likely_phi"]),
+            "{marker}"
+        );
+        assert_eq!(marker["author"], "operator", "{marker}");
+        assert!(marker["ts"].is_string(), "{marker}");
+        assert!(marker.get("body").is_none(), "no body: {marker}");
+        assert!(!marker.to_string().contains(&ssn), "never the text");
+        let write_id = marker["write_id"].as_str().expect("a write id");
+        let draft = String::from_utf8_lossy(&raw(&draft_path(&f, &id))).to_string();
+        assert!(
+            draft.contains(write_id),
+            "the marker is committed with the draft"
+        );
+        assert_eq!(
+            versions(&f, &id, &added.id),
+            [],
+            "a marker is not a version"
+        );
+        assert_eq!(
+            f.svc.store().read_events(&id).unwrap(),
+            events_before,
+            "folds skip the marker (TS-38)"
+        );
+
+        replace(&f, &id, &added.id, "clean").expect("replace");
+        assert_eq!(
+            versions(&f, &id, &added.id),
+            [(1, NoteVersionKind::Replaced)],
+            "numbering starts at 1"
+        );
+        let f = restart(&f);
+        let v1 = f.svc.note_version(&id, &added.id, None, 1).unwrap();
+        assert!(!v1.view.withheld, "the confirmed body is kept");
+        assert_eq!(
+            v1.body.as_deref().map(str::as_bytes),
+            Some(body.as_bytes()),
+            "identical bytes"
+        );
+        assert_eq!(v1.view.sha256, sha256_of(&added));
+        assert_eq!(v1.view.note_hash, added.hash());
+    }
+
+    // TS-78 (commit chain, TS-16b): a marker appended by an add whose draft
+    // write failed is not committed, so it confirms nothing.
+    #[test]
+    fn ts78_an_uncommitted_confirmation_marker_does_not_count() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let body = format!("patient {}", fake_ssn());
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        f.svc.store().test_hooks().fail_next(Fault::DraftWriteFails);
+        assert!(
+            f.svc
+                .add_note_as(&id, &confirming(), &lh, "general", "Intake", &body, None)
+                .is_err()
+        );
+        let lines = version_lines(&f, &id);
+        assert_eq!(lines.len(), 1, "the marker reached the log: {lines:?}");
+        let nid = lines[0]["note_id"].as_str().unwrap().to_string();
+
+        // The same content arrives without the pipeline under that id.
+        let f = restart(&f);
+        seed_legacy(
+            &f,
+            &id,
+            &[InboxNote {
+                id: nid.clone(),
+                note_type: "general".to_string(),
+                title: "Intake".to_string(),
+                body: body.clone(),
+            }],
+        );
+        replace(&f, &id, &nid, "clean").expect("cleanup is never blocked");
+        assert_eq!(versions(&f, &id, &nid), [(1, NoteVersionKind::Replaced)]);
+        let v1 = f.svc.note_version(&id, &nid, None, 1).unwrap();
+        assert!(v1.view.withheld, "an uncommitted marker confirms nothing");
+        assert_eq!(v1.body, None);
+    }
+
+    // TS-79: a confirmed replace records the sha256 of the content the
+    // operator confirmed; when later replaces supersede it, that body stays
+    // retrievable.
+    #[test]
+    fn ts79_a_confirmed_replace_keeps_its_body_through_later_replaces() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let c = add(&f, &id, "general", "C", "clean before");
+        let ssn = fake_ssn();
+        replace_as(&f, &id, &c.id, &format!("patient {ssn}"), &confirming()).unwrap();
+        let confirmed = note(&f, &id, &c.id);
+        let event = version_lines(&f, &id).pop().unwrap();
+        assert_eq!(
+            event["confirmed_sha256"],
+            sha256_of(&confirmed),
+            "the confirmed content's sha256: {event}"
+        );
+        replace(&f, &id, &c.id, "clean after").unwrap();
+        replace(&f, &id, &c.id, "clean again").unwrap();
+        assert_eq!(
+            versions(&f, &id, &c.id),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Replaced),
+                (3, NoteVersionKind::Replaced)
+            ]
+        );
+        let v2 = f.svc.note_version(&id, &c.id, None, 2).unwrap();
+        assert!(!v2.view.withheld);
+        assert_eq!(v2.body.as_deref(), Some(confirmed.body.as_str()));
+        assert_eq!(v2.view.sha256, sha256_of(&confirmed));
+        assert_eq!(as_json(&v2)["status"], "kept", "{}", as_json(&v2));
+    }
+
+    // TS-80: a body that hits the scan and was never confirmed is withheld
+    // when replaced: its event keeps the number, note id, hashes, actor,
+    // time and a reason, but no body. The list marks it, the fetch says
+    // so, and the numbers stay contiguous.
+    #[test]
+    fn ts80_an_unconfirmed_hit_is_withheld_and_numbering_stays_contiguous() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "N", "one");
+        replace(&f, &id, &n.id, "two").unwrap();
+        // The secret arrives without the pipeline (an external editor).
+        let secret = fake_token();
+        let mut notes = f.svc.notes(&id).unwrap().0;
+        for m in notes.iter_mut().filter(|m| m.id == n.id) {
+            m.body = format!("key {secret}");
+        }
+        f.svc
+            .store()
+            .force_write_body(&id, &render_notes(&notes))
+            .unwrap();
+        let unconfirmed = note(&f, &id, &n.id);
+        replace(&f, &id, &n.id, "three").expect("cleanup is never blocked");
+        replace(&f, &id, &n.id, "four").unwrap();
+
+        assert_eq!(
+            versions(&f, &id, &n.id),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Replaced),
+                (3, NoteVersionKind::Replaced),
+                (4, NoteVersionKind::Replaced)
+            ],
+            "contiguous"
+        );
+        let listed = f.svc.note_versions(&id, &n.id, None).unwrap().versions;
+        let flags: Vec<bool> = listed.iter().map(|v| v.withheld).collect();
+        assert_eq!(flags, [false, false, true, false]);
+        let rows = as_json(&listed);
+        assert_eq!(rows[2]["withheld_reason"], "sensitive_content", "{rows}");
+        assert!(rows[3]["withheld_reason"].is_null(), "{rows}");
+
+        let v3 = f.svc.note_version(&id, &n.id, None, 3).unwrap();
+        assert_eq!(v3.body, None, "no body");
+        assert_eq!(v3.view.sha256, sha256_of(&unconfirmed));
+        assert_eq!(v3.view.note_hash, unconfirmed.hash());
+        let fetched = as_json(&v3);
+        assert_eq!(fetched["status"], "withheld", "{fetched}");
+        assert_eq!(fetched["withheld_reason"], "sensitive_content", "{fetched}");
+        let v4 = f.svc.note_version(&id, &n.id, None, 4).unwrap();
+        assert_eq!(v4.body.as_deref(), Some("three"));
+        assert_eq!(as_json(&v4)["status"], "kept");
+
+        let event = version_lines(&f, &id)
+            .into_iter()
+            .find(|l| l["note_id"] == n.id.as_str() && l["version"] == 3)
+            .expect("the withheld version's event");
+        assert_eq!(event["withheld"], true, "{event}");
+        assert_eq!(event["withheld_reason"], "sensitive_content", "{event}");
+        assert_eq!(event["sha256"], sha256_of(&unconfirmed), "{event}");
+        assert!(event["ts"].is_string() && event["author"] == "operator");
+        assert!(event.get("body").is_none(), "{event}");
+        let text = String::from_utf8_lossy(&raw(&log_path(&f, &id))).to_string();
+        assert!(!text.contains(&secret), "raw log lacks the secret");
+    }
+
+    // TS-81: a confirmation covers only the bytes saved under it. Different
+    // sensitive bytes on the same note, or the same bytes on another note,
+    // are withheld; the confirmed content itself is kept.
+    #[test]
+    fn ts81_a_confirmation_that_does_not_match_the_saved_body_has_no_effect() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let c = add(&f, &id, "general", "C", "clean");
+        let ssn = fake_ssn();
+        replace_as(&f, &id, &c.id, &format!("patient {ssn}"), &confirming()).unwrap();
+        let confirmed = note(&f, &id, &c.id);
+        // Other sensitive bytes on the same note, and the confirmed bytes
+        // on another note, arrive without the pipeline.
+        let mut notes = f.svc.notes(&id).unwrap().0;
+        for m in notes.iter_mut().filter(|m| m.id == c.id) {
+            m.body = format!("patient {ssn} and more");
+        }
+        notes.push(InboxNote {
+            id: "ll33".to_string(),
+            ..confirmed.clone()
+        });
+        f.svc
+            .store()
+            .force_write_body(&id, &render_notes(&notes))
+            .unwrap();
+        replace(&f, &id, &c.id, "clean again").expect("cleanup is never blocked");
+        replace(&f, &id, "ll33", "clean too").expect("cleanup is never blocked");
+
+        let v2 = f.svc.note_version(&id, &c.id, None, 2).unwrap();
+        assert_eq!(
+            v2.body.as_deref(),
+            Some(confirmed.body.as_str()),
+            "the confirmed bytes are kept"
+        );
+        let v3 = f.svc.note_version(&id, &c.id, None, 3).unwrap();
+        assert!(v3.view.withheld, "other bytes are not covered");
+        assert_eq!(v3.body, None);
+        let other = f.svc.note_version(&id, "ll33", None, 1).unwrap();
+        assert!(other.view.withheld, "another note is not covered");
+        assert_eq!(other.body, None);
+    }
+
     // TS-73: deleting the last default note `n1` ends its generation and the
     // recreated `n1` starts the next; legacy ids `deleted` and `diagram`
     // version like any other note.
