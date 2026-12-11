@@ -40,7 +40,7 @@
         {
           "id": "phase-5",
           "name": "Daemon: note history and the write transaction",
-          "status": "backlog"
+          "status": "doing"
         },
         {
           "id": "phase-6",
@@ -74,7 +74,7 @@
         "percentage": 30
       },
       "created_at": "2026-12-10T19:29:49Z",
-      "updated_at": "2026-12-11T15:51:11Z",
+      "updated_at": "2026-12-11T15:58:29Z",
       "origin": {
         "inbox_item_id": "01M9G67M4D201D239QEZYK0T0W",
         "worktree": "sebenza-74d124",

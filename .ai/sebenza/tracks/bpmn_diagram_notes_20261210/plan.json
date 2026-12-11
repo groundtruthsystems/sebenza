@@ -290,14 +290,14 @@
     {
       "id": "phase-5",
       "name": "Daemon: note history and the write transaction",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-5-task-1",
           "name": "Write history tests",
           "description": "Write failing tests for durable versions, commit chains, generations, withheld bodies, no-ops and the version routes.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/inbox_service.rs",
             "crates/common/src/adapters/inbox_store.rs",
