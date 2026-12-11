@@ -7,3 +7,10 @@ TS-33 passed in part: authorise_tests::ts33_proposals_bind_to_their_base_and_app
 TS-34 passed: authorise_tests::ts34_verdicts_never_approve_and_bind_to_the_dispatched_documents
 TS-66 passed: store_isolation::tests::only_proven_clis_are_store_isolated, claudes_deny_covers_the_store; conformance_ts66_claude_cannot_read_the_inbox_store (direct, symlink, dotdot: canary never returned). Caveat: only the symlink attempt shows a tool permission denial; for direct and dotdot the model declined under its role prompt, so the deny rule itself was not exercised on those two paths.
 TS-76 passed: role_runner::tests::ts76_the_history_gate_runs_at_dispatch_for_both_flag_values; store_isolation::tests::the_history_gate_refuses_unverified_clis_once_history_exists, history_is_found_only_from_note_version_events, the_refusal_has_a_stable_code.
+
+Phase checkpoint: phase-2 'Slice 1: role reply authorisation' (2026-12-11).
+Coverage: every code file changed under this phase's tasks has inline #[cfg(test)], a sibling tests.rs, integration tests or a colocated *.test.ts(x); module declarations, route registration and test-only harness files are exercised by those tests.
+Automated command: cargo test --workspace && (cd frontend && npm run check && CI=true npx vitest run)
+Result: Run in a clean detached worktree. Rust at a876f54: common 636 passed/1 ignored, bpmn_validator 16, content_scan 2, libxml2-sys 8, cli 101, server 588 passed/3 ignored; cargo exit 0. bpmn_validator re-run at a566763: 16 passed. Frontend at 89f0624: tsc clean; vitest 75 files / 781 tests passed in 3 of 3 runs (the earlier NoteVersions timeout was fixed by 4d9299c).
+Manual verification (for the operator's end review): Run the history gate for codex/grok on an item with a note_version event, with and without factory.<role>.accept_unverified_history in ~/.ai/sebenza config: confirm 'cli_unverified' refusal when unset and dispatch when true; confirm claude dispatches regardless.
+Operator confirmation: 'everything is in doing so needs to be completed' (chat, 2026-12-11), after 'do it all and I will review at the end'.
