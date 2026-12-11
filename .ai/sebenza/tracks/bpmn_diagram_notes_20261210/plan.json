@@ -5,24 +5,25 @@
     {
       "id": "phase-1",
       "name": "Spike: vendored libxml2 static link",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-1-task-1",
           "name": "Write link-check tests",
           "description": "Add a CI static-link check and a smoke test that calls libxml2 through FFI with pinned options.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             ".github/workflows/ci.yml",
             "crates/libxml2-sys/tests/**"
-          ]
+          ],
+          "commit_sha": "4582b2f"
         },
         {
           "id": "phase-1-task-2",
           "name": "Build vendored libxml2 on every release target",
           "description": "Vendor libxml2 with zlib, iconv and lzma off, build it statically through a -sys crate, and add the CI matrix; escalate to the operator if any target fails.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/libxml2-sys/**",
             "vendor/libxml2/**",
