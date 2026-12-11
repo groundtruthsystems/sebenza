@@ -522,7 +522,7 @@
           "id": "phase-8-task-2",
           "name": "Add DiagramViewer and contract entries",
           "description": "Add the lazy read-only DiagramViewer in item views, the new routes in the ts-rest contract and api.ts, and THIRD_PARTY_NOTICES.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/**",
             "frontend/src/lib/NotesPanel.tsx",
@@ -533,13 +533,14 @@
           ],
           "depends_on": [
             "phase-8-task-1"
-          ]
+          ],
+          "commit_sha": "1218edb"
         },
         {
           "id": "phase-8-task-3",
           "name": "Execute test scenarios TS-44..TS-63",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "backlog",
+          "status": "doing",
           "test_scenarios": [
             "TS-44",
             "TS-46",
