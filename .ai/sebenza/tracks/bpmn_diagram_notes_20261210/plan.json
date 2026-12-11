@@ -540,7 +540,7 @@
           "id": "phase-8-task-3",
           "name": "Execute test scenarios TS-44..TS-63",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "doing",
+          "status": "blocked",
           "test_scenarios": [
             "TS-44",
             "TS-46",
@@ -548,7 +548,8 @@
             "TS-61",
             "TS-62",
             "TS-63"
-          ]
+          ],
+          "blocked_reason": "TS-46 and TS-61 fail in the full-screen request view: RequestFullscreen.tsx renders a diagram note's XML as sanitised markdown via dangerouslySetInnerHTML instead of the read-only viewer. That file is in no phase-8 task's boundary; plan revision requested. Evidence for the rest is in the git note on cf37405."
         },
         {
           "id": "phase-8-task-4",
