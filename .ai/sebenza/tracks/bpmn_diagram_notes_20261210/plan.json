@@ -584,7 +584,7 @@
           "id": "phase-9-task-2",
           "name": "Add DiagramEditor and versions UI",
           "description": "Add the editor with save, conflict handling and the versions list.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/**",
             "frontend/src/lib/NotesPanel.tsx",
@@ -592,13 +592,14 @@
           ],
           "depends_on": [
             "phase-9-task-1"
-          ]
+          ],
+          "commit_sha": "1416011"
         },
         {
           "id": "phase-9-task-3",
           "name": "Add import and export",
           "description": "Add the import pre-check, source dry-run, staging, auto-layout and swap, plus .bpmn and sanitised SVG export.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/diagram/**"
           ]
