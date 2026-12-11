@@ -1,0 +1,6 @@
+phase-10-task-3 'Re-run the whole test plan', final local run at 7642b31 (clean detached worktree), 2026-12-11.
+cargo test --workspace: exit 0. common 639 passed / 2 ignored (pre-existing + TS-40 benchmark), bpmn_validator 16, content_scan 2, libxml2-sys 8, cli 102, server 596 / 1 ignored (live adversarial run).
+frontend: tsc clean; vitest 77 files / 786 tests passed; npm run build ok.
+cargo audit: exit 0 (0 vulnerabilities).
+Static link (Linux x86_64): sebenza_server, common and bpmn_validator test binaries load no dynamic libxml2/zlib/lzma/iconv/ICU; xmlSchemaValidateDoc linked statically.
+Scenario status: 89 in test-plan.md. 87 pass with evidence (task notes plus TS-78..81 on 6953cde; TS-64 amended to bpmn.io, 7642b31). Open: TS-43 (CI-only: static link on every release target) and the CI half of TS-42 (new cargo audit job). Both wait on the operator's CI run.
