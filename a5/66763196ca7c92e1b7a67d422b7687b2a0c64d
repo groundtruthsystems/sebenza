@@ -9,3 +9,5 @@ phase-10-task-2 'Manual portability check' (TS-64), 2026-12-11.
 File: frontend/src/lib/diagram/bpmn/fixtures/fr02_editor.bpmn (editor-generated FR-02 diagram: pool, 2 lanes, start, user task, service task, exclusive and parallel gateway, intermediate throw, end, 6 sequence flows).
 Result: PASSED on the operator's report. Inbox answer to 01M9KH3HA8BY7STB76FWW7FF4G: 'It worked'; in chat: 'ok it loaded'.
 Not provided: tool versions and screenshots, which TS-64's evidence column asks for. Recorded as reported.
+
+Correction (2026-12-11): the operator checked bpmn.io only (latest demo.bpmn.io; it loaded). They have no access to Camunda Modeler, so TS-64's Camunda half was NOT run.
