@@ -45,6 +45,10 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+#[cfg(test)]
+mod authorise_tests;
+pub mod dispatch;
+
 /// Largest operator chat message (FT-13, TS-47).
 pub const MAX_TURN_BYTES: usize = 16 * 1024;
 /// Transcript turns replayed to the coordinator each turn (a digest, so an

@@ -64,14 +64,14 @@
     {
       "id": "phase-2",
       "name": "Slice 1: role reply authorisation",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-2-task-1",
           "name": "Write authorisation tests",
           "description": "Write failing tests for dispatch binding, phase checks, verdict hash binding, proposal base_hash, transition rejection and CLI isolation.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-server/src/services/role_runner/**",
             "crates/sebenza-server/src/services/solution*.rs",
@@ -109,11 +109,17 @@
           "id": "phase-2-task-4",
           "name": "Enforce role store isolation",
           "description": "Add path denies per CLI where supported and the cli_unverified dispatch gate with accept_unverified_history.",
-          "status": "backlog",
+          "status": "blocked",
           "files": [
             "crates/sebenza-server/src/services/role_runner/**",
             "crates/common/src/config/**"
-          ]
+          ],
+          "request": {
+            "request_id": "01M9JRD909E58EJZA9EP40BR0M",
+            "status": "open",
+            "raised_at": "2026-12-11T14:34:12Z"
+          },
+          "blocked_reason": "Config boundary crates/common/src/config/** matches no file; plan revision requested (01M9JRD909E58EJZA9EP40BR0M)."
         },
         {
           "id": "phase-2-task-5",

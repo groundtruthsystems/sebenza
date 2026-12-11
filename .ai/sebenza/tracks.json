@@ -25,7 +25,7 @@
         {
           "id": "phase-2",
           "name": "Slice 1: role reply authorisation",
-          "status": "backlog"
+          "status": "doing"
         },
         {
           "id": "phase-3",
@@ -74,7 +74,7 @@
         "percentage": 4
       },
       "created_at": "2026-12-10T19:29:49Z",
-      "updated_at": "2026-12-11T14:11:09Z",
+      "updated_at": "2026-12-11T14:34:18Z",
       "origin": {
         "inbox_item_id": "01M9G67M4D201D239QEZYK0T0W",
         "worktree": "sebenza-74d124",

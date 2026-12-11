@@ -146,6 +146,8 @@ pub enum Enforcement {
     Unverified,
 }
 
+pub mod store_isolation;
+
 pub mod conformance {
     //! The code table that enables each CLI for role jobs. A row changes only
     //! when its opt-in conformance test (`role_runner::conformance_tests`)
@@ -218,6 +220,12 @@ pub enum RoleRefusal {
     NotInstalled(String),
     #[error("the {0} role has no prompt in this track")]
     NoPrompt(&'static str),
+    /// Note history exists and this CLI is not proven unable to read the
+    /// inbox store (T-NEW-10).
+    #[error(
+        "{0} is not verified to be kept out of the inbox store, and note history exists; set accept_unverified_history for this role to allow it"
+    )]
+    CliUnverified(String),
 }
 
 /// Whether `agent` may play `role`, and how far it is trusted.
