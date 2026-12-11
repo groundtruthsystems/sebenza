@@ -16,11 +16,14 @@ use crate::domain::note_codec::{
     InboxNote, MAX_TITLE_CHARS, NOTES_SCHEMA_VERSION, is_valid_type, list_hash, new_note_id,
     parse_notes, render_notes,
 };
+use crate::domain::note_history::{
+    self, NOTE_VERSION_TYPE, NoteVersionEvent, NoteVersionMeta, VersionPlan, WITHHELD_TITLE,
+};
 use crate::domain::solution::{DraftKind, FactoryOverrides, idempotency_key};
 use crate::util::id::{is_ulid, random_ulid};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -141,6 +144,114 @@ pub struct FrontmatterPatch {
 /// may write the same files concurrently.
 pub struct InboxStore {
     dir: PathBuf,
+    #[cfg(test)]
+    hooks: Arc<TestHooks>,
+}
+
+/// Who writes notes, and what the history records about it.
+pub struct NoteWriteCtx<'a> {
+    /// The event author and caller marker of the versions this write appends.
+    pub author: EventAuthor,
+    /// True for text that must not be copied into history: a superseded
+    /// body or title that hits the sensitive-content scan is `withheld`.
+    pub withhold: &'a (dyn Fn(&str) -> bool + Sync),
+    /// Scan categories the operator confirmed on this write, by note id.
+    pub confirmed: BTreeMap<String, Vec<String>>,
+}
+
+fn never(_: &str) -> bool {
+    false
+}
+
+impl Default for NoteWriteCtx<'_> {
+    fn default() -> Self {
+        Self {
+            author: EventAuthor::operator(),
+            withhold: &never,
+            confirmed: BTreeMap::new(),
+        }
+    }
+}
+
+/// A note history read: the current notes and generations, and the
+/// committed versions, taken from one state of the draft and the log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteHistory {
+    pub notes: Vec<InboxNote>,
+    pub generations: BTreeMap<String, u32>,
+    pub committed: Vec<NoteVersionMeta>,
+}
+
+/// A failure a test can inject into the next note commit.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// The version append fails before writing anything.
+    AppendFails,
+    /// Only the first version line is written, then the append fails.
+    PartialAppend,
+    /// The append succeeds; the draft write after it fails.
+    DraftWriteFails,
+}
+
+/// Test-only instrumentation of note commits.
+#[cfg(test)]
+#[derive(Default)]
+pub struct TestHooks {
+    fault: Mutex<Option<Fault>>,
+    on_commit: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    draft_writes: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+impl TestHooks {
+    /// Inject `fault` into the next note commit.
+    pub fn fail_next(&self, fault: Fault) {
+        *self.fault.lock().unwrap_or_else(|e| e.into_inner()) = Some(fault);
+    }
+
+    /// Run `f` once, inside the item lock, after the next version append and
+    /// before its draft write.
+    pub fn on_commit(&self, f: impl FnOnce() + Send + 'static) {
+        *self.on_commit.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+    }
+
+    /// How many draft files this store has written.
+    pub fn draft_writes(&self) -> usize {
+        self.draft_writes.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn take(&self, fault: Fault) -> bool {
+        let mut slot = self.fault.lock().unwrap_or_else(|e| e.into_inner());
+        if *slot == Some(fault) {
+            *slot = None;
+            return true;
+        }
+        false
+    }
+
+    fn committing(&self) {
+        let hook = self
+            .on_commit
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(f) = hook {
+            f();
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static FULL_EVENT_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many lines [`InboxStore::read_events`] has parsed as events on this
+/// thread (TS-38 evidence).
+#[cfg(test)]
+pub(crate) fn full_event_parses() -> usize {
+    FULL_EVENT_PARSES.with(|c| c.get())
 }
 
 fn default_inbox_dir() -> PathBuf {
@@ -194,14 +305,22 @@ pub(crate) fn write_durably(sink: &mut impl DurableSink, line: &[u8]) -> std::io
 impl InboxStore {
     /// A store over `~/.ai/sebenza/inbox/`, the global location.
     pub fn new() -> Self {
-        Self {
-            dir: default_inbox_dir(),
-        }
+        Self::with_dir(default_inbox_dir())
     }
 
     /// A store over an explicit directory. Used by tests.
     pub fn with_dir(dir: PathBuf) -> Self {
-        Self { dir }
+        Self {
+            dir,
+            #[cfg(test)]
+            hooks: Arc::default(),
+        }
+    }
+
+    /// The test instrumentation of this store.
+    #[cfg(test)]
+    pub fn test_hooks(&self) -> &TestHooks {
+        &self.hooks
     }
 
     /// The directory this store reads and writes.
@@ -262,6 +381,10 @@ impl InboxStore {
         ));
         Self::write_owner_only(&tmp_path, contents)?;
         fs::rename(&tmp_path, &final_path)?;
+        #[cfg(test)]
+        self.hooks
+            .draft_writes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 
@@ -313,19 +436,176 @@ impl InboxStore {
     fn with_notes<T>(
         &self,
         id: &str,
+        ctx: &NoteWriteCtx,
         f: impl FnOnce(&mut Vec<InboxNote>) -> Result<T, InboxStoreError>,
     ) -> Result<(T, Vec<InboxNote>), InboxStoreError> {
         self.locked(id, || {
             let mut draft = self.require_writable(id)?;
-            let mut notes = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
+            let before = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
+            let mut notes = before.clone();
             let out = f(&mut notes)?;
+            // Diff before the default note is put back: deleting the last
+            // note is a delete, and the recreated `n1` is a new generation.
+            let edited = notes.clone();
             if notes.is_empty() {
                 notes.push(InboxNote::default_with(""));
             }
-            draft.body = render_notes(&notes);
-            draft.frontmatter.updated_at = now_rfc3339();
-            self.atomic_write(id, &render_inbox_file(&draft))?;
+            let body = render_notes(&notes);
+            self.commit_notes(id, &mut draft, &before, &edited, body, ctx)?;
             Ok((out, notes))
+        })
+    }
+
+    /// The write transaction, under the item lock the caller holds. A write
+    /// that changes no note and no byte of the body is a no-op. Otherwise
+    /// every replaced or deleted note gets a `note_version` event, appended
+    /// durably first; then the draft is written with the commit recorded in
+    /// its front matter. A failed append writes no draft.
+    fn commit_notes(
+        &self,
+        id: &str,
+        draft: &mut InboxDraft,
+        before: &[InboxNote],
+        after: &[InboxNote],
+        body: String,
+        ctx: &NoteWriteCtx,
+    ) -> Result<(), InboxStoreError> {
+        if body == draft.body && before == after {
+            return Ok(());
+        }
+        let last = note_history::last_note_write(&draft.frontmatter.extra);
+        let committed = note_history::committed(self.note_version_metas(id)?, last.as_deref());
+        let generations = note_history::generations(&draft.frontmatter.extra);
+        let plan = note_history::plan_versions(before, after, &committed, &generations);
+        if !plan.versions.is_empty() {
+            let write_id = random_ulid();
+            let lines = version_lines(&plan, after, &committed, &write_id, last, ctx)?;
+            self.append_versions(id, &lines)?;
+            #[cfg(test)]
+            self.hooks.committing();
+            note_history::record_commit(&mut draft.frontmatter.extra, &write_id, &plan.generations);
+        }
+        draft.body = body;
+        draft.frontmatter.updated_at = now_rfc3339();
+        #[cfg(test)]
+        if self.hooks.take(Fault::DraftWriteFails) {
+            return Err(std::io::Error::other("injected draft write failure").into());
+        }
+        self.atomic_write(id, &render_inbox_file(draft))
+    }
+
+    /// Append `lines` to the log in one durable write, under the log lock
+    /// (taken inside the item lock, never the other way round). A log
+    /// ending in a torn line gets a newline first.
+    fn append_versions(&self, id: &str, lines: &[String]) -> Result<(), InboxStoreError> {
+        let path = self.sidecar(id, "events.jsonl")?;
+        let lock = path_lock(&path);
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut buf = String::new();
+        if path.exists() && !ends_with_newline(&path)? {
+            buf.push('\n');
+        }
+        #[cfg(test)]
+        let (lines, fail_after) = self.injected_append(lines)?;
+        #[cfg(not(test))]
+        let fail_after = false;
+        for line in lines {
+            buf.push_str(line);
+            buf.push('\n');
+        }
+        self.ensure_dir()?;
+        let mut f = fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(&path)?;
+        write_durably(&mut f, buf.as_bytes())?;
+        if fail_after {
+            return Err(std::io::Error::other("injected partial append").into());
+        }
+        Ok(())
+    }
+
+    /// The lines to write under an injected fault, and whether to fail
+    /// after writing them.
+    #[cfg(test)]
+    fn injected_append<'l>(
+        &self,
+        lines: &'l [String],
+    ) -> Result<(&'l [String], bool), InboxStoreError> {
+        if self.hooks.take(Fault::AppendFails) {
+            return Err(std::io::Error::other("injected append failure").into());
+        }
+        if self.hooks.take(Fault::PartialAppend) {
+            return Ok((&lines[..1], true));
+        }
+        Ok((lines, false))
+    }
+
+    /// Every `note_version` entry in the log, committed or not, in order.
+    /// Streams the log; bodies are skipped, not loaded.
+    pub fn note_version_metas(&self, id: &str) -> Result<Vec<NoteVersionMeta>, InboxStoreError> {
+        let mut out = Vec::new();
+        self.scan_log(id, |line| {
+            if let Some(meta) = note_history::parse_meta(line) {
+                out.push(meta);
+            }
+            true
+        })?;
+        Ok(out)
+    }
+
+    /// The body recorded on the version event `event_id` (`None` when
+    /// withheld or absent).
+    pub fn note_version_body(
+        &self,
+        id: &str,
+        event_id: &str,
+    ) -> Result<Option<String>, InboxStoreError> {
+        let mut body = None;
+        self.scan_log(id, |line| match note_history::parse_meta(line) {
+            Some(meta) if meta.event_id == event_id => {
+                body = note_history::parse_body(line);
+                false
+            }
+            _ => true,
+        })?;
+        Ok(body)
+    }
+
+    /// Feed each line of the log to `f` until it returns false.
+    fn scan_log(&self, id: &str, mut f: impl FnMut(&[u8]) -> bool) -> Result<(), InboxStoreError> {
+        let path = self.sidecar(id, "events.jsonl")?;
+        let file = match fs::File::open(&path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut reader = std::io::BufReader::new(file);
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            if reader.read_until(b'\n', &mut line)? == 0 || !f(&line) {
+                return Ok(());
+            }
+        }
+    }
+
+    /// The notes, generations and committed versions of `id`, read from one
+    /// state. Holds the item lock, so no write is half-seen.
+    pub fn note_history(&self, id: &str) -> Result<NoteHistory, InboxStoreError> {
+        self.locked(id, || self.read_note_history(id))
+    }
+
+    /// [`Self::note_history`] for a caller that already holds the item lock.
+    pub fn read_note_history(&self, id: &str) -> Result<NoteHistory, InboxStoreError> {
+        let draft = self.require_parsed(id)?;
+        let extra = &draft.frontmatter.extra;
+        let last = note_history::last_note_write(extra);
+        Ok(NoteHistory {
+            notes: parse_notes(&draft.body, draft.frontmatter.schema_version),
+            generations: note_history::generations(extra),
+            committed: note_history::committed(self.note_version_metas(id)?, last.as_deref()),
         })
     }
 
@@ -341,7 +621,7 @@ impl InboxStore {
         after_id: Option<&str>,
     ) -> Result<(InboxNote, Vec<InboxNote>), InboxStoreError> {
         let (note_type, title) = validate_note(note_type, title)?;
-        self.with_notes(id, |notes| {
+        self.with_notes(id, &NoteWriteCtx::default(), |notes| {
             check_list(id, notes, expected_list_hash)?;
             let at = match after_id {
                 None => notes.len(),
@@ -374,7 +654,19 @@ impl InboxStore {
         expected_hash: &str,
         patch: NotePatch,
     ) -> Result<(InboxNote, Vec<InboxNote>), InboxStoreError> {
-        self.with_notes(id, |notes| {
+        self.update_note_with(id, note_id, expected_hash, patch, &NoteWriteCtx::default())
+    }
+
+    /// [`Self::update_note`], versioned as `ctx` says.
+    pub fn update_note_with(
+        &self,
+        id: &str,
+        note_id: &str,
+        expected_hash: &str,
+        patch: NotePatch,
+        ctx: &NoteWriteCtx,
+    ) -> Result<(InboxNote, Vec<InboxNote>), InboxStoreError> {
+        self.with_notes(id, ctx, |notes| {
             let lh = list_hash(notes);
             let note = notes.iter_mut().find(|n| n.id == note_id).ok_or_else(|| {
                 InboxStoreError::NoteNotFound {
@@ -410,7 +702,18 @@ impl InboxStore {
         note_id: &str,
         expected_list_hash: &str,
     ) -> Result<Vec<InboxNote>, InboxStoreError> {
-        self.with_notes(id, |notes| {
+        self.delete_note_with(id, note_id, expected_list_hash, &NoteWriteCtx::default())
+    }
+
+    /// [`Self::delete_note`], versioned as `ctx` says.
+    pub fn delete_note_with(
+        &self,
+        id: &str,
+        note_id: &str,
+        expected_list_hash: &str,
+        ctx: &NoteWriteCtx,
+    ) -> Result<Vec<InboxNote>, InboxStoreError> {
+        self.with_notes(id, ctx, |notes| {
             check_list(id, notes, expected_list_hash)?;
             let at = notes.iter().position(|n| n.id == note_id).ok_or_else(|| {
                 InboxStoreError::NoteNotFound {
@@ -432,7 +735,7 @@ impl InboxStore {
         order: &[String],
         expected_list_hash: &str,
     ) -> Result<Vec<InboxNote>, InboxStoreError> {
-        self.with_notes(id, |notes| {
+        self.with_notes(id, &NoteWriteCtx::default(), |notes| {
             check_list(id, notes, expected_list_hash)?;
             let mut want: Vec<&String> = order.iter().collect();
             let mut have: Vec<&String> = notes.iter().map(|n| &n.id).collect();
@@ -577,6 +880,18 @@ impl InboxStore {
         expected_hash: &str,
         body: &str,
     ) -> Result<InboxDraft, InboxStoreError> {
+        self.save_body_with(id, expected_hash, body, &NoteWriteCtx::default())
+    }
+
+    /// [`Self::save_body`], versioned as `ctx` says: one write id for every
+    /// note the save changes, and one draft write.
+    pub fn save_body_with(
+        &self,
+        id: &str,
+        expected_hash: &str,
+        body: &str,
+        ctx: &NoteWriteCtx,
+    ) -> Result<InboxDraft, InboxStoreError> {
         self.locked(id, || {
             // The token is the hash of the body the client read, before any
             // v3 re-rendering this write might do.
@@ -603,21 +918,23 @@ impl InboxStore {
                     dropped,
                 });
             }
-            draft.body = render_notes(&after);
-            draft.frontmatter.updated_at = now_rfc3339();
-            self.atomic_write(id, &render_inbox_file(&draft))?;
+            let rendered = render_notes(&after);
+            self.commit_notes(id, &mut draft, &before, &after, rendered, ctx)?;
             Ok(draft)
         })
     }
 
     /// Rewrite the body without a hash check. Frontmatter (including
-    /// `conversions[]`) is re-read and written back unchanged except `updated_at`.
+    /// `conversions[]`) is re-read and written back unchanged except
+    /// `updated_at`. Internal only (tests seed legacy notes with it); it
+    /// still versions every note it replaces or removes, but runs no scan.
     pub fn force_write_body(&self, id: &str, body: &str) -> Result<InboxDraft, InboxStoreError> {
         self.locked(id, || {
             let mut draft = self.require_writable(id)?;
-            draft.body = body.to_string();
-            draft.frontmatter.updated_at = now_rfc3339();
-            self.atomic_write(id, &render_inbox_file(&draft))?;
+            let before = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
+            let after = parse_notes(body, NOTES_SCHEMA_VERSION);
+            let ctx = NoteWriteCtx::default();
+            self.commit_notes(id, &mut draft, &before, &after, body.to_string(), &ctx)?;
             Ok(draft)
         })
     }
@@ -974,7 +1291,13 @@ impl InboxStore {
         Ok(text
             .lines()
             .filter(|l| !l.trim().is_empty())
-            .filter_map(|l| serde_json::from_str::<InboxEvent>(l).ok())
+            // History lines are not events any fold reads (TS-38).
+            .filter(|l| !note_history::is_version_line(l.as_bytes()))
+            .filter_map(|l| {
+                #[cfg(test)]
+                FULL_EVENT_PARSES.with(|c| c.set(c.get() + 1));
+                serde_json::from_str::<InboxEvent>(l).ok()
+            })
             .collect())
     }
 
@@ -1238,6 +1561,88 @@ fn apply_patch(fm: &mut InboxDraftFrontmatter, author: FrontmatterAuthor, patch:
             }
         }
     }
+}
+
+/// The serialised version events of `plan`, one per superseded note, all
+/// carrying `write_id` and `prev_write`.
+fn version_lines(
+    plan: &VersionPlan,
+    after: &[InboxNote],
+    committed: &[NoteVersionMeta],
+    write_id: &str,
+    prev_write: Option<String>,
+    ctx: &NoteWriteCtx,
+) -> Result<Vec<String>, InboxStoreError> {
+    let commit = Commit {
+        write_id,
+        prev_write,
+        ts: now_rfc3339(),
+    };
+    plan.versions
+        .iter()
+        .map(|planned| {
+            let (meta, body) = version_meta(planned, after, committed, &commit, ctx);
+            serde_json::to_string(&NoteVersionEvent { meta: &meta, body })
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e).into())
+        })
+        .collect()
+}
+
+/// What every version of one write shares.
+struct Commit<'a> {
+    write_id: &'a str,
+    prev_write: Option<String>,
+    ts: String,
+}
+
+/// One version's metadata and the body to record (`None` when withheld).
+/// A superseded body or title that hits the scan is withheld, unless the
+/// operator confirmed exactly that content on an earlier write (Q7).
+fn version_meta<'n>(
+    planned: &'n note_history::PlannedVersion,
+    after: &[InboxNote],
+    committed: &[NoteVersionMeta],
+    commit: &Commit,
+    ctx: &NoteWriteCtx,
+) -> (NoteVersionMeta, Option<&'n str>) {
+    let old = &planned.note;
+    let hash = old.hash();
+    let confirmed_before = committed
+        .iter()
+        .any(|m| m.note_id == old.id && m.confirmed_hash.as_deref() == Some(hash.as_str()));
+    let hide_title = !confirmed_before && (ctx.withhold)(&old.title);
+    let withheld = hide_title || (!confirmed_before && (ctx.withhold)(&old.body));
+    let categories = ctx.confirmed.get(&old.id).cloned().unwrap_or_default();
+    let confirmed_hash = (!categories.is_empty())
+        .then(|| after.iter().find(|n| n.id == old.id).map(InboxNote::hash))
+        .flatten();
+    let meta = NoteVersionMeta {
+        schema_version: INBOX_EVENT_SCHEMA_VERSION,
+        event_id: random_ulid(),
+        ts: commit.ts.clone(),
+        author: ctx.author.kind,
+        caller: ctx.author.caller.clone(),
+        event_type: NOTE_VERSION_TYPE.to_string(),
+        note_id: old.id.clone(),
+        generation: planned.generation,
+        version: planned.version,
+        kind: planned.kind,
+        note_type: old.note_type.clone(),
+        title: match hide_title {
+            true => WITHHELD_TITLE.to_string(),
+            false => old.title.clone(),
+        },
+        note_hash: hash,
+        sha256: note_history::sha256_of(old),
+        bytes: old.body.len(),
+        withheld,
+        write_id: commit.write_id.to_string(),
+        prev_write: commit.prev_write.clone(),
+        sensitive_confirmed: !categories.is_empty(),
+        sensitive_categories: categories,
+        confirmed_hash,
+    };
+    (meta, (!withheld).then_some(old.body.as_str()))
 }
 
 /// A partial note edit: absent fields keep their value.

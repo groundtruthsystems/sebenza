@@ -806,6 +806,11 @@ impl SolutionService {
 
     /// Apply the `index`th note proposal of coordinator turn `turn_id`: add or
     /// replace the note, then record it as the coordinator's (the badge).
+    /// The write goes through the inbox write transaction like any other:
+    /// a diagram (or a note retyped to or from one) is validated as its new
+    /// type, the content is scanned, and the superseded note is versioned.
+    /// A scan hit is refused with `sensitive_content` and can never be
+    /// confirmed here, whatever token applies the proposal (Q7).
     pub fn apply_proposal(
         &self,
         id: &str,
@@ -2201,5 +2206,230 @@ mod tests {
             affected_projects("## 3. Affected Projects\n\n| Project |\n|:--|\n"),
             Some(vec![])
         );
+    }
+}
+
+#[cfg(test)]
+mod proposal_pipeline_tests {
+    //! Coordinator proposals go through the inbox write transaction (track
+    //! `bpmn_diagram_notes_20261210`, phase 5): TS-33's invalid-diagram and
+    //! type-change variants, TS-36's proposal part, and TS-18b's "never in
+    //! a role brief". Proposals are recorded straight into the transcript,
+    //! as a coordinator turn would leave them, so content that reply parsing
+    //! would already stop (likely PHI) can still be offered to `apply`.
+
+    use crate::operator_e2e_tests::{Daemon, TOKEN};
+    use serde_json::{Value, json};
+
+    const MINIMAL: &str = include_str!("../../../common/tests/fixtures/bpmn/minimal.bpmn");
+
+    async fn solution_item(d: &Daemon) -> String {
+        let mut c = d.spa("POST", "/api/inbox", TOKEN);
+        c.body = Some(json!({"title": "Billing", "kind": "solution"}));
+        let (code, v) = d.send(c).await;
+        assert_eq!(code, 200, "{v}");
+        v["id"].as_str().unwrap().to_string()
+    }
+
+    fn propose(d: &Daemon, id: &str, turn: &str, proposals: Value, base_hashes: Value) {
+        d.store
+            .append_transcript(
+                id,
+                &json!({
+                    "turnId": turn, "kind": "coordinator", "agent": "stub", "text": "",
+                    "noteProposals": proposals, "baseHashes": base_hashes,
+                    "at": "2026-12-11T00:00:00Z",
+                }),
+            )
+            .unwrap();
+    }
+
+    async fn apply(d: &Daemon, id: &str, turn: &str, index: usize, body: Value) -> (u16, Value) {
+        let op = d.operator_token().await;
+        let mut c = d.spa(
+            "POST",
+            &format!("/api/inbox/{id}/coordinator/proposals/{turn}/{index}/apply"),
+            &op,
+        );
+        c.body = Some(body);
+        d.send(c).await
+    }
+
+    fn applied(d: &Daemon, id: &str) -> usize {
+        d.store
+            .read_transcript(id)
+            .unwrap()
+            .iter()
+            .filter(|e| e["kind"] == "applied")
+            .count()
+    }
+
+    fn draft(d: &Daemon, id: &str) -> Vec<u8> {
+        std::fs::read(d.base.join("inbox").join(format!("{id}.md"))).unwrap()
+    }
+
+    fn add_text(
+        d: &Daemon,
+        id: &str,
+        title: &str,
+        body: &str,
+    ) -> common::domain::note_codec::InboxNote {
+        let (_, lh) = d.state.inbox.notes(id).unwrap();
+        d.state
+            .inbox
+            .add_note(id, &None, &lh, "general", title, body, None)
+            .unwrap()
+            .0
+    }
+
+    fn hash_of(d: &Daemon, id: &str, nid: &str) -> String {
+        let (notes, _) = d.state.inbox.notes(id).unwrap();
+        notes.iter().find(|n| n.id == nid).unwrap().hash()
+    }
+
+    // TS-33: an invalid diagram, and a text→diagram change whose body is not
+    // BPMN, are refused with the pipeline's reason; nothing is written and
+    // no applied marker is recorded. Valid proposals, including a change
+    // back to text, are applied and versioned.
+    #[tokio::test]
+    async fn ts33_invalid_and_retyped_diagram_proposals_run_the_pipeline() {
+        let d = Daemon::start().await;
+        let id = solution_item(&d).await;
+        let t = add_text(&d, &id, "Flow", "plain text");
+        let bad = MINIMAL.replacen("</bpmn:process>", "<bpmn:frobnicate/></bpmn:process>", 1);
+        propose(
+            &d,
+            &id,
+            "t1",
+            json!([
+                {"note_id": null, "type": "diagram", "title": "New flow", "body": bad},
+                {"note_id": t.id, "type": "diagram", "title": "Flow", "body": "plain text"},
+            ]),
+            json!({ t.id.clone(): t.hash() }),
+        );
+        let before = draft(&d, &id);
+        let (code, v) = apply(&d, &id, "t1", 0, json!({})).await;
+        assert_eq!(
+            (code, v["code"].as_str()),
+            (422, Some("schema_invalid")),
+            "{v}"
+        );
+        let (code, v) = apply(&d, &id, "t1", 1, json!({})).await;
+        assert_eq!(
+            (code, v["code"].as_str()),
+            (422, Some("not_xml")),
+            "text→diagram: {v}"
+        );
+        assert_eq!(draft(&d, &id), before, "draft unchanged");
+        assert_eq!(applied(&d, &id), 0, "no applied marker");
+
+        propose(
+            &d,
+            &id,
+            "t2",
+            json!([{"note_id": t.id, "type": "diagram", "title": "Flow", "body": MINIMAL}]),
+            json!({ t.id.clone(): t.hash() }),
+        );
+        let (code, v) = apply(&d, &id, "t2", 0, json!({})).await;
+        assert_eq!(code, 200, "{v}");
+        let as_diagram = hash_of(&d, &id, &t.id);
+        propose(
+            &d,
+            &id,
+            "t3",
+            json!([{"note_id": t.id, "type": "general", "title": "Flow", "body": "back to text"}]),
+            json!({ t.id.clone(): as_diagram }),
+        );
+        let (code, v) = apply(&d, &id, "t3", 0, json!({})).await;
+        assert_eq!(code, 200, "diagram→text is validated as text: {v}");
+        assert_eq!(applied(&d, &id), 2);
+        let versions = d
+            .state
+            .inbox
+            .note_versions(&id, &t.id, None)
+            .unwrap()
+            .versions;
+        assert_eq!(versions.len(), 2, "proposal writes are versioned");
+        assert_eq!(versions[0].note_hash, t.hash());
+    }
+
+    // TS-36 (proposal part): a proposal whose title or body hits the scan is
+    // refused with `sensitive_content`, category and location, never the
+    // text; the operator token and a confirm flag do not change that.
+    #[tokio::test]
+    async fn ts36_a_sensitive_proposal_is_refused_even_for_the_operator() {
+        let d = Daemon::start().await;
+        let id = solution_item(&d).await;
+        let t = add_text(&d, &id, "Brief", "clean");
+        let ssn = format!("{}-{}-{}", "000", "00", "0000");
+        let token = format!("ghp_{}", "TEST".repeat(10));
+        let flow = MINIMAL.replacen("Review request", &format!("Use {token}"), 1);
+        propose(
+            &d,
+            &id,
+            "t1",
+            json!([
+                {"note_id": null, "type": "general", "title": "New", "body": format!("first\npatient {ssn}")},
+                {"note_id": t.id, "type": "general", "title": format!("About {ssn}"), "body": "clean"},
+                {"note_id": null, "type": "diagram", "title": "Flow", "body": flow},
+            ]),
+            json!({ t.id.clone(): t.hash() }),
+        );
+        let before = draft(&d, &id);
+        for (index, category, location, probe) in [
+            (0, "likely_phi", "body line 2", &ssn),
+            (1, "likely_phi", "title line 1", &ssn),
+            (2, "secret", "body", &token),
+        ] {
+            for body in [json!({}), json!({"confirm_sensitive": true})] {
+                let (code, v) = apply(&d, &id, "t1", index, body.clone()).await;
+                assert_eq!(
+                    (code, v["code"].as_str()),
+                    (422, Some("sensitive_content")),
+                    "{index} {body}: {v}"
+                );
+                assert_eq!(v["category"], category, "{v}");
+                assert!(
+                    v["location"].as_str().unwrap_or("").starts_with(location),
+                    "{v}"
+                );
+                assert!(!v.to_string().contains(probe.as_str()), "{v}");
+            }
+        }
+        assert_eq!(draft(&d, &id), before, "nothing stored");
+        assert_eq!(applied(&d, &id), 0);
+    }
+
+    // TS-18b (brief): a role brief carries each current note's latest body
+    // only: never a superseded body and never a deleted note.
+    #[tokio::test]
+    async fn ts18b_history_never_reaches_a_role_brief() {
+        let d = Daemon::start().await;
+        let id = solution_item(&d).await;
+        let keep = add_text(&d, &id, "Keep", "OLD-TEXT-7f3");
+        let gone = add_text(&d, &id, "Gone", "DELETED-TEXT-9c1");
+        d.state
+            .inbox
+            .update_note(
+                &id,
+                &None,
+                &keep.id,
+                &keep.hash(),
+                common::adapters::inbox_store::NotePatch {
+                    body: Some("NEW-TEXT-2b8".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let (_, lh) = d.state.inbox.notes(&id).unwrap();
+        d.state
+            .inbox
+            .delete_note(&id, &None, &gone.id, &lh)
+            .unwrap();
+        assert_eq!(d.state.inbox.deleted_notes(&id).unwrap().len(), 1);
+        let brief = d.state.solution.notes_block(&id).unwrap();
+        assert!(brief.contains("NEW-TEXT-2b8"), "{brief}");
+        assert!(!brief.contains("OLD-TEXT-7f3"), "no superseded body");
+        assert!(!brief.contains("DELETED-TEXT-9c1"), "no deleted note");
     }
 }

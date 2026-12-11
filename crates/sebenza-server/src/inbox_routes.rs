@@ -20,8 +20,8 @@ use crate::services::inbox_convert::{
 };
 use crate::services::inbox_jobs::{JobEvent, JobSnapshot, JobSubscription};
 use crate::services::inbox_service::{
-    CommentGroups, DraftSummary, InboxService, InboxServiceError, ListQuery, ProjectLink,
-    parse_worktree_ingress,
+    CommentGroups, DraftSummary, InboxService, InboxServiceError, ListQuery, NoteActor,
+    ProjectLink, parse_worktree_ingress,
 };
 use crate::services::system_agent::{EnqueueError, JobRecord};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -32,12 +32,9 @@ use axum::response::Json;
 use axum::response::{IntoResponse, Response};
 use common::adapters::inbox_store::{InboxStoreError, NotePatch};
 use common::bpmn::{BpmnValidator, Rejection, ScanMode, Validated};
-use common::domain::note_codec::{
-    InboxNote, MAX_DIAGRAM_BYTES, NOTES_SCHEMA_VERSION, is_diagram, list_hash, parse_notes,
-    render_notes,
-};
+use common::domain::note_codec::{InboxNote, MAX_DIAGRAM_BYTES, list_hash, parse_notes};
 use common::domain::request_lifecycle::RequestFilter;
-use common::services::content_scan::{ScanFinding, scan_findings};
+use common::services::content_scan::ScanFinding;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -270,6 +267,17 @@ impl From<InboxServiceError> for ApiError {
             }
             InboxServiceError::HashMismatch | InboxServiceError::WrongState(..) => {
                 ApiError::new(409, err.to_string())
+            }
+            InboxServiceError::Rejected { note_id, rejection } => {
+                with_note_id(rejection_error(rejection), note_id)
+            }
+            InboxServiceError::Sensitive {
+                field,
+                note_id,
+                findings,
+            } => with_note_id(sensitive_error(field, &findings), note_id),
+            InboxServiceError::VersionNotFound { .. } => {
+                ApiError::coded(404, "version_not_found", err.to_string())
             }
             other => ApiError::new(500, other.to_string()),
         }
@@ -516,55 +524,6 @@ fn authorise_note_write(
     }
 }
 
-/// A note write's screened content.
-struct Screened {
-    /// The body to store: a diagram's is LF-normalised.
-    body: Option<String>,
-    /// Hits the operator confirmed, by field (`title` or `body`).
-    findings: Vec<(&'static str, ScanFinding)>,
-}
-
-/// Steps 0–3 for a diagram body (on a blocking thread, behind the
-/// validator's semaphore) and the Q7 scan for the title and any text body.
-/// Unconfirmed hits refuse the write; confirmed ones are returned.
-async fn screen_note(
-    diagram: bool,
-    title: Option<&str>,
-    body: Option<String>,
-    confirmed: bool,
-) -> Result<Screened, ApiError> {
-    let mode = if confirmed {
-        ScanMode::Report
-    } else {
-        ScanMode::Refuse
-    };
-    let mut findings: Vec<(&'static str, ScanFinding)> = Vec::new();
-    let body = match body {
-        Some(xml) if diagram => {
-            let validated = validate_blocking(xml, mode).await?;
-            findings.extend(validated.findings.into_iter().map(|f| ("body", f)));
-            Some(validated.xml)
-        }
-        Some(text) => {
-            let hits = scan_findings(&text);
-            if !confirmed && !hits.is_empty() {
-                return Err(sensitive_error("body", &hits));
-            }
-            findings.extend(hits.into_iter().map(|f| ("body", f)));
-            Some(text)
-        }
-        None => None,
-    };
-    if let Some(title) = title {
-        let hits = scan_findings(title);
-        if !confirmed && !hits.is_empty() {
-            return Err(sensitive_error("title", &hits));
-        }
-        findings.extend(hits.into_iter().map(|f| ("title", f)));
-    }
-    Ok(Screened { body, findings })
-}
-
 /// Runs the shared validator off the async runtime.
 async fn validate_blocking(xml: String, mode: ScanMode) -> Result<Validated, ApiError> {
     let validator = BpmnValidator::shared().map_err(|e| ApiError::new(500, e.to_string()))?;
@@ -618,17 +577,11 @@ fn sensitive_error(field: &str, findings: &[ScanFinding]) -> ApiError {
     )
 }
 
-/// The service's 16 KiB note cap, as a coded `too_large` for diagram writes.
-/// Text notes keep their existing 413 body.
-fn coded_diagram_cap(
-    result: Result<serde_json::Value, InboxServiceError>,
-    diagram: bool,
-) -> Result<Result<serde_json::Value, InboxServiceError>, ApiError> {
-    match result {
-        Err(e @ InboxServiceError::TooLarge { .. }) if diagram => {
-            Err(ApiError::coded(413, "too_large", e.to_string()))
-        }
-        other => Ok(other),
+/// `err` naming the note a whole-body save was refused on.
+fn with_note_id(err: ApiError, note_id: Option<String>) -> ApiError {
+    match note_id {
+        Some(id) => err.with_detail("noteId", id.as_str()),
+        None => err,
     }
 }
 
@@ -672,103 +625,81 @@ pub async fn validate_diagram(
 }
 
 /// `POST /api/inbox/{id}/notes` — add a note (201), gated on the list hash.
-/// A diagram runs the validation pipeline first; every note is scanned (Q7).
+/// The service runs the pipeline: a diagram is validated and every note is
+/// scanned (Q7).
 pub async fn add_note(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    NoteJson(mut body): NoteJson<AddNoteBody>,
+    NoteJson(body): NoteJson<AddNoteBody>,
 ) -> NoteResponse {
     let confirmed = authorise_note_write(&state, &headers, "POST", body.confirm_sensitive, &id)?;
-    let diagram = is_diagram(&body.note_type);
-    let screened = screen_note(
-        diagram,
-        Some(&body.title),
-        Some(std::mem::take(&mut body.body)),
+    let actor = NoteActor {
+        caller: caller_marker(&headers),
         confirmed,
-    )
-    .await?;
-    body.body = screened.body.unwrap_or_default();
-    let caller = caller_marker(&headers);
+    };
     let svc = inbox(&state);
-    let item = id.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        svc.add_note(
+    let result = note_blocking(move || {
+        let written = svc.add_note_as(
             &id,
-            &caller,
+            &actor,
             &body.expected_list_hash,
             &body.note_type,
             &body.title,
             &body.body,
             body.after_id.as_deref(),
-        )
-        .map(|(note, notes)| {
-            let mut v = notes_json(&notes);
-            v["note"] = serde_json::to_value(NoteWire::from(&note)).unwrap_or_default();
-            v
-        })
+        )?;
+        log_confirmation(&id, &written.note.id, &written.findings);
+        Ok(written_json(&written.note, &written.notes))
     })
-    .await
-    .map_err(|_| ApiError::new(500, "task panicked".to_string()))?;
-    let result = coded_diagram_cap(result, diagram)?;
-    if let Some(note_id) = result.as_ref().ok().and_then(|v| v["note"]["id"].as_str()) {
-        log_confirmation(&item, note_id, &screened.findings);
-    }
+    .await?;
     note_outcome(result, StatusCode::CREATED)
 }
 
 /// `PUT /api/inbox/{id}/notes/{nid}` — edit one note, gated on its hash.
-/// A note that is, or becomes, a diagram is validated; changed text is
-/// scanned (Q7).
+/// The service validates a note that is, or becomes, a diagram, scans
+/// changed text (Q7) and versions the superseded note.
 pub async fn update_note(
     State(state): State<AppState>,
     Path((id, nid)): Path<(String, String)>,
     headers: HeaderMap,
-    NoteJson(mut body): NoteJson<UpdateNoteBody>,
+    NoteJson(body): NoteJson<UpdateNoteBody>,
 ) -> NoteResponse {
     let confirmed = authorise_note_write(&state, &headers, "PUT", body.confirm_sensitive, &id)?;
-    let svc = inbox(&state);
-    // Read the note as it is now to know what the patch makes of it. The
-    // write itself is still gated on `expectedHash`, so a note that moves
-    // underneath this read is a 409, never an unvalidated diagram.
-    let current = svc
-        .notes(&id)
-        .ok()
-        .and_then(|(notes, _)| notes.into_iter().find(|n| n.id == nid));
-    let current_type = current.as_ref().map(|n| n.note_type.as_str());
-    let diagram = is_diagram(body.note_type.as_deref().or(current_type).unwrap_or(""));
-    let becomes_diagram = diagram && current_type.is_some_and(|t| !is_diagram(t));
-    let check_body = match (&body.body, &current) {
-        (Some(b), _) => Some(b.clone()),
-        (None, Some(n)) if becomes_diagram => Some(n.body.clone()),
-        _ => None,
+    let actor = NoteActor {
+        caller: caller_marker(&headers),
+        confirmed,
     };
-    let screened = screen_note(diagram, body.title.as_deref(), check_body, confirmed).await?;
-    if body.body.is_some() {
-        body.body = screened.body;
-    }
-    let caller = caller_marker(&headers);
-    let (item, note_id) = (id.clone(), nid.clone());
-    let result = tokio::task::spawn_blocking(move || {
+    let svc = inbox(&state);
+    let result = note_blocking(move || {
         let patch = NotePatch {
             note_type: body.note_type,
             title: body.title,
             body: body.body,
         };
-        svc.update_note(&id, &caller, &nid, &body.expected_hash, patch)
-            .map(|(note, notes)| {
-                let mut v = notes_json(&notes);
-                v["note"] = serde_json::to_value(NoteWire::from(&note)).unwrap_or_default();
-                v
-            })
+        let written = svc.update_note_as(&id, &actor, &nid, &body.expected_hash, patch)?;
+        log_confirmation(&id, &nid, &written.findings);
+        Ok(written_json(&written.note, &written.notes))
     })
-    .await
-    .map_err(|_| ApiError::new(500, "task panicked".to_string()))?;
-    let result = coded_diagram_cap(result, diagram)?;
-    if result.is_ok() {
-        log_confirmation(&item, &note_id, &screened.findings);
-    }
+    .await?;
     note_outcome(result, StatusCode::OK)
+}
+
+/// The note list with the written note, as note writes answer.
+fn written_json(note: &InboxNote, notes: &[InboxNote]) -> serde_json::Value {
+    let mut v = notes_json(notes);
+    v["note"] = serde_json::to_value(NoteWire::from(note)).unwrap_or_default();
+    v
+}
+
+/// Runs a note write on a blocking thread (the validator blocks), keeping
+/// its result for [`note_outcome`].
+async fn note_blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, InboxServiceError> + Send + 'static,
+) -> Result<Result<T, InboxServiceError>, ApiError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|_| ApiError::new(500, "task panicked".to_string()))
 }
 
 /// `DELETE /api/inbox/{id}/notes/{nid}?expectedListHash=` — remove a note;
@@ -904,7 +835,8 @@ pub struct SaveBodyBody {
 /// `PUT /api/inbox/{id}/body` — replace the body, gated on `expectedHash`.
 /// A mismatch is a 409 and writes nothing. Notes the save adds or changes
 /// are screened like a note write: diagrams are validated and every
-/// changed note is scanned (Q7); unchanged notes are not re-checked.
+/// changed note is scanned (Q7); unchanged notes are not re-checked. Every
+/// changed note is versioned.
 pub async fn save_draft_body(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -912,50 +844,22 @@ pub async fn save_draft_body(
     Json(body): Json<SaveBodyBody>,
 ) -> Result<Json<DraftWire>, ApiError> {
     let confirmed = authorise_note_write(&state, &headers, "PUT", body.confirm_sensitive, &id)?;
-    let svc = inbox(&state);
-    let (before, _) = svc.notes(&id)?;
-    let mut after = parse_notes(&body.body, NOTES_SCHEMA_VERSION);
-    let mut renormalised = false;
-    let mut confirmed_hits = Vec::new();
-    for note in after.iter_mut() {
-        if before
-            .iter()
-            .any(|b| b.id == note.id && b.hash() == note.hash())
-        {
-            continue;
-        }
-        let diagram = is_diagram(&note.note_type);
-        let screened = screen_note(
-            diagram,
-            Some(&note.title),
-            Some(note.body.clone()),
-            confirmed,
-        )
-        .await
-        .map_err(|e| e.with_detail("noteId", note.id.as_str()))?;
-        if let Some(clean) = screened.body
-            && clean != note.body
-        {
-            note.body = clean;
-            renormalised = true;
-        }
-        if !screened.findings.is_empty() {
-            confirmed_hits.push((note.id.clone(), screened.findings));
-        }
-    }
-    // Only re-render when a diagram's line ends changed, so every other byte
-    // of the body is stored exactly as sent.
-    let text = if renormalised {
-        render_notes(&after)
-    } else {
-        body.body
+    let actor = NoteActor {
+        caller: caller_marker(&headers),
+        confirmed,
     };
-    let draft = svc.save_body(&id, &body.expected_hash, &text)?;
-    for (note_id, findings) in &confirmed_hits {
-        log_confirmation(&id, note_id, findings);
+    let svc = inbox(&state);
+    let item = id.clone();
+    let saved = note_blocking({
+        let svc = svc.clone();
+        move || svc.save_body_as(&id, &actor, &body.expected_hash, &body.body)
+    })
+    .await??;
+    for (note_id, findings) in &saved.confirmed {
+        log_confirmation(&item, note_id, findings);
     }
-    let (_, link) = svc.get(&id)?;
-    Ok(Json(draft_to_wire(draft, link)))
+    let (_, link) = svc.get(&item)?;
+    Ok(Json(draft_to_wire(saved.draft, link)))
 }
 
 /// Frontmatter edits the editor owns. `projectPath: null` unlinks; omitting the

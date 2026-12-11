@@ -6,10 +6,11 @@
 //! promoted draft destroys the only record of the prompts it produced.
 
 use crate::adapters::inbox_store::{
-    EventAuthor, FrontmatterAuthor, FrontmatterPatch, InboxStore, InboxStoreError, NotePatch,
-    PriorityWrite,
+    EventAuthor, FrontmatterAuthor, FrontmatterPatch, InboxStore, InboxStoreError, NoteHistory,
+    NotePatch, NoteWriteCtx, PriorityWrite,
 };
 use crate::adapters::projects_registry::ProjectsRegistry;
+use crate::bpmn::{BpmnValidator, Rejection, ScanMode, Validated};
 use crate::domain::inbox_events::{
     AgentSession, AuthorKind, InboxEvent, InboxEventKind, NoticeEnqueued, NoticeKind,
     NoticeOutcome, NoticeTrigger, REDACTED_BODY, RequestStatus, RequestView, TaskLink, Thread,
@@ -18,11 +19,17 @@ use crate::domain::inbox_events::{
 use crate::domain::model::{
     DraftStatus, InboxDraft, InboxDraftView, Priority, PrioritySource, ProjectRef, inbox_order,
 };
-use crate::domain::note_codec::InboxNote;
+use crate::domain::note_codec::{
+    InboxNote, MAX_DIAGRAM_BYTES, NOTES_SCHEMA_VERSION, is_diagram, parse_notes, render_notes,
+};
+use crate::domain::note_history::{
+    self, DeletedNote, NoteVersionBody, NoteVersionMeta, NoteVersions,
+};
 use crate::domain::request_lifecycle::{
     NoticeState, RequestFilter, RequestHistory, request_history,
 };
 use crate::domain::solution::CredentialClass;
+use crate::services::content_scan::{ScanFinding, scan_findings};
 use crate::services::inbox_convert::{
     ConversionItem, ConversionOutcome, ConversionRunner, ConversionTarget, TargetError,
     run_conversion_item, status_after, validate_targets,
@@ -74,8 +81,62 @@ pub enum InboxServiceError {
     /// The request is not in a state that allows this decision.
     #[error("request is {0}; {1}")]
     WrongState(&'static str, &'static str),
+    /// A diagram failed steps 0–3 of the pipeline, or the validator itself
+    /// failed. `note_id` names the note when a whole-body save carried it.
+    #[error("{rejection}")]
+    Rejected {
+        note_id: Option<String>,
+        rejection: Rejection,
+    },
+    /// The note's title or body hit the sensitive-content scan and the
+    /// write was not confirmed by the operator (Q7). Never carries the text.
+    #[error(
+        "the note's {field} looks like it contains sensitive content; the operator must confirm it"
+    )]
+    Sensitive {
+        field: &'static str,
+        note_id: Option<String>,
+        findings: Vec<ScanFinding>,
+    },
+    /// No committed version with this number in the note's generation.
+    #[error("note {note_id} has no version {version}")]
+    VersionNotFound { note_id: String, version: u32 },
     #[error(transparent)]
     Store(#[from] InboxStoreError),
+}
+
+/// Who is writing notes, and whether the operator confirmed a
+/// sensitive-content hit (Q7). Only an operator-token route may set
+/// `confirmed`; role proposals never do.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NoteActor {
+    /// The self-declared caller marker, recorded on audit and history.
+    pub caller: Option<String>,
+    pub confirmed: bool,
+}
+
+/// A note write's result.
+#[derive(Debug, Clone)]
+pub struct NoteWritten {
+    pub note: InboxNote,
+    pub notes: Vec<InboxNote>,
+    /// The scan hits the operator confirmed, by field (`title` or `body`).
+    pub findings: Vec<(&'static str, ScanFinding)>,
+}
+
+/// A whole-body save's result.
+#[derive(Debug, Clone)]
+pub struct BodySaved {
+    pub draft: InboxDraft,
+    /// The scan hits the operator confirmed, by note id and field.
+    pub confirmed: Vec<(String, Vec<(&'static str, ScanFinding)>)>,
+}
+
+/// A note write's screened content: the body to store (a diagram's with
+/// LF line ends) and the confirmed hits.
+struct Screened {
+    body: Option<String>,
+    findings: Vec<(&'static str, ScanFinding)>,
 }
 
 /// A draft's project link, resolved against the registry at read time. The
@@ -636,14 +697,70 @@ impl InboxService {
         self.projects.list()
     }
 
-    /// Replace the body, gated on the body hash the caller last read.
+    /// Replace the body, gated on the body hash the caller last read. Runs
+    /// the note pipeline unconfirmed (see [`Self::save_body_as`]).
     pub fn save_body(
         &self,
         id: &str,
         expected_hash: &str,
         body: &str,
     ) -> Result<InboxDraft, InboxServiceError> {
-        Ok(self.store.save_body(id, expected_hash, body)?)
+        Ok(self
+            .save_body_as(id, &NoteActor::default(), expected_hash, body)?
+            .draft)
+    }
+
+    /// Replace the body as `actor`. Notes the save adds or changes run the
+    /// pipeline (diagrams steps 0–3, every note the scan); unchanged notes
+    /// are not re-checked. Every changed note is versioned under one write
+    /// id, and the draft is written once.
+    pub fn save_body_as(
+        &self,
+        id: &str,
+        actor: &NoteActor,
+        expected_hash: &str,
+        body: &str,
+    ) -> Result<BodySaved, InboxServiceError> {
+        let (before, _) = self.store.notes(id)?;
+        let mut after = parse_notes(body, NOTES_SCHEMA_VERSION);
+        let mut renormalised = false;
+        let mut confirmed = Vec::new();
+        for note in after.iter_mut() {
+            if before
+                .iter()
+                .any(|b| b.id == note.id && b.hash() == note.hash())
+            {
+                continue;
+            }
+            let screened = self.screen(
+                &note.note_type,
+                Some(&note.title),
+                Some(note.body.clone()),
+                actor.confirmed,
+                Some(&note.id),
+            )?;
+            if let Some(clean) = screened.body
+                && clean != note.body
+            {
+                note.body = clean;
+                renormalised = true;
+            }
+            if !screened.findings.is_empty() {
+                confirmed.push((note.id.clone(), screened.findings));
+            }
+        }
+        let text = if renormalised {
+            render_notes(&after)
+        } else {
+            body.to_string()
+        };
+        let categories = confirmed
+            .iter()
+            .flat_map(|(nid, f)| confirmed_categories(nid, f))
+            .collect();
+        let ctx = note_ctx(actor, categories);
+        let draft = self.store.save_body_with(id, expected_hash, &text, &ctx)?;
+        Ok(BodySaved { draft, confirmed })
     }
 
     /// Rename. The title never reaches the filename.
@@ -1074,6 +1191,7 @@ impl InboxService {
     }
 
     /// Add a note (see [`InboxStore::add_note`]), audited without its text.
+    /// Runs the note pipeline unconfirmed (see [`Self::add_note_as`]).
     #[allow(clippy::too_many_arguments)]
     pub fn add_note(
         &self,
@@ -1085,22 +1203,65 @@ impl InboxService {
         body: &str,
         after_id: Option<&str>,
     ) -> Result<(InboxNote, Vec<InboxNote>), InboxServiceError> {
-        self.cap("body", body.len(), self.limits.max_body_bytes)?;
+        let actor = NoteActor {
+            caller: caller.clone(),
+            confirmed: false,
+        };
+        self.add_note_as(
+            id,
+            &actor,
+            expected_list_hash,
+            note_type,
+            title,
+            body,
+            after_id,
+        )
+        .map(|w| (w.note, w.notes))
+    }
+
+    /// Add a note as `actor`: a diagram runs steps 0–3, the title and body
+    /// are scanned (Q7), then the body is capped by type. An add supersedes
+    /// nothing, so it writes no version.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_note_as(
+        &self,
+        id: &str,
+        actor: &NoteActor,
+        expected_list_hash: &str,
+        note_type: &str,
+        title: &str,
+        body: &str,
+        after_id: Option<&str>,
+    ) -> Result<NoteWritten, InboxServiceError> {
+        let screened = self.screen(
+            note_type,
+            Some(title),
+            Some(body.to_string()),
+            actor.confirmed,
+            None,
+        )?;
+        let body = screened.body.unwrap_or_default();
+        self.cap_body(note_type, body.len())?;
         let (note, notes) =
             self.store
-                .add_note(id, expected_list_hash, note_type, title, body, after_id)?;
+                .add_note(id, expected_list_hash, note_type, title, &body, after_id)?;
         self.audit_note(
             "inbox.note.added",
             id,
-            caller,
+            &actor.caller,
             &note.id,
             None,
             Some(note.hash()),
         );
-        Ok((note, notes))
+        Ok(NoteWritten {
+            note,
+            notes,
+            findings: screened.findings,
+        })
     }
 
     /// Edit one note (see [`InboxStore::update_note`]), audited without text.
+    /// Runs the note pipeline unconfirmed (see [`Self::update_note_as`]).
     pub fn update_note(
         &self,
         id: &str,
@@ -1109,22 +1270,81 @@ impl InboxService {
         expected_hash: &str,
         patch: NotePatch,
     ) -> Result<(InboxNote, Vec<InboxNote>), InboxServiceError> {
-        if let Some(body) = &patch.body {
-            self.cap("body", body.len(), self.limits.max_body_bytes)?;
+        let actor = NoteActor {
+            caller: caller.clone(),
+            confirmed: false,
+        };
+        self.update_note_as(id, &actor, note_id, expected_hash, patch)
+            .map(|w| (w.note, w.notes))
+    }
+
+    /// Edit one note as `actor`. A note that is, or becomes, a diagram is
+    /// validated as one; a changed title or body is scanned. The superseded
+    /// note is versioned; an edit that changes nothing is a no-op. The note
+    /// is read here only to know what the patch makes of it: the write is
+    /// still gated on `expected_hash`, so a note that moves underneath is a
+    /// conflict, never an unvalidated diagram.
+    pub fn update_note_as(
+        &self,
+        id: &str,
+        actor: &NoteActor,
+        note_id: &str,
+        expected_hash: &str,
+        mut patch: NotePatch,
+    ) -> Result<NoteWritten, InboxServiceError> {
+        let current = self
+            .store
+            .notes(id)?
+            .0
+            .into_iter()
+            .find(|n| n.id == note_id);
+        let current_type = current.as_ref().map(|n| n.note_type.as_str());
+        let new_type = patch
+            .note_type
+            .clone()
+            .or(current_type.map(str::to_string))
+            .unwrap_or_default();
+        let becomes_diagram = is_diagram(&new_type) && current_type.is_some_and(|t| !is_diagram(t));
+        let check_body = match (&patch.body, &current) {
+            (Some(b), _) => Some(b.clone()),
+            (None, Some(n)) if becomes_diagram => Some(n.body.clone()),
+            _ => None,
+        };
+        let checked = check_body.is_some();
+        let screened = self.screen(
+            &new_type,
+            patch.title.as_deref(),
+            check_body,
+            actor.confirmed,
+            None,
+        )?;
+        if checked {
+            patch.body = screened.body;
         }
-        let (note, notes) = self.store.update_note(id, note_id, expected_hash, patch)?;
+        if let Some(body) = &patch.body {
+            self.cap_body(&new_type, body.len())?;
+        }
+        let ctx = note_ctx(actor, confirmed_categories(note_id, &screened.findings));
+        let (note, notes) = self
+            .store
+            .update_note_with(id, note_id, expected_hash, patch, &ctx)?;
         self.audit_note(
             "inbox.note.updated",
             id,
-            caller,
+            &actor.caller,
             note_id,
             Some(expected_hash.to_string()),
             Some(note.hash()),
         );
-        Ok((note, notes))
+        Ok(NoteWritten {
+            note,
+            notes,
+            findings: screened.findings,
+        })
     }
 
-    /// Remove one note (see [`InboxStore::delete_note`]), audited.
+    /// Remove one note (see [`InboxStore::delete_note`]), audited. Its final
+    /// content is kept as a `deleted` version, which ends its generation.
     pub fn delete_note(
         &self,
         id: &str,
@@ -1139,9 +1359,134 @@ impl InboxService {
             .into_iter()
             .find(|n| n.id == note_id)
             .map(|n| n.hash());
-        let notes = self.store.delete_note(id, note_id, expected_list_hash)?;
+        let actor = NoteActor {
+            caller: caller.clone(),
+            confirmed: false,
+        };
+        let ctx = note_ctx(&actor, Default::default());
+        let notes = self
+            .store
+            .delete_note_with(id, note_id, expected_list_hash, &ctx)?;
         self.audit_note("inbox.note.deleted", id, caller, note_id, before, None);
         Ok(notes)
+    }
+
+    /// One generation of a note's committed versions, metadata only. The
+    /// generation defaults to the live one, or the latest for a deleted
+    /// note. Read under the item lock, so the list matches the draft.
+    pub fn note_versions(
+        &self,
+        id: &str,
+        note_id: &str,
+        generation: Option<u32>,
+    ) -> Result<NoteVersions, InboxServiceError> {
+        let history = self.store.note_history(id)?;
+        let generation = resolve_generation(&history, id, note_id, generation)?;
+        let metas: Vec<&NoteVersionMeta> = history
+            .committed
+            .iter()
+            .filter(|m| m.note_id == note_id && m.generation == generation)
+            .collect();
+        let live = note_history::generation_of(&history.generations, note_id) == generation;
+        let current_hash = history
+            .notes
+            .iter()
+            .find(|n| live && n.id == note_id)
+            .map(InboxNote::hash);
+        Ok(NoteVersions {
+            note_id: note_id.to_string(),
+            generation,
+            current_hash,
+            versions: note_history::views(&metas),
+        })
+    }
+
+    /// One committed version with its body (`None` when withheld). Callers
+    /// must hold the operator's authority: a body may be sensitive.
+    pub fn note_version(
+        &self,
+        id: &str,
+        note_id: &str,
+        generation: Option<u32>,
+        version: u32,
+    ) -> Result<NoteVersionBody, InboxServiceError> {
+        self.store.with_item_lock(id, || {
+            let history = self.store.read_note_history(id)?;
+            let generation = resolve_generation(&history, id, note_id, generation)?;
+            let meta = history
+                .committed
+                .iter()
+                .rev()
+                .find(|m| {
+                    m.note_id == note_id && m.generation == generation && m.version == version
+                })
+                .ok_or_else(|| InboxServiceError::VersionNotFound {
+                    note_id: note_id.to_string(),
+                    version,
+                })?;
+            let body = match meta.withheld {
+                true => None,
+                false => self.store.note_version_body(id, &meta.event_id)?,
+            };
+            let mut views = note_history::views(&[meta]);
+            Ok(NoteVersionBody {
+                view: views.remove(0),
+                note_id: note_id.to_string(),
+                note_type: meta.note_type.clone(),
+                title: meta.title.clone(),
+                body,
+            })
+        })
+    }
+
+    /// The item's deleted notes: each generation that ended in a committed
+    /// `deleted` version.
+    pub fn deleted_notes(&self, id: &str) -> Result<Vec<DeletedNote>, InboxServiceError> {
+        Ok(note_history::deleted_notes(
+            &self.store.note_history(id)?.committed,
+        ))
+    }
+
+    /// Steps 0–3 for a diagram body and the Q7 scan for the title and any
+    /// text body. Unconfirmed hits refuse the write; confirmed ones are
+    /// returned. Runs before the item lock is taken.
+    fn screen(
+        &self,
+        note_type: &str,
+        title: Option<&str>,
+        body: Option<String>,
+        confirmed: bool,
+        note_id: Option<&str>,
+    ) -> Result<Screened, InboxServiceError> {
+        let mut findings = Vec::new();
+        let body = match body {
+            Some(xml) if is_diagram(note_type) => {
+                let validated =
+                    validate_diagram(&xml, confirmed).map_err(|r| rejected(r, note_id))?;
+                findings.extend(validated.findings.into_iter().map(|f| ("body", f)));
+                Some(validated.xml)
+            }
+            Some(text) => {
+                findings.extend(scanned("body", &text, confirmed, note_id)?);
+                Some(text)
+            }
+            None => None,
+        };
+        if let Some(title) = title {
+            findings.extend(scanned("title", title, confirmed, note_id)?);
+        }
+        Ok(Screened { body, findings })
+    }
+
+    /// The body cap for `note_type`: `MAX_DIAGRAM_BYTES` for a diagram, the
+    /// configured note limit (16 KiB by default) for everything else.
+    fn cap_body(&self, note_type: &str, len: usize) -> Result<(), InboxServiceError> {
+        let limit = if is_diagram(note_type) {
+            MAX_DIAGRAM_BYTES
+        } else {
+            self.limits.max_body_bytes
+        };
+        self.cap("body", len, limit)
     }
 
     /// Reorder the notes (see [`InboxStore::reorder_notes`]), audited.
@@ -2542,6 +2887,113 @@ fn comment_deliveries(
 
 /// A request title from the first non-blank line of its body, cut to 80
 /// characters on a char boundary.
+/// Runs the shared validator: refusing on a scan hit unless confirmed.
+fn validate_diagram(xml: &str, confirmed: bool) -> Result<Validated, Rejection> {
+    let mode = if confirmed {
+        ScanMode::Report
+    } else {
+        ScanMode::Refuse
+    };
+    BpmnValidator::shared()?.validate(xml, mode)
+}
+
+/// A validator refusal as the service's error.
+fn rejected(rejection: Rejection, note_id: Option<&str>) -> InboxServiceError {
+    let note_id = note_id.map(str::to_string);
+    match rejection {
+        Rejection::SensitiveContent(findings) => InboxServiceError::Sensitive {
+            field: "body",
+            note_id,
+            findings,
+        },
+        rejection => InboxServiceError::Rejected { note_id, rejection },
+    }
+}
+
+/// The scan hits in `text`, refused unless the operator confirmed them.
+fn scanned(
+    field: &'static str,
+    text: &str,
+    confirmed: bool,
+    note_id: Option<&str>,
+) -> Result<Vec<(&'static str, ScanFinding)>, InboxServiceError> {
+    let hits = scan_findings(text);
+    if !confirmed && !hits.is_empty() {
+        return Err(InboxServiceError::Sensitive {
+            field,
+            note_id: note_id.map(str::to_string),
+            findings: hits,
+        });
+    }
+    Ok(hits.into_iter().map(|f| (field, f)).collect())
+}
+
+/// The confirmed scan categories of one note, deduplicated, for its version.
+fn confirmed_categories(
+    note_id: &str,
+    findings: &[(&'static str, ScanFinding)],
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    let mut categories: Vec<String> = findings
+        .iter()
+        .map(|(_, f)| f.category.as_str().to_string())
+        .collect();
+    categories.sort();
+    categories.dedup();
+    if categories.is_empty() {
+        return Default::default();
+    }
+    std::collections::BTreeMap::from([(note_id.to_string(), categories)])
+}
+
+/// True when superseded text hits the scan and must be withheld from history.
+fn hits_scan(text: &str) -> bool {
+    !scan_findings(text).is_empty()
+}
+
+/// The history context of an operator note write.
+fn note_ctx(
+    actor: &NoteActor,
+    confirmed: std::collections::BTreeMap<String, Vec<String>>,
+) -> NoteWriteCtx<'static> {
+    NoteWriteCtx {
+        author: EventAuthor {
+            kind: AuthorKind::Operator,
+            caller: actor.caller.clone(),
+        },
+        withhold: &hits_scan,
+        confirmed,
+    }
+}
+
+/// The generation a version read is about: the requested one, else the
+/// live one, else the latest one of a deleted note.
+fn resolve_generation(
+    history: &NoteHistory,
+    id: &str,
+    note_id: &str,
+    requested: Option<u32>,
+) -> Result<u32, InboxServiceError> {
+    if let Some(g) = requested {
+        return Ok(g);
+    }
+    if history.notes.iter().any(|n| n.id == note_id) {
+        return Ok(note_history::generation_of(&history.generations, note_id));
+    }
+    history
+        .committed
+        .iter()
+        .filter(|m| m.note_id == note_id)
+        .map(|m| m.generation)
+        .max()
+        .ok_or_else(|| {
+            InboxStoreError::NoteNotFound {
+                id: id.to_string(),
+                note_id: note_id.to_string(),
+            }
+            .into()
+        })
+}
+
 fn title_from(body: &str) -> String {
     let line = body
         .lines()
