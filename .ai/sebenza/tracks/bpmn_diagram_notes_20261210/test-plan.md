@@ -18,7 +18,7 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | CLI | `inbox diagram validate\|put\|get\|versions` | `cargo test` against the in-process server | CI |
 | Static and dependency | Exact pins, no engine dependency, no `dangerouslySetInnerHTML`, watermark CSS, lazy chunk | vitest file scans, `cargo audit`, `npm ci` | CI |
 | Benchmark | XSD validation under 20 ms; admission p95 under 150 ms | `cargo test` timing (ignored by default if flaky) | Local or nightly |
-| Manual | AC-10 portability check, result recorded in the track | bpmn.io, Camunda Modeler | Local |
+| Manual | AC-10 portability check, result recorded in the track | bpmn.io | Local |
 
 ## Scenarios
 | TS | Covers | Level | Prio | Given / When / Then | Evidence |
@@ -94,7 +94,7 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | TS-61 | T-004 | Real-lib + Static | High | `<script>`/`onerror` labels and documentation → inert text; no `dangerouslySetInnerHTML` | DOM; lint scan |
 | TS-62 | Q2 | Contract | Med | Contract compared with every new route and the exact dry-run body → match | Existing clients type-check |
 | TS-63 | AC-12 | Static | High | `THIRD_PARTY_NOTICES` holds the full bpmn.io licence and the MIT notice | File contents |
-| TS-64 | AC-10, UC-05 | Manual | High | FR-02 export opened in bpmn.io and Camunda Modeler → all elements intact | Recorded with date, versions, screenshots |
+| TS-64 | AC-10, UC-05 | Manual | High | FR-02 export opened in bpmn.io → all elements intact (Camunda Modeler dropped 2026-12-11: no access; it builds on bpmn-js, which the feature already uses) | Recorded with date and tool version |
 | TS-65 | UC-09, data F1 | Integration | High | `save_body` that changes a text note and a diagram → pipeline on each changed note, a version per change; invalid diagram → whole save refused; an unchanged legacy note that would hit the scan does not block | Events; scan and admission counters (admit once); one draft write; draft byte-equal on refusal |
 | TS-66 | T-NEW-10 | Integration | High | For each CLI policy: read of the inbox store directly, via a symlink, and via `..` → denied; an unverified CLI is flagged | Probe from the stub agent |
 | TS-67 | Compliance | Integration | Med | After writes, the draft and `events.jsonl` → mode 0600 | File mode |

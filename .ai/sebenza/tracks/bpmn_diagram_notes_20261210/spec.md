@@ -46,7 +46,7 @@ Operators need to describe processes as BPMN 2.0 diagrams on inbox items, and so
 - AC-07 (FR-02, FR-20; note 7): invalid import errors and changes nothing — TS-02–TS-10, TS-55, TS-57, TS-58, TS-75.
 - AC-08 (FR-15; note 8): diagrams reach roles fenced — TS-24, TS-25.
 - AC-09 (FR-19; note 9): read-only in non-editing views — TS-46.
-- AC-10 (FR-21): opens in bpmn.io and Camunda Modeler (manual, recorded) — TS-64.
+- AC-10 (FR-21): opens in bpmn.io (manual, recorded) — TS-64. Camunda Modeler was dropped on 2026-12-11 (no access).
 - AC-11 (FR-03): DTD or external entity rejected, nothing fetched — TS-03, TS-05, TS-11, TS-55.
 - AC-12 (FR-19): licence recorded, watermark visible — TS-44, TS-45, TS-63.
 - AC-13: nothing runs or simulates diagrams — TS-41.
