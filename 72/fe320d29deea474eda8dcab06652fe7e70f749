@@ -1,0 +1,4 @@
+Task phase-1-task-2: Build vendored libxml2 on every release target.
+Files: vendor/libxml2/** (126 files, 2.15.4 library sources + VENDORED.md), crates/libxml2-sys/{Cargo.toml,build.rs,src/lib.rs}, tests/smoke.rs (rustfmt only), Cargo.toml (workspace member), Cargo.lock, .ai/sebenza/tech-stack.md.
+Why: the design's XSD decision needs libxml2 statically linked from vendored source with network and DTD loading pinned off; the libxml crate cannot do this.
+Local evidence (x86_64-unknown-linux-gnu): 8/8 smoke tests pass; ldd shows only libc/libm/libgcc_s; xmlSchemaValidateDoc present in the smoke binary; a mutation that swaps NO_XXE/NONET for NOENT/DTDLOAD fails 3 tests. aarch64 Linux and macOS are verified only by the CI job libxml2-link.
