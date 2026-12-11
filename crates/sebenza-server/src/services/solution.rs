@@ -47,7 +47,11 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(test)]
 mod authorise_tests;
+#[cfg(test)]
+mod brief_tests;
 pub mod dispatch;
+#[cfg(test)]
+mod golden_tests;
 use dispatch::{DispatchBook, DispatchMode, authorise};
 
 /// Largest operator chat message (FT-13, TS-47).

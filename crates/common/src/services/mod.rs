@@ -29,3 +29,8 @@ pub mod snapshot;
 pub mod tab_logic;
 pub mod task_graph;
 pub mod worktree_service;
+
+#[cfg(test)]
+mod admission_tests;
+#[cfg(test)]
+mod brief_tests;
