@@ -11,7 +11,7 @@ All work lands in existing seams. No new store is added, and no process engine.
 3. a durable `note_version` append (for a replace or a delete);
 4. the draft write, through a new store method that is not locked.
 
-Invariant: the item lock is never taken while the log lock is held. Dry-run runs the same step 4, with the same Q3 rule, against the current draft. Its candidate is a `diagram` with the replaced note's title, or with an empty title for a new note (Q2 fixes the body, so no title is sent). It is advisory: near the cap a save with a long title or a rename can still be refused, and the editor keeps its state when that happens (UC-02a). It stores nothing.
+Invariant: the item lock is never taken while the log lock is held. Dry-run runs the same step 4, with the same Q3 rule, against the current draft. Its candidate is a `diagram` with the replaced note's title, or, for a new note, with the widest valid title (120 four-byte characters; Q2 fixes the body, so no title is sent), so a passing dry-run means the save passes whatever title it carries. It is advisory: a rename, or another write in between, can still make the save refuse, and the editor keeps its state when that happens (UC-02a). It stores nothing.
 
 **Every write path goes through it.** `add_note`, `update_note`, `delete_note`, `apply_proposal` and the whole-body `save_body` (`inbox_routes.rs:634`) all use this transaction. `save_body` diffs the notes, scans and validates only the changed ones, admits once against the final set, appends all versions, then writes the draft once. `force_write_body` is internal-only and gets the same guard.
 
