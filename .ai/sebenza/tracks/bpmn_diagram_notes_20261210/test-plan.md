@@ -100,12 +100,16 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | TS-67 | Compliance | Integration | Med | After writes, the draft and `events.jsonl` → mode 0600 | File mode |
 | TS-68 | Move of `fence()` | Unit | High | Every existing role prompt rendered before and after the move → byte-identical | Golden files |
 | TS-71 | T-001 | Integration | High | Control token on `GET …/versions/{n}` → 403 `operator_required`; operator token → body; control token on the list and `/deleted-notes` → 200 | Status; no body leaked |
-| TS-72 | T-NEW-4, UC-01c | Integration | High | Legacy note seeded (test hook, runtime-generated secret) replaced with clean text, and another deleted → both succeed; events `withheld: true`; list shows the marker; fetch returns hashes and no body. An operator-confirmed write → its event has `sensitive_confirmed` and the category | Raw `events.jsonl` lacks the legacy secret |
+| TS-72 | T-NEW-4, UC-01c | Integration | High | Legacy note seeded (test hook, runtime-generated secret) replaced with clean text, and another deleted → both succeed; events `withheld: true` with `withheld_reason: sensitive_content`; list shows the marker; fetch returns hashes, `status: withheld` and no body. An operator-confirmed write → its event has `sensitive_confirmed`, the category and `confirmed_sha256`, never the matched text; the confirmed body is kept when superseded (detail in TS-78 to TS-81) | Raw `events.jsonl` lacks the legacy secret |
 | TS-73 | UC-03a | Integration | High | Delete the last default note `n1` (recreated), then edit it; legacy notes with ids `deleted` and `diagram` mutated and versioned → each generation's versions separate; legacy routes unaffected | Lists per generation; statuses |
 | TS-74 | UC-04, UC-02a | Integration | High | At the boundary: dry-run of a new diagram, then save with an empty and with a long title; growing and shrinking replacements on an over-budget item → dry-run equals save for an empty title or the same title; a long-title save may be refused, editor state kept | Statuses; draft |
 | TS-75 | UC-04, AC-07 | Component + Integration | High | Well-formed file with a model-namespace schema error that bpmn-js reserialises cleanly → import refused, edits kept; file whose only schema errors are in BPMNDI → repaired by layout and saved; source over budget but staged fits → saved | Reasons' namespaces; swap or not |
 | TS-76 | T-NEW-10 | Integration | High | Text-only item dispatched to an unverified CLI while another item holds history → `cli_unverified`, nothing sent; with `accept_unverified_history` → dispatched | Job error; request log |
 | TS-77 | Data risk | Integration | High | Failed same-content PUT (no-op); version list read during a concurrent replace → no event; the read sees one consistent state | Events; list matches draft |
+| TS-78 | T-NEW-4, UC-01c, Q7 = B | Integration | High | Operator-confirmed add of a likely-PHI body (by add and by a whole-body save), then an unconfirmed clean replace; also a confirmed add whose draft write fails, then the same bytes seeded under that id and replaced → one `kind: confirmed` marker (note id, `sha256` = `confirmed_sha256` of the saved note, categories, actor, `ts`, no title or body) committed with the draft; not listed; folds unchanged (TS-38); the replace's version 1 returns the confirmed body with identical bytes, also after restart; the uncommitted marker confirms nothing (version withheld) | Raw events; draft `last_note_write`; version body bytes |
+| TS-79 | T-NEW-4, Q7 = B | Integration | High | Operator-confirmed replace, then two more replaces → the confirmed write's event has `confirmed_sha256` of the saved note; versions 1–3 contiguous; version 2 returns the confirmed body, `status: kept` | Event fields; fetch |
+| TS-80 | T-NEW-4, UC-03, Q7 = B | Integration | High | A scan-hit body reaches the draft unconfirmed (test hook), then is replaced twice → its version is listed `withheld: true`, `withheld_reason: sensitive_content`; fetch 200 with `status: withheld`, hashes and `body: null`; its event keeps number, note id, `sha256`, actor and `ts`, no body; numbers 1–4 contiguous | Lists; fetch; raw log lacks the secret |
+| TS-81 | T-NEW-4, Q7 = B | Integration | High | After a confirmed replace, other sensitive bytes land on the same note and the confirmed bytes on another note (test hook); both replaced → both withheld; the confirmed bytes' own version is kept | Fetch bodies |
 | TS-69 | App: `BriefContext` contract | Integration | High | Admission inside `with_item_lock` with the real `SolutionService` context → completes; no deadlock. `InboxService` built without a context → construction error | Completes within a timeout; error |
 | TS-70 | UC-07a | Integration | High | Dispatch when the brief exceeds the budget → job fails with `item_budget_exceeded` naming the role | Job error; request never sent |
 
@@ -115,11 +119,11 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | UC-01 | TS-01, TS-23, TS-48, TS-49, TS-75 |
 | UC-01a | TS-02–TS-04, TS-06–TS-10, TS-50 |
 | UC-01b | TS-12, TS-13, TS-50 |
-| UC-01c | TS-36, TS-39, TS-50, TS-72 |
+| UC-01c | TS-36, TS-39, TS-50, TS-72, TS-78 |
 | UC-02 | TS-13, TS-16, TS-17, TS-52 |
 | UC-02a | TS-14, TS-15, TS-18a, TS-51, TS-74 |
-| UC-03 | TS-18, TS-53, TS-71, TS-77 |
-| UC-03a | TS-18b, TS-72, TS-73 |
+| UC-03 | TS-18, TS-53, TS-71, TS-77, TS-80 |
+| UC-03a | TS-18b, TS-72, TS-73, TS-78–TS-81 |
 | UC-04 | TS-54, TS-74, TS-75 |
 | UC-04a | TS-55 |
 | UC-04b | TS-56 |
@@ -150,7 +154,8 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | Handover daemon tests | TS-02; TS-07–TS-10; TS-13; TS-14; TS-24; TS-29–TS-31 |
 | Handover §5 editor tests | TS-54; TS-57; TS-58 |
 | T-NEW-1 / 2 / 3 | TS-03, TS-05 / TS-02, TS-11 / TS-60 |
-| T-NEW-4 (High) | TS-18b, TS-36, TS-37, TS-72 |
+| T-NEW-4 (High) | TS-18b, TS-36, TS-37, TS-72, TS-78–TS-81 |
+| Q7 = B history rule (operator decision 01M9JYESZ930K605QR6642QQTY, 2026-12-11) | TS-72, TS-78, TS-79, TS-80, TS-81; markers vs folds and the commit chain: TS-38, TS-16b, TS-78; never in a role brief: TS-18b |
 | T-NEW-9 / T-NEW-10 | TS-05, TS-11 / TS-66, TS-76 |
 | T-NEW-5 (High) | TS-32, TS-33, TS-34 |
 | T-NEW-6 / 7 / 8 | TS-05, TS-42 / TS-44, TS-45 / TS-41 |
@@ -168,7 +173,7 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | Risk: Camunda attributes dropped | Not tested: a documented loss, noted in the TS-64 record |
 
 ## Test Data & Environments
-- Test-build-only hooks: seed a legacy note body without the scan (TS-72), and fail the draft write after the append (TS-16b).
+- Test-build-only hooks: seed a legacy note body without the scan (TS-72, TS-78, TS-80, TS-81), and fail the draft write after the append (TS-16b, TS-78).
 - Synthetic BPMN fixtures in a `fixtures/bpmn/` folder per crate and in the frontend: minimal, FR-02-complete, no DI, two planes, drill-down, dangling, 128 KiB maximum.
 - A hand-built hostile corpus: DOCTYPE, ENTITY, external DTD, XInclude, billion laughs, deep nesting, closing-fence labels, `<script>`/`onerror` labels, `foreignObject`.
 - PHI and secret probes are generated at runtime from fake patterns (`000-00-0000`, `tok_TEST_…`). Fixtures never hold a real credential or personal data.

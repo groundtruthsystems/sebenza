@@ -57,7 +57,7 @@ flowchart LR
 | T-NEW-1 | T | XXE through a DTD or external entity | Pre-pass reject; pinned parser; vendored resolver | TS-03, TS-05 |
 | T-NEW-2 | D | XML bomb or oversize body (related to T-035) | Streaming limit, size checked before XML, depth and element caps, semaphore | TS-02, TS-11, TS-21b |
 | T-NEW-3 | T | Hostile SVG export | DOMPurify SVG profile | TS-60 |
-| T-NEW-4 | I | PHI or secrets persist in versions (T-005, T-007 now cover history) | Save-time scan refuses a hit unless the operator confirms (Q7); a superseded body that hits is withheld from history; item deletion erases; history never sent to roles | TS-36, TS-37, TS-18b, TS-72 |
+| T-NEW-4 | I | PHI or secrets persist in versions (T-005, T-007 now cover history) | Save-time scan refuses a hit unless the operator confirms (Q7); a superseded body that hits is withheld from history (event, number and reason kept, no body) unless its sha256 matches content the operator confirmed; item deletion erases; history never sent to roles | TS-36, TS-37, TS-18b, TS-72 |
 | T-NEW-5 | T | Stale or replayed reply; proposal applied twice or over newer edits | Dispatch binding; proposal `base_hash`; applied marker (an `applied` event in `events.jsonl`) written under the lock | TS-32, TS-33, TS-34 |
 | T-NEW-6 | T | Compromised npm package or crate | Exact locks, lockfile review, `cargo audit` | TS-42 |
 | T-NEW-7 | T | Watermark removed (licence breach) | Watermark untouched; THIRD_PARTY_NOTICES | TS-44, TS-45, TS-63 |
