@@ -32,7 +32,7 @@ Not tested: pixel rendering, bpmn.io internals and Camunda attributes. No new to
 | TS-07 | UC-01a, AC-07 | Integration | High | Shape or edge referencing the wrong kind, or outside the plane's scope (Q4) → `di_wrong_type` | Note and history byte-equal |
 | TS-08 | UC-01a, AC-07 | Integration | High | Layout split across two planes, or a drill-down plane → `di_unsupported_plane` | Note and history byte-equal |
 | TS-09 | UC-01a, AC-07 | Integration | High | FR-02 element or sequence flow without DI, or no DI at all → `di_missing` | Note and history byte-equal |
-| TS-10 | UC-01a, AC-07 | Integration | High | Duplicate or dangling id, edge with under 2 waypoints, shape without `Bounds` → `di_dangling` | Reason per variant; state unchanged |
+| TS-10 | UC-01a, AC-07 | Integration | High | Dangling reference (DI `bpmnElement`/plane, or a semantic IDREF such as `sourceRef`) → `di_dangling`; duplicate id, edge with under 2 waypoints, shape without `Bounds` → `schema_invalid` with a BPMNDI reason, since the XSD (step 2) rejects them before step 3 | Reason per variant; state unchanged |
 | TS-11 | T-NEW-2, T-NEW-9 | Integration | High | Bomb, deep nesting or element-heavy file under 128 KiB → pre-pass caps reject before libxml2; 3 concurrent hostile saves → at most 2 validate | libxml2 call counter 0; semaphore gauge ≤ 2; other routes answered |
 | TS-12 | UC-01b | Integration | High | Brief exactly at `context_window - max_output` → accepted; one byte more → `item_budget_exceeded`; findings slot counted at its cap | Status per case; draft and events byte-equal |
 | TS-13 | UC-01b, UC-02 | Integration | High | A replace that fits only with the old body excluded → accepted; an add of the same size → rejected | 2xx vs `item_budget_exceeded` |
