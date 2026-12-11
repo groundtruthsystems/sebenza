@@ -4218,3 +4218,936 @@ mod tests {
         assert!(!runner.has_sebenza_workspace(&target(&without)));
     }
 }
+
+#[cfg(test)]
+mod diagram_tests {
+    //! Loopback tests for diagram notes, the note-route body limit, the
+    //! dry-run route and the Q7 sensitive-content gate (track
+    //! `bpmn_diagram_notes_20261210`: TS-01..TS-11, TS-21..TS-23, TS-36,
+    //! TS-37, TS-67).
+    //!
+    //! Every test takes `PIPELINE`: the validator's counters are process-wide,
+    //! so tests that assert "libxml2 never ran" must not overlap.
+
+    use crate::operator_e2e_tests::{Daemon, TOKEN};
+    use common::bpmn::{BpmnValidator, ScanMode, ValidatorStats};
+    use serde_json::{Value, json};
+    use std::path::Path;
+    use std::sync::{Arc, Mutex, OnceLock};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    const MINIMAL: &str = include_str!("../../common/tests/fixtures/bpmn/minimal.bpmn");
+    const FR02: &str = include_str!("../../common/tests/fixtures/bpmn/fr02_complete.bpmn");
+    const MAX: usize = common::bpmn::MAX_DIAGRAM_BYTES;
+    /// `2 × MAX_DIAGRAM_BYTES + 8 KiB`, the note-route body limit.
+    const LIMIT: usize = 2 * MAX + 8 * 1024;
+
+    static PIPELINE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    fn stats() -> ValidatorStats {
+        BpmnValidator::shared().expect("validator").stats()
+    }
+
+    fn fake_ssn() -> String {
+        format!("{}-{}-{}", "000", "00", "0000")
+    }
+
+    fn fake_token() -> String {
+        format!("ghp_{}", "TEST".repeat(10))
+    }
+
+    fn item(d: &Daemon) -> String {
+        d.state.inbox.create("Diagram item").unwrap().id
+    }
+
+    /// Every file of the store, by name, with its bytes: "state byte-equal".
+    fn snapshot(d: &Daemon) -> Vec<(String, Vec<u8>)> {
+        fn walk(dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else {
+                    out.push((p.display().to_string(), std::fs::read(&p).unwrap()));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&d.base.join("inbox"), &mut out);
+        out.sort();
+        out
+    }
+
+    async fn call(d: &Daemon, method: &str, path: &str, bearer: &str, body: Value) -> (u16, Value) {
+        let mut c = d.spa(method, path, bearer);
+        c.body = Some(body);
+        d.send(c).await
+    }
+
+    async fn notes(d: &Daemon, id: &str) -> Value {
+        let (code, v) = d
+            .send(d.spa("GET", &format!("/api/inbox/{id}/notes"), TOKEN))
+            .await;
+        assert_eq!(code, 200, "{v}");
+        v
+    }
+
+    async fn add(d: &Daemon, id: &str, note_type: &str, title: &str, body: &str) -> (u16, Value) {
+        add_with(
+            d,
+            id,
+            TOKEN,
+            json!({"type": note_type, "title": title, "body": body}),
+        )
+        .await
+    }
+
+    /// POST a note with `extra` merged into the body and the current list hash.
+    async fn add_with(d: &Daemon, id: &str, bearer: &str, mut extra: Value) -> (u16, Value) {
+        let lh = notes(d, id).await["listHash"].clone();
+        extra["expectedListHash"] = lh;
+        call(d, "POST", &format!("/api/inbox/{id}/notes"), bearer, extra).await
+    }
+
+    async fn dry_run(d: &Daemon, id: &str, body: Value) -> (u16, Value) {
+        call(
+            d,
+            "POST",
+            &format!("/api/inbox/{id}/notes/diagram/validate"),
+            TOKEN,
+            body,
+        )
+        .await
+    }
+
+    fn in_plane(xml: &str, extra: &str) -> String {
+        xml.replacen(
+            "</bpmndi:BPMNPlane>",
+            &format!("{extra}</bpmndi:BPMNPlane>"),
+            1,
+        )
+    }
+
+    fn padded_to(n: usize, filler: &str) -> String {
+        let open = "<bpmn:documentation>";
+        let close = "</bpmn:documentation>";
+        let tag = "<bpmn:startEvent id=\"Start_1\" name=\"Request received\">";
+        let base = MINIMAL.replacen(tag, &format!("{tag}{open}{close}"), 1);
+        let mut fill = String::new();
+        while base.len() + fill.len() + filler.len() <= n {
+            fill.push_str(filler);
+        }
+        while base.len() + fill.len() < n {
+            fill.push('x');
+        }
+        let out = base.replacen(
+            &format!("{open}{close}"),
+            &format!("{open}{fill}{close}"),
+            1,
+        );
+        assert_eq!(out.len(), n);
+        out
+    }
+
+    /// Sends `head` and then `body` in 16 KiB chunks (chunked encoding when
+    /// `chunked`), stopping as soon as a response arrives. Returns the
+    /// status, the response body and how many body bytes were written.
+    async fn stream_send(
+        d: &Daemon,
+        head: String,
+        body: Vec<u8>,
+        chunked: bool,
+    ) -> (u16, Value, usize) {
+        let stream = tokio::net::TcpStream::connect(format!("127.0.0.1:{}", d.port))
+            .await
+            .unwrap();
+        let (mut rd, mut wr) = stream.into_split();
+        let got = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let sink = got.clone();
+        let reader = tokio::spawn(async move {
+            let mut buf = [0u8; 4096];
+            loop {
+                match rd.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => sink.lock().unwrap().extend_from_slice(&buf[..n]),
+                }
+            }
+        });
+        let mut sent = 0;
+        if wr.write_all(head.as_bytes()).await.is_ok() {
+            for chunk in body.chunks(16 * 1024) {
+                if !got.lock().unwrap().is_empty() {
+                    break;
+                }
+                let framed = if chunked {
+                    let mut f = format!("{:x}\r\n", chunk.len()).into_bytes();
+                    f.extend_from_slice(chunk);
+                    f.extend_from_slice(b"\r\n");
+                    f
+                } else {
+                    chunk.to_vec()
+                };
+                if wr.write_all(&framed).await.is_err() {
+                    break;
+                }
+                sent += chunk.len();
+                tokio::time::sleep(std::time::Duration::from_millis(3)).await;
+            }
+            if chunked && got.lock().unwrap().is_empty() {
+                let _ = wr.write_all(b"0\r\n\r\n").await;
+            }
+        }
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(10), reader).await;
+        let raw = String::from_utf8_lossy(&got.lock().unwrap()).to_string();
+        let (head, rest) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+        let status: u16 = head
+            .split_whitespace()
+            .nth(1)
+            .unwrap_or("0")
+            .parse()
+            .unwrap_or(0);
+        let text = if head
+            .to_ascii_lowercase()
+            .contains("transfer-encoding: chunked")
+        {
+            rest.split_once("\r\n")
+                .map(|(_, t)| t.to_string())
+                .unwrap_or_default()
+        } else {
+            rest.to_string()
+        };
+        let text = text.split("\r\n").next().unwrap_or("").to_string();
+        let json = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        (status, json, sent)
+    }
+
+    fn post_head(d: &Daemon, path: &str, framing: &str) -> String {
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nAuthorization: Bearer {TOKEN}\r\nOrigin: http://127.0.0.1:{port}\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n{framing}\r\n",
+            port = d.port
+        )
+    }
+
+    /// A process-wide log capture, so lines written on blocking threads are
+    /// caught too. Installed once; tests read it under `PIPELINE`.
+    fn logs() -> Arc<Mutex<Vec<u8>>> {
+        static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
+        LOGS.get_or_init(|| {
+            #[derive(Clone)]
+            struct Buf(Arc<Mutex<Vec<u8>>>);
+            impl std::io::Write for Buf {
+                fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+                    self.0.lock().unwrap().extend_from_slice(b);
+                    Ok(b.len())
+                }
+                fn flush(&mut self) -> std::io::Result<()> {
+                    Ok(())
+                }
+            }
+            let buf = Arc::new(Mutex::new(Vec::new()));
+            let sink = Buf(buf.clone());
+            let subscriber = tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::TRACE)
+                .with_ansi(false)
+                .with_writer(move || sink.clone())
+                .finish();
+            let _ = tracing::subscriber::set_global_default(subscriber);
+            buf
+        })
+        .clone()
+    }
+
+    // TS-01: a valid diagram is stored as a `diagram` note, and the stored
+    // body re-validates.
+    #[tokio::test]
+    async fn ts01_a_valid_diagram_is_stored_and_revalidates() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        for (title, xml) in [("Minimal", MINIMAL), ("Claims flow", FR02)] {
+            let (code, v) = add(&d, &id, "diagram", title, xml).await;
+            assert_eq!(code, 201, "{title}: {v}");
+            assert_eq!(v["note"]["type"], "diagram");
+            assert_eq!(v["note"]["body"], xml);
+        }
+        let listed = notes(&d, &id).await;
+        let stored: Vec<&Value> = listed["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["type"] == "diagram")
+            .collect();
+        assert_eq!(stored.len(), 2);
+        for n in stored {
+            let body = n["body"].as_str().unwrap();
+            BpmnValidator::shared()
+                .unwrap()
+                .validate(body, ScanMode::Refuse)
+                .expect("stored body re-validates");
+            let (code, v) = dry_run(&d, &id, json!({"xml": body})).await;
+            assert_eq!(code, 200, "{v}");
+        }
+    }
+
+    // TS-02 / TS-03 / TS-06..TS-10: each step's rejection is a 422 with one
+    // code, and the store is byte-equal afterwards, on add and on replace.
+    #[tokio::test]
+    async fn ts02_to_ts10_rejections_leave_the_store_byte_equal() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let (code, v) = add(&d, &id, "diagram", "Flow", MINIMAL).await;
+        assert_eq!(code, 201, "{v}");
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        let hash = v["note"]["hash"].as_str().unwrap().to_string();
+        let body = MINIMAL.trim_start_matches("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        let cases = [
+            ("too_large", padded_to(MAX + 1, "x")),
+            (
+                "dtd_forbidden",
+                format!("<!DOCTYPE bpmn:definitions>\n{body}"),
+            ),
+            ("not_xml", MINIMAL.replacen("</bpmn:definitions>", "", 1)),
+            (
+                "schema_invalid",
+                MINIMAL.replacen(
+                    "</bpmn:process>",
+                    "<bpmn:frobnicate id=\"X\"/></bpmn:process>",
+                    1,
+                ),
+            ),
+            (
+                "di_wrong_type",
+                in_plane(
+                    MINIMAL,
+                    "<bpmndi:BPMNShape id=\"Bad_di\" bpmnElement=\"Flow_1\"><dc:Bounds x=\"1\" y=\"1\" width=\"1\" height=\"1\" /></bpmndi:BPMNShape>",
+                ),
+            ),
+            (
+                "di_unsupported_plane",
+                FR02.replacen("bpmnElement=\"Collab_1\"", "bpmnElement=\"Process_1\"", 1),
+            ),
+            (
+                "di_missing",
+                MINIMAL.replacen("bpmnElement=\"Flow_2\"", "bpmnElement=\"Flow_1\"", 1),
+            ),
+            (
+                "di_dangling",
+                MINIMAL.replacen("bpmnElement=\"Task_1\"", "bpmnElement=\"Nope_1\"", 1),
+            ),
+        ];
+        for (want, xml) in &cases {
+            let before = snapshot(&d);
+            let (code, v) = add(&d, &id, "diagram", "Bad", xml).await;
+            assert_eq!((code, v["code"].as_str()), (422, Some(*want)), "add: {v}");
+            assert!(v["error"].is_string(), "{v}");
+            let (code, v) = call(
+                &d,
+                "PUT",
+                &format!("/api/inbox/{id}/notes/{nid}"),
+                TOKEN,
+                json!({"body": xml, "expectedHash": hash}),
+            )
+            .await;
+            assert_eq!(
+                (code, v["code"].as_str()),
+                (422, Some(*want)),
+                "replace: {v}"
+            );
+            let (code, v) = dry_run(&d, &id, json!({"xml": xml})).await;
+            assert_eq!(
+                (code, v["code"].as_str()),
+                (422, Some(*want)),
+                "dry-run: {v}"
+            );
+            assert_eq!(snapshot(&d), before, "{want}: store unchanged");
+        }
+        // schema_invalid names line and namespace in `reasons`.
+        let (_, v) = add(&d, &id, "diagram", "Bad", &cases[3].1).await;
+        let reasons = v["reasons"].as_array().expect("reasons");
+        assert!(
+            reasons
+                .iter()
+                .any(|r| r.as_str().unwrap().contains("line")
+                    && r.as_str().unwrap().contains("model")),
+            "{v}"
+        );
+        // A text note turned into a diagram is validated too.
+        let (code, t) = add(&d, &id, "general", "Text", "plain").await;
+        assert_eq!(code, 201);
+        let (code, v) = call(
+            &d,
+            "PUT",
+            &format!(
+                "/api/inbox/{id}/notes/{}",
+                t["note"]["id"].as_str().unwrap()
+            ),
+            TOKEN,
+            json!({"type": "diagram", "expectedHash": t["note"]["hash"]}),
+        )
+        .await;
+        assert_eq!((code, v["code"].as_str()), (422, Some("not_xml")), "{v}");
+    }
+
+    // TS-02 / TS-21a: one decoded byte over is too_large before the parser
+    // runs; exactly the cap (escape-heavy or multibyte) passes the pipeline.
+    #[tokio::test]
+    async fn ts02_ts21a_size_cap_counts_decoded_bytes() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let escaped = padded_to(MAX, "\"\\");
+        let multibyte = padded_to(MAX, "é€😀");
+        for (name, xml) in [("escape-heavy", &escaped), ("multibyte", &multibyte)] {
+            let wire = serde_json::to_string(&json!({"xml": xml})).unwrap();
+            assert!(
+                wire.len() > MAX && wire.len() <= LIMIT,
+                "{name}: {}",
+                wire.len()
+            );
+            let (code, v) = dry_run(&d, &id, json!({"xml": xml})).await;
+            assert_eq!(code, 200, "{name}: {v}");
+        }
+        let before = stats();
+        let snap = snapshot(&d);
+        let over = padded_to(MAX + 1, "x");
+        let (code, v) = add(&d, &id, "diagram", "Big", &over).await;
+        assert_eq!((code, v["code"].as_str()), (422, Some("too_large")), "{v}");
+        let (code, v) = dry_run(&d, &id, json!({"xml": over})).await;
+        assert_eq!((code, v["code"].as_str()), (422, Some("too_large")), "{v}");
+        assert_eq!(
+            stats().prepass_runs,
+            before.prepass_runs,
+            "parser never ran"
+        );
+        assert_eq!(stats().libxml2_runs, before.libxml2_runs);
+        assert_eq!(snapshot(&d), snap);
+    }
+
+    // TS-21a (save half): a diagram of exactly MAX_DIAGRAM_BYTES is stored.
+    #[tokio::test]
+    #[ignore = "blocked: InboxService::add_note caps every note body at 16 KiB \
+                (crates/common/src/services/inbox_service.rs, outside phase-4 boundaries)"]
+    async fn ts21a_a_diagram_at_the_cap_is_stored() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        for xml in [padded_to(MAX, "\"\\"), padded_to(MAX, "é€😀")] {
+            let (code, v) = add(&d, &id, "diagram", "Big", &xml).await;
+            assert_eq!(code, 201, "{v}");
+        }
+    }
+
+    // TS-21b: a request over the note-route limit is refused while it
+    // streams, in the existing error shape, without reading it all.
+    #[tokio::test]
+    async fn ts21b_oversize_requests_are_refused_while_streaming() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let total = 4 * 1024 * 1024;
+        let mut body = br#"{"type":"diagram","title":"x","expectedListHash":"x","body":""#.to_vec();
+        body.resize(total, b'a');
+        for path in [
+            format!("/api/inbox/{id}/notes"),
+            format!("/api/inbox/{id}/notes/diagram/validate"),
+        ] {
+            let (code, v, sent) = stream_send(
+                &d,
+                post_head(&d, &path, "Transfer-Encoding: chunked\r\n"),
+                body.clone(),
+                true,
+            )
+            .await;
+            assert_eq!(code, 413, "{path}: {v}");
+            assert_eq!(v["code"], "too_large", "{path}: {v}");
+            assert!(v["error"].is_string());
+            assert!(sent < LIMIT + 256 * 1024, "{path}: read on to {sent} bytes");
+            assert!(sent < total);
+
+            let (code, v, _) = stream_send(
+                &d,
+                post_head(&d, &path, &format!("Content-Length: {}\r\n", LIMIT + 1)),
+                vec![b'a'; LIMIT + 1],
+                false,
+            )
+            .await;
+            assert_eq!(
+                (code, v["code"].as_str()),
+                (413, Some("too_large")),
+                "{path}: {v}"
+            );
+        }
+        // PUT on a note is limited the same way.
+        let path = format!("/api/inbox/{id}/notes/n1");
+        let head =
+            post_head(&d, &path, "Transfer-Encoding: chunked\r\n").replacen("POST", "PUT", 1);
+        let (code, v, _) = stream_send(&d, head, body.clone(), true).await;
+        assert_eq!((code, v["code"].as_str()), (413, Some("too_large")), "{v}");
+    }
+
+    // TS-21: existing text-note requests (one with an `encoding` field) and
+    // neighbouring routes keep their shapes, limits and 4xx.
+    #[tokio::test]
+    async fn ts21_text_notes_and_neighbouring_routes_are_unchanged() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let (code, v) = add_with(
+            &d,
+            &id,
+            TOKEN,
+            json!({"type": "general", "title": "Plain", "body": "hello\r\nworld", "encoding": "base64"}),
+        )
+        .await;
+        assert_eq!(code, 201, "{v}");
+        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!(keys(&v), ["listHash", "note", "notes"]);
+        assert_eq!(keys(&v["note"]), ["body", "hash", "id", "title", "type"]);
+        assert_eq!(
+            v["note"]["body"], "hello\nworld",
+            "encoding ignored, CRLF folded as before"
+        );
+
+        let (code, v) = call(
+            &d,
+            "POST",
+            &format!("/api/inbox/{id}/notes"),
+            TOKEN,
+            json!({"type": "general", "title": "T", "body": "x", "expectedListHash": "stale"}),
+        )
+        .await;
+        assert_eq!(code, 409);
+        assert_eq!(keys(&v), ["current", "error", "listHash"]);
+        assert_eq!(v["error"], "the note changed since you read it");
+
+        let (code, v) = add(&d, &id, "general", "Big", &"x".repeat(16 * 1024 + 1)).await;
+        assert_eq!(code, 413, "{v}");
+        assert_eq!(
+            keys(&v),
+            ["error"],
+            "the text-note cap keeps its shape: {v}"
+        );
+
+        let (code, v) = call(
+            &d,
+            "POST",
+            &format!("/api/inbox/{id}/notes"),
+            TOKEN,
+            json!({"title": "no type"}),
+        )
+        .await;
+        assert_eq!(code, 422);
+        assert!(
+            v.as_str()
+                .unwrap()
+                .starts_with("Failed to deserialize the JSON body"),
+            "{v}"
+        );
+
+        // The reorder route keeps axum's 2 MiB default, well above the note limit.
+        let order: Vec<String> = (0..40_000).map(|i| format!("id{i:05}")).collect();
+        let (code, v) = call(
+            &d,
+            "POST",
+            &format!("/api/inbox/{id}/notes/reorder"),
+            TOKEN,
+            json!({"order": order, "expectedListHash": "stale"}),
+        )
+        .await;
+        assert_ne!(code, 413, "{v}");
+        assert_eq!(code, 409, "{v}");
+    }
+
+    // TS-21c: the dry-run body is exactly {xml, replaces_note_id?}; its
+    // path, /notes/reorder and a legacy note called `diagram` stay apart.
+    #[tokio::test]
+    async fn ts21c_the_dry_run_body_is_exact_and_routes_stay_apart() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let (code, v) = dry_run(&d, &id, json!({"xml": MINIMAL})).await;
+        assert_eq!((code, &v), (200, &json!({"ok": true})));
+        let (code, v) = dry_run(&d, &id, json!({"xml": MINIMAL, "replaces_note_id": "n1"})).await;
+        assert_eq!(code, 200, "{v}");
+        let (code, v) = dry_run(&d, &id, json!({"xml": MINIMAL, "replaces_note_id": "zz99"})).await;
+        assert_eq!(code, 404, "{v}");
+        for extra in [
+            json!({"xml": MINIMAL, "title": "x"}),
+            json!({"xml": MINIMAL, "encoding": "base64"}),
+            json!({"xml": MINIMAL, "replacesNoteId": "n1"}),
+            json!({"replaces_note_id": "n1"}),
+        ] {
+            let (code, v) = dry_run(&d, &id, extra.clone()).await;
+            assert_eq!(code, 422, "{extra}: {v}");
+        }
+        let (code, _) = d
+            .send(d.spa(
+                "GET",
+                &format!("/api/inbox/{id}/notes/diagram/validate"),
+                TOKEN,
+            ))
+            .await;
+        assert_eq!(code, 405);
+        let (code, _) = d
+            .send(d.spa("POST", "/api/inbox/nope/notes/diagram/validate", TOKEN))
+            .await;
+        assert_ne!(code, 200);
+
+        // A legacy note whose id is `diagram` is still reached by {nid}.
+        d.store
+            .force_write_body(
+                &id,
+                "<!-- sebenza:note id=diagram type=general title=\"Legacy\" -->\nold\n\
+<!-- sebenza:note id=aa11 type=general title=\"Other\" -->\nother\n",
+            )
+            .unwrap();
+        let listed = notes(&d, &id).await;
+        let legacy = &listed["notes"][0];
+        assert_eq!(legacy["id"], "diagram");
+        let (code, v) = call(
+            &d,
+            "PUT",
+            &format!("/api/inbox/{id}/notes/diagram"),
+            TOKEN,
+            json!({"body": "new", "expectedHash": legacy["hash"]}),
+        )
+        .await;
+        assert_eq!(code, 200, "{v}");
+        assert_eq!(v["note"]["body"], "new");
+        let (code, v) = call(
+            &d,
+            "POST",
+            &format!("/api/inbox/{id}/notes/reorder"),
+            TOKEN,
+            json!({"order": ["aa11", "diagram"], "expectedListHash": v["listHash"]}),
+        )
+        .await;
+        assert_eq!(code, 200, "{v}");
+        assert_eq!(v["notes"][0]["id"], "aa11");
+    }
+
+    // TS-22: CRLF and lone CR are stored as LF with trailing whitespace kept;
+    // the stored hash is the next write's expected hash and `hash_before`.
+    #[tokio::test]
+    async fn ts22_line_endings_are_stored_as_lf() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let sent = format!(
+            "{}  \t",
+            MINIMAL.replacen('\n', "\r\n", 3).replace('\n', "\r")
+        );
+        let want = format!("{MINIMAL}  \t");
+        let (code, v) = add(&d, &id, "diagram", "Flow", &sent).await;
+        assert_eq!(code, 201, "{v}");
+        assert_eq!(v["note"]["body"], want.as_str());
+        let listed = notes(&d, &id).await;
+        let stored = listed["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["type"] == "diagram")
+            .unwrap()
+            .clone();
+        assert_eq!(stored["body"], want.as_str());
+        assert_eq!(stored["hash"], v["note"]["hash"]);
+        let nid = stored["id"].as_str().unwrap();
+        let (code, again) = call(
+            &d,
+            "PUT",
+            &format!("/api/inbox/{id}/notes/{nid}"),
+            TOKEN,
+            json!({"body": sent, "expectedHash": stored["hash"]}),
+        )
+        .await;
+        assert_eq!(code, 200, "{again}");
+        assert_eq!(
+            again["note"]["hash"], stored["hash"],
+            "same bytes, same hash"
+        );
+        let updated = d.audit.with("inbox.note.updated");
+        assert_eq!(
+            updated.last().unwrap().hash_before.as_deref(),
+            stored["hash"].as_str()
+        );
+    }
+
+    // TS-23: the dry-run stores nothing, with or without replaces_note_id,
+    // and a save re-runs the whole pipeline.
+    #[tokio::test]
+    async fn ts23_the_dry_run_stores_nothing_and_saves_revalidate() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let (_, v) = add(&d, &id, "diagram", "Flow", MINIMAL).await;
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        let before = snapshot(&d);
+        for body in [
+            json!({"xml": FR02}),
+            json!({"xml": FR02, "replaces_note_id": nid}),
+        ] {
+            let (code, v) = dry_run(&d, &id, body).await;
+            assert_eq!(code, 200, "{v}");
+            assert_eq!(snapshot(&d), before, "nothing stored");
+        }
+        let after_dry_run = stats().libxml2_runs;
+        let (code, v) = add(&d, &id, "diagram", "Claims", FR02).await;
+        assert_eq!(code, 201, "{v}");
+        assert!(
+            stats().libxml2_runs > after_dry_run,
+            "the save validated again"
+        );
+    }
+
+    // TS-11: three concurrent hostile saves are refused by the pre-pass; at
+    // most two validations run at once and other routes still answer.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn ts11_concurrent_hostile_saves_are_bounded() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let deep = MINIMAL.replacen(
+            "<bpmn:process id=\"Process_1\" isExecutable=\"false\">",
+            &format!(
+                "<bpmn:process id=\"Process_1\" isExecutable=\"false\"><bpmn:extensionElements><x:a xmlns:x=\"urn:x\">{}{}</x:a></bpmn:extensionElements>",
+                "<x:a>".repeat(9_000),
+                "</x:a>".repeat(9_000)
+            ),
+            1,
+        );
+        let lh = notes(&d, &id).await["listHash"].clone();
+        let before = stats();
+        let save = || {
+            call(
+                &d,
+                "POST",
+                &format!("/api/inbox/{id}/notes"),
+                TOKEN,
+                json!({"type": "diagram", "title": "Bomb", "body": deep, "expectedListHash": lh}),
+            )
+        };
+        let (a, b, c, other) = tokio::join!(
+            save(),
+            save(),
+            save(),
+            d.send(d.spa("GET", &format!("/api/inbox/{id}"), TOKEN))
+        );
+        for (code, v) in [a, b, c] {
+            assert_eq!((code, v["code"].as_str()), (422, Some("too_large")), "{v}");
+        }
+        assert_eq!(other.0, 200, "other routes answer");
+        let after = stats();
+        assert!(after.peak_concurrency <= 2, "{after:?}");
+        assert_eq!(after.libxml2_runs, before.libxml2_runs, "libxml2 never ran");
+    }
+
+    // TS-36: a synthetic SSN or token in a text note, a diagram, a title, a
+    // replace or a whole-body save is refused with category and location
+    // (never the text); the control token cannot confirm; the operator can.
+    #[tokio::test]
+    async fn ts36_sensitive_writes_need_the_operator_to_confirm() {
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let op = d.operator_token().await;
+        let id = item(&d);
+        let ssn = fake_ssn();
+        let token = fake_token();
+        let diagram = MINIMAL.replacen("Review request", &format!("Use {token}"), 1);
+        let diagram_line = diagram.lines().position(|l| l.contains(&token)).unwrap() + 1;
+        let cases = [
+            (
+                json!({"type": "general", "title": "Note", "body": format!("first\npatient {ssn}")}),
+                "likely_phi",
+                "body line 2".to_string(),
+                &ssn,
+            ),
+            (
+                json!({"type": "general", "title": format!("About {ssn}"), "body": "clean"}),
+                "likely_phi",
+                "title line 1".to_string(),
+                &ssn,
+            ),
+            (
+                json!({"type": "diagram", "title": "Flow", "body": diagram}),
+                "secret",
+                format!("body line {diagram_line}"),
+                &token,
+            ),
+        ];
+        for (body, category, location, probe) in &cases {
+            let before = snapshot(&d);
+            let (code, v) = add_with(&d, &id, TOKEN, body.clone()).await;
+            assert_eq!(
+                (code, v["code"].as_str()),
+                (422, Some("sensitive_content")),
+                "{v}"
+            );
+            assert_eq!(v["category"], *category, "{v}");
+            assert_eq!(v["location"], location.as_str(), "{v}");
+            assert!(!v.to_string().contains(probe.as_str()), "{v}");
+
+            let mut confirmed = body.clone();
+            confirmed["confirm_sensitive"] = json!(true);
+            let (code, v) = add_with(&d, &id, TOKEN, confirmed.clone()).await;
+            assert_eq!(
+                (code, v["code"].as_str()),
+                (403, Some("operator_required")),
+                "{v}"
+            );
+            assert_eq!(snapshot(&d), before, "nothing stored until confirmed");
+
+            let (code, v) = add_with(&d, &id, &op, confirmed).await;
+            assert_eq!(code, 201, "the operator confirms: {v}");
+        }
+
+        // Replace.
+        let (_, v) = add(&d, &id, "general", "Clean", "clean").await;
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        let replace = json!({"body": format!("now {ssn}"), "expectedHash": v["note"]["hash"]});
+        let path = format!("/api/inbox/{id}/notes/{nid}");
+        let (code, v) = call(&d, "PUT", &path, TOKEN, replace.clone()).await;
+        assert_eq!(
+            (code, v["code"].as_str()),
+            (422, Some("sensitive_content")),
+            "{v}"
+        );
+        assert!(!v.to_string().contains(&ssn));
+        let mut confirmed = replace.clone();
+        confirmed["confirm_sensitive"] = json!(true);
+        let (code, v) = call(&d, "PUT", &path, TOKEN, confirmed.clone()).await;
+        assert_eq!(
+            (code, v["code"].as_str()),
+            (403, Some("operator_required")),
+            "{v}"
+        );
+        let (code, v) = call(&d, "PUT", &path, &op, confirmed).await;
+        assert_eq!(code, 200, "{v}");
+
+        // Whole-body save: only changed notes are scanned.
+        let draft = d.state.inbox.get(&id).unwrap().0;
+        let crate::domain::model::InboxDraftView::Parsed(draft) = draft else {
+            panic!("parsed")
+        };
+        let hash = common::domain::model::FileRevision::of_body(&draft.body).body_hash;
+        let grown = format!(
+            "{}<!-- sebenza:note id=zz11 type=general title=\"New\" -->\nnew {ssn}\n",
+            draft.body
+        );
+        let save = json!({"expectedHash": hash, "body": grown});
+        let path = format!("/api/inbox/{id}/body");
+        let before = snapshot(&d);
+        let (code, v) = call(&d, "PUT", &path, TOKEN, save.clone()).await;
+        assert_eq!(
+            (code, v["code"].as_str()),
+            (422, Some("sensitive_content")),
+            "{v}"
+        );
+        assert_eq!(v["location"], "body line 1", "{v}");
+        assert!(!v.to_string().contains(&ssn));
+        let mut confirmed = save.clone();
+        confirmed["confirm_sensitive"] = json!(true);
+        let (code, v) = call(&d, "PUT", &path, TOKEN, confirmed.clone()).await;
+        assert_eq!(
+            (code, v["code"].as_str()),
+            (403, Some("operator_required")),
+            "{v}"
+        );
+        assert_eq!(snapshot(&d), before);
+        let (code, v) = call(&d, "PUT", &path, &op, confirmed).await;
+        assert_eq!(code, 200, "{v}");
+        // Unchanged notes holding confirmed content do not block a later save.
+        let hash = v["bodyHash"].clone();
+        let body = format!("{}", v["body"].as_str().unwrap());
+        let (code, v) = call(
+            &d,
+            "PUT",
+            &path,
+            TOKEN,
+            json!({"expectedHash": hash, "body": body}),
+        )
+        .await;
+        assert_eq!(code, 200, "{v}");
+    }
+
+    // TS-37: successful and failed saves write no body text to the logs; a
+    // confirmation is logged with item, note and category only.
+    #[tokio::test]
+    async fn ts37_no_body_text_reaches_the_logs() {
+        let _g = PIPELINE.lock().await;
+        let logs = logs();
+        let d = Daemon::start().await;
+        let op = d.operator_token().await;
+        let id = item(&d);
+        let marker = format!("MARKER{}", std::process::id() * 7919);
+        let ssn = fake_ssn();
+        let good = MINIMAL.replacen("Review request", &marker, 1);
+        let (code, v) = add(&d, &id, "diagram", "Flow", &good).await;
+        assert_eq!(code, 201, "{v}");
+        let bad = good.replacen("</bpmn:process>", "<bpmn:frobnicate/></bpmn:process>", 1);
+        assert_eq!(add(&d, &id, "diagram", "Flow", &bad).await.0, 422);
+        assert_eq!(
+            add(&d, &id, "general", &marker, &format!("{marker} {ssn}"))
+                .await
+                .0,
+            422
+        );
+        let (code, v) = add_with(
+            &d,
+            &id,
+            &op,
+            json!({"type": "general", "title": "T", "body": format!("{marker} {ssn}"), "confirm_sensitive": true}),
+        )
+        .await;
+        assert_eq!(code, 201, "{v}");
+        let nid = v["note"]["id"].as_str().unwrap().to_string();
+        let text = String::from_utf8_lossy(&logs.lock().unwrap()).to_string();
+        assert!(!text.contains(&marker), "body text in logs");
+        assert!(!text.contains(&ssn), "matched text in logs");
+        let confirmation = text
+            .lines()
+            .find(|l| l.contains("sensitive") && l.contains(&id) && l.contains(&nid))
+            .unwrap_or_else(|| panic!("no confirmation line for {id}/{nid}"));
+        assert!(confirmation.contains("likely_phi"), "{confirmation}");
+    }
+
+    // TS-67: after diagram writes, the draft and events.jsonl are mode 0600.
+    #[tokio::test]
+    async fn ts67_store_files_stay_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let _g = PIPELINE.lock().await;
+        let d = Daemon::start().await;
+        let id = item(&d);
+        let (code, v) = add(&d, &id, "diagram", "Flow", MINIMAL).await;
+        assert_eq!(code, 201, "{v}");
+        let (code, v) = call(
+            &d,
+            "PUT",
+            &format!(
+                "/api/inbox/{id}/notes/{}",
+                v["note"]["id"].as_str().unwrap()
+            ),
+            TOKEN,
+            json!({"body": FR02, "expectedHash": v["note"]["hash"]}),
+        )
+        .await;
+        assert_eq!(code, 200, "{v}");
+        let (code, v) = call(
+            &d,
+            "POST",
+            &format!("/api/inbox/{id}/comments"),
+            TOKEN,
+            json!({"body": "looks right"}),
+        )
+        .await;
+        assert!(code < 300, "{v}");
+        for suffix in ["md", "events.jsonl"] {
+            let p = d.base.join("inbox").join(format!("{id}.{suffix}"));
+            let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "{suffix}");
+        }
+    }
+}
