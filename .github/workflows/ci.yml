@@ -65,6 +65,19 @@ jobs:
       - name: cargo test
         run: cargo test --workspace
 
+  # TS-42: fails on any RustSec vulnerability in Cargo.lock. Unmaintained and
+  # unsound notices stay warnings.
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: cargo audit
+        run: cargo audit
+
   # TS-43: libxml2 is built from vendored source and linked statically on every
   # release target. The check fails if any test binary loads libxml2, zlib,
   # lzma, iconv or ICU dynamically, or if the libxml2 symbols are missing.
