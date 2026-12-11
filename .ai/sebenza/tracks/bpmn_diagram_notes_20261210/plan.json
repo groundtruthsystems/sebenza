@@ -23,7 +23,7 @@
           "id": "phase-1-task-2",
           "name": "Build vendored libxml2 on every release target",
           "description": "Vendor libxml2 with zlib, iconv and lzma off, build it statically through a -sys crate, and add the CI matrix; escalate to the operator if any target fails.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/libxml2-sys/**",
             "vendor/libxml2/**",
@@ -35,7 +35,8 @@
           ],
           "depends_on": [
             "phase-1-task-1"
-          ]
+          ],
+          "commit_sha": "72fe320"
         },
         {
           "id": "phase-1-task-3",
