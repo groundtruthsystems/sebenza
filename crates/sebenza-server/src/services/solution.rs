@@ -29,7 +29,7 @@ use crate::services::role_runner::{
 };
 use crate::services::solution_jobs::{SolutionJob, SolutionJobStore, failure_for};
 use crate::services::system_agent::prompt::fence;
-use common::adapters::inbox_store::{EventAuthor, NotePatch};
+use common::adapters::inbox_store::{EventAuthor, InboxStoreError, NotePatch};
 use common::domain::factory::{EffectiveProfiles, IndependenceError, reviewer_for};
 use common::domain::inbox_events::{InboxEventKind, Thread, content_hash};
 use common::domain::model::InboxDraftView;
@@ -151,6 +151,9 @@ pub struct SolutionService {
     converter: Mutex<Option<Arc<dyn HandoverConverter>>>,
     /// Every role job's dispatch, checked before its reply has any effect.
     dispatches: DispatchBook,
+    /// Serialises applying coordinator proposals, so the applied check and
+    /// the applied marker cannot interleave (TS-33).
+    apply_lock: Mutex<()>,
 }
 
 /// The slug a project's handover document and route use: its registered
@@ -244,6 +247,7 @@ impl SolutionService {
             jobs,
             converter: Mutex::new(None),
             dispatches: DispatchBook::default(),
+            apply_lock: Mutex::new(()),
         }
     }
 
@@ -694,6 +698,12 @@ impl SolutionService {
             self.digest(id).unwrap_or_default(),
         );
         let prompt = format!("{context}\n{ask}");
+        // A replace proposal is bound to the note as the coordinator saw it.
+        let seen: BTreeMap<String, String> = self
+            .inbox
+            .notes(id)
+            .map(|(notes, _)| notes.iter().map(|n| (n.id.clone(), n.hash())).collect())
+            .unwrap_or_default();
         let (mut job, dispatch) = self.dispatch(
             id,
             Role::Coordinator,
@@ -708,7 +718,7 @@ impl SolutionService {
         });
         match res {
             Ok(out) => {
-                self.record_coordinator(id, turn_id, &profile, &out, kind);
+                self.record_coordinator(id, turn_id, &profile, &out, kind, &seen);
                 Ok(())
             }
             Err(e) => {
@@ -731,8 +741,16 @@ impl SolutionService {
         profile: &AgentProfile,
         out: &RoleOutput,
         kind: &str,
+        seen: &BTreeMap<String, String>,
     ) {
         let store = self.inbox.store();
+        let base_hashes: BTreeMap<&String, &String> = out
+            .note_proposals
+            .iter()
+            .flatten()
+            .filter_map(|p| p.note_id.as_ref())
+            .filter_map(|nid| seen.get_key_value(nid))
+            .collect();
         let offset = store.read_transcript(id).map(|t| t.len()).unwrap_or(0) as u64;
         let text = if kind == "report" {
             out.report
@@ -746,7 +764,7 @@ impl SolutionService {
             id,
             &serde_json::json!({
                 "turnId": turn_id, "kind": kind, "agent": profile.agent, "model": profile.model,
-                "text": text, "noteProposals": out.note_proposals, "problemResolutions": out.problem_resolutions,
+                "text": text, "noteProposals": out.note_proposals, "baseHashes": base_hashes, "problemResolutions": out.problem_resolutions,
                 "redactions": out.redactions, "at": now(),
             }),
         );
@@ -796,6 +814,7 @@ impl SolutionService {
         credential: CredentialClass,
     ) -> Result<serde_json::Value, SolutionError> {
         self.require_solution(id)?;
+        let _applying = self.apply_lock.lock().unwrap_or_else(|e| e.into_inner());
         let transcript = self.inbox.store().read_transcript(id)?;
         if transcript
             .iter()
@@ -806,14 +825,16 @@ impl SolutionService {
                 what: "that proposal was already applied",
             });
         }
-        let proposal = transcript
+        let turn = transcript
             .iter()
-            .find(|e| e["turnId"] == turn_id && e["kind"] == "coordinator")
+            .find(|e| e["turnId"] == turn_id && e["kind"] == "coordinator");
+        let proposal = turn
             .and_then(|e| e["noteProposals"].get(index))
             .cloned()
             .ok_or_else(|| {
                 SolutionError::NotFound(format!("no proposal {index} on turn {turn_id}"))
             })?;
+        let base_hashes = turn.map(|e| e["baseHashes"].clone()).unwrap_or_default();
         let p: crate::services::role_runner::output::NoteProposal =
             serde_json::from_value(proposal).map_err(|e| SolutionError::NotFound(e.to_string()))?;
         let caller = Some(credential.as_str().to_string());
@@ -822,12 +843,26 @@ impl SolutionService {
             .note_id
             .as_ref()
             .and_then(|nid| notes.iter().find(|n| &n.id == nid));
+        // A replace expects the note as the coordinator saw it (TS-33). Turns
+        // recorded before base hashes existed fall back to the current note.
+        let base = p
+            .note_id
+            .as_ref()
+            .and_then(|nid| base_hashes[nid.as_str()].as_str().map(str::to_string));
+        if existing.is_none() && base.is_some() {
+            return Err(InboxStoreError::NoteConflict {
+                id: id.to_string(),
+                current: None,
+                list_hash,
+            }
+            .into());
+        }
         let (note, _) = match existing {
             Some(n) => self.inbox.update_note(
                 id,
                 &caller,
                 &n.id,
-                &n.hash(),
+                base.as_deref().unwrap_or(&n.hash()),
                 NotePatch {
                     note_type: Some(p.note_type.clone()),
                     title: Some(p.title.clone()),
