@@ -722,6 +722,69 @@ pub async fn delete_note(
     note_outcome(result, StatusCode::OK)
 }
 
+/// `?generation=g` on the version routes: which generation of a reused
+/// note id. Absent means the live one, or the latest of a deleted note.
+#[derive(Debug, Deserialize, Default)]
+pub struct GenerationQuery {
+    #[serde(default)]
+    pub generation: Option<u32>,
+}
+
+/// `GET /api/inbox/{id}/notes/{nid}/versions` — one generation of the
+/// note's committed versions, metadata only:
+/// `[{version, generation, note_hash, sha256, at, author, caller, bytes,
+/// kind, duplicate, withheld}]`. Works for deleted notes. Read under the
+/// item lock, so it matches the draft. Same-origin reads only
+/// ([`check_read`]).
+pub async fn list_note_versions(
+    State(state): State<AppState>,
+    Path((id, nid)): Path<(String, String)>,
+    Query(query): Query<GenerationQuery>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    check_read(&headers)?;
+    let svc = inbox(&state);
+    let listed = note_blocking(move || svc.note_versions(&id, &nid, query.generation)).await??;
+    Ok(Json(
+        serde_json::to_value(listed.versions).unwrap_or_default(),
+    ))
+}
+
+/// `GET /api/inbox/{id}/notes/{nid}/versions/{n}` — one earlier body, with
+/// its metadata. Operator token only (`require_operator`): a body may hold
+/// confirmed sensitive content. A withheld version has `body: null`.
+pub async fn get_note_version(
+    State(state): State<AppState>,
+    Path((id, nid, n)): Path<(String, String, u32)>,
+    Query(query): Query<GenerationQuery>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    crate::operator_routes::require_operator(
+        &state,
+        &headers,
+        "inbox.note.version.read",
+        Some(&id),
+    )?;
+    let svc = inbox(&state);
+    let version = note_blocking(move || svc.note_version(&id, &nid, query.generation, n)).await??;
+    Ok(Json(serde_json::to_value(version).unwrap_or_default()))
+}
+
+/// `GET /api/inbox/{id}/deleted-notes` — `[{note_id, generation, title,
+/// deleted_at}]`, one row per generation that ended in a committed
+/// `deleted` version. Read-only: there is no restore in v1. Same-origin
+/// reads only ([`check_read`]).
+pub async fn list_deleted_notes(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    check_read(&headers)?;
+    let svc = inbox(&state);
+    let deleted = note_blocking(move || svc.deleted_notes(&id)).await??;
+    Ok(Json(serde_json::to_value(deleted).unwrap_or_default()))
+}
+
 /// `POST /api/inbox/{id}/notes/reorder` — put the notes in a new order.
 pub async fn reorder_notes(
     State(state): State<AppState>,
@@ -5968,12 +6031,16 @@ mod diagram_tests {
         let (_, deleted) = get(&d, &format!("/api/inbox/{id}/deleted-notes"), TOKEN).await;
         assert_eq!(deleted.as_array().unwrap().len(), 1, "{deleted}");
 
-        let draft = d.state.inbox.notes(&id).unwrap().0;
-        let mut body = common::domain::note_codec::render_notes(&draft);
-        body.push_str(
-            "<!-- sebenza:note id=deleted type=general title=\"Old\" -->\nd0\n\
-<!-- sebenza:note id=diagram type=general title=\"Old\" -->\ng0\n",
-        );
+        let mut seeded = d.state.inbox.notes(&id).unwrap().0;
+        for nid in ["deleted", "diagram"] {
+            seeded.push(common::domain::note_codec::InboxNote {
+                id: nid.to_string(),
+                note_type: "general".to_string(),
+                title: "Old".to_string(),
+                body: format!("{nid} 0"),
+            });
+        }
+        let body = common::domain::note_codec::render_notes(&seeded);
         d.store.force_write_body(&id, &body).unwrap();
         for nid in ["deleted", "diagram"] {
             let (code, v) = replace(&d, &id, nid, &format!("{nid} 1")).await;

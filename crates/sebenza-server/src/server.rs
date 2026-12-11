@@ -576,6 +576,20 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::put(crate::inbox_routes::update_note.layer(note_body_limit()))
                 .delete(crate::inbox_routes::delete_note),
         )
+        // Note history (Q1): metadata needs the control token, a body the
+        // operator's.
+        .route(
+            "/api/inbox/{id}/notes/{nid}/versions",
+            get(crate::inbox_routes::list_note_versions),
+        )
+        .route(
+            "/api/inbox/{id}/notes/{nid}/versions/{n}",
+            get(crate::inbox_routes::get_note_version),
+        )
+        .route(
+            "/api/inbox/{id}/deleted-notes",
+            get(crate::inbox_routes::list_deleted_notes),
+        )
         .route(
             "/api/inbox/{id}/body",
             axum::routing::put(crate::inbox_routes::save_draft_body),
