@@ -4,10 +4,12 @@
 import { describe, expect, it } from "vitest";
 import { fileName, sanitizeSvg } from "./exportDiagram";
 
+// The script comes last: happy-dom's HTML parser drops every sibling after
+// an SVG <script> (browsers parse it as an SVG element), which would hide
+// the "keeps the drawing" half of this test.
 const HOSTILE_SVG = `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" onload="alert(1)" width="10" height="10">
-  <script>alert(2)</script>
   <g class="djs-element" data-element-id="Task_1" onclick="alert(3)">
     <rect width="5" height="5" onmouseover="alert(4)"/>
     <text>&lt;img src=x onerror=alert(5)&gt;</text>
@@ -15,6 +17,7 @@ const HOSTILE_SVG = `<?xml version="1.0" encoding="utf-8"?>
     <a xlink:href="javascript:alert(7)"><text>link</text></a>
     <set attributeName="onmouseover" to="alert(8)"/>
   </g>
+  <script>alert(2)</script>
 </svg>`;
 
 function parsed(svg: string): Document {

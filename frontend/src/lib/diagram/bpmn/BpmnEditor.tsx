@@ -1,6 +1,6 @@
-// The BPMN 2.0 editor (UC-01, UC-02): the design's DiagramEditor. It is
-// only ever loaded through LazyBpmnEditor, so the Modeler stays in its own
-// chunk. The daemon is the authority on validity: a save sends the
+// The BPMN 2.0 editor (UC-01, UC-02, UC-04, UC-05): the design's
+// DiagramEditor. It is only ever loaded through LazyBpmnEditor, so the
+// Modeler, auto-layout and staging stay in their own chunk. The daemon is the authority on validity: a save sends the
 // Modeler's XML as a plain string, and every refusal leaves the canvas, and
 // so the draft, as it was. bpmn-js renders its own bpmn.io watermark; its
 // licence requires it to stay visible, so nothing here styles or overlaps it.
@@ -10,11 +10,15 @@ import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
 import "bpmn-js/dist/assets/bpmn-font/css/bpmn-embedded.css";
 import Btn from "../../Btn";
-import type { InboxNote, NoteWriteOutcome } from "../../api";
+import { validateInboxDiagram, type InboxNote, type NoteWriteOutcome } from "../../api";
+import { download, fileName, sanitizeSvg } from "./exportDiagram";
 import FailureNotice from "./FailureNotice";
+import { importDiagram, type ImportFailure, type ImportSteps } from "./importDiagram";
 import { NEW_DIAGRAM_XML } from "./newDiagram";
 import { useNoteWrite, type NoteWrite } from "./noteWrites";
+import { clientFailure, describeFailure, describeRefusal, type Failure } from "./refusals";
 import SensitiveConfirm from "./SensitiveConfirm";
+import { hasLayout, layout, stage } from "./staging";
 
 /** Props of the BPMN editor. */
 export interface BpmnEditorProps {
@@ -152,6 +156,90 @@ function CloseControl({ dirty, onclose }: { dirty: boolean; onclose: () => void 
 
 type Canvas = ReturnType<typeof useModeler>;
 
+const importSteps = (draftId: string, noteId?: string): ImportSteps => ({
+  dryRun: (xml) => validateInboxDiagram(draftId, xml, noteId),
+  hasLayout,
+  layout,
+  stage,
+});
+
+const importFailure = (f: ImportFailure): Failure =>
+  f.refusal ? describeRefusal(f.refusal) : clientFailure(f.code, f.message);
+
+/** Import into the unsaved draft, and export the canvas. An import is only
+ *  swapped in after its staged XML passed the dry-run; anything else leaves
+ *  the canvas as it was. */
+function useTransfer(canvas: Canvas, draftId: string, noteId: string | undefined, title: string) {
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const attempt = async (work: () => Promise<Failure | null>) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      setFailure(await work());
+    } catch (err) {
+      setFailure(describeFailure(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importFile = (file: File) =>
+    attempt(async () => {
+      const result = await importDiagram(new Uint8Array(await file.arrayBuffer()), importSteps(draftId, noteId));
+      if (result.kind === "refused") return importFailure(result.failure);
+      await canvas.load(result.xml, true);
+      return null;
+    });
+
+  const exportAs = (kind: "bpmn" | "svg") =>
+    attempt(async () => {
+      const m = canvas.modeler.current;
+      if (!m) return null;
+      if (kind === "bpmn") download(fileName(title, "bpmn"), (await m.saveXML({ format: true })).xml ?? "", "application/xml");
+      else download(fileName(title, "svg"), sanitizeSvg((await m.saveSVG()).svg), "image/svg+xml");
+      return null;
+    });
+
+  return { failure, busy, importFile, exportAs, clear: () => setFailure(null) };
+}
+
+type Transfer = ReturnType<typeof useTransfer>;
+
+function TransferControls({ transfer, onstart }: { transfer: Transfer; onstart: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const start = (work: () => Promise<void>) => {
+    onstart();
+    void work();
+  };
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept=".bpmn,.xml,application/xml,text/xml"
+        aria-label="Import .bpmn file"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (file) start(() => transfer.importFile(file));
+        }}
+      />
+      <Btn small disabled={transfer.busy} onClick={() => input.current?.click()}>
+        Import .bpmn
+      </Btn>
+      <Btn small disabled={transfer.busy} onClick={() => start(() => transfer.exportAs("bpmn"))}>
+        Export .bpmn
+      </Btn>
+      <Btn small disabled={transfer.busy} onClick={() => start(() => transfer.exportAs("svg"))}>
+        Export SVG
+      </Btn>
+    </>
+  );
+}
+
 /** Saving the canvas as a new or replaced `diagram` note: conflicts, the
  *  sensitive-content confirmation and refusals, all leaving the canvas be. */
 function useDiagramSave(props: BpmnEditorProps, canvas: Canvas, title: string, setTitle: (t: string) => void) {
@@ -230,6 +318,7 @@ export default function BpmnEditor(props: BpmnEditorProps) {
   const canvas = useModeler(host, note?.body ?? NEW_DIAGRAM_XML);
   const [title, setTitle] = useState(note?.title ?? "Diagram");
   const saving = useDiagramSave(props, canvas, title, setTitle);
+  const transfer = useTransfer(canvas, props.draftId, note?.id, title);
   const changed = canvas.dirty || (note !== undefined && title !== note.title);
 
   return (
@@ -249,11 +338,15 @@ export default function BpmnEditor(props: BpmnEditorProps) {
         <Btn
           small
           variant="accent-outline"
-          disabled={!changed || saving.writer.busy || !title.trim()}
-          onClick={() => void saving.save()}
+          disabled={!changed || saving.writer.busy || transfer.busy || !title.trim()}
+          onClick={() => {
+            transfer.clear();
+            void saving.save();
+          }}
         >
           Save diagram
         </Btn>
+        <TransferControls transfer={transfer} onstart={saving.writer.clear} />
         <CloseControl dirty={changed} onclose={onclose} />
       </div>
       <div ref={host} className="relative h-[480px] w-full overflow-hidden rounded-md border border-edge bg-white" />
@@ -264,6 +357,7 @@ export default function BpmnEditor(props: BpmnEditorProps) {
         </p>
       )}
       <SaveNotices saving={saving} isNew={!note} />
+      <FailureNotice failure={transfer.failure} />
     </section>
   );
 }

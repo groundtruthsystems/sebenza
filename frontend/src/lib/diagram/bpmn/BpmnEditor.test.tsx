@@ -128,6 +128,19 @@ describe("BpmnEditor create (TS-48, TS-49)", () => {
     expect(mark!.hidden).toBe(false);
   });
 
+  it("asks before discarding unsaved changes", async () => {
+    const calls = fakeDaemon(written);
+    const { editor, onclose } = await openEditor();
+    placeStart(editor);
+    await userEvent.click(within(editor).getByRole("button", { name: "Close editor" }));
+    expect(onclose).not.toHaveBeenCalled();
+    await userEvent.click(within(editor).getByRole("button", { name: "Keep editing" }));
+    await userEvent.click(within(editor).getByRole("button", { name: "Close editor" }));
+    await userEvent.click(within(editor).getByRole("button", { name: "Discard changes" }));
+    expect(onclose).toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
   it("closes without saving", async () => {
     const calls = fakeDaemon(written);
     const { editor, onclose } = await openEditor();
@@ -301,6 +314,26 @@ describe("BpmnEditor conflict (TS-51)", () => {
       ["PUT", NOTE_URL, "hd2"],
     ]);
     expect(calls[1].body?.body).toBe(calls[0].body?.body);
+  });
+
+  it("loads theirs into the canvas and saves against their hash", async () => {
+    const theirs = { ...SAVED_NOTE, title: "Their flow", body: SAVED_PROCESS.replace(/Task_1/g, "Their_Task"), hash: "hd2" };
+    let n = 0;
+    const calls = fakeDaemon((call) =>
+      n++ === 0 ? { status: 409, body: { error: "conflict", current: theirs, listHash: "lh2" } } : written(call, 200),
+    );
+    const { editor, onsaved } = await openEditor({ note: SAVED_NOTE });
+    paletteCreate(editor, "create.task", 420, 310);
+    await userEvent.click(saveButton(editor));
+    const alert = await within(editor).findByRole("alert");
+    await userEvent.click(within(alert).getByRole("button", { name: "Load theirs" }));
+    await waitFor(() => expect(has(editor, "Their_Task")).toBe(true));
+    expect(has(editor, "Task_1")).toBe(false);
+    expect(within(editor).getByLabelText("Diagram title")).toHaveValue("Their flow");
+    paletteCreate(editor, "create.task", 420, 310);
+    await userEvent.click(saveButton(editor));
+    await waitFor(() => expect(onsaved).toHaveBeenCalled());
+    expect(calls.map((c) => c.body?.expectedHash)).toEqual(["hd", "hd2"]);
   });
 
   it("retries a new diagram against the list hash the conflict returned", async () => {
