@@ -24,8 +24,9 @@ pub const TABLE: [(&str, bool, &str); 3] = [
 
 /// Whether `agent` is proven unable to read the inbox store.
 pub fn store_isolated(agent: &str) -> bool {
-    let _ = agent;
-    unimplemented!("phase-2-task-4")
+    TABLE
+        .iter()
+        .any(|(a, isolated, _)| *a == agent && *isolated)
 }
 
 /// Whether a role job on `agent` may be dispatched, given whether any item
@@ -35,15 +36,41 @@ pub fn history_gate(
     history_exists: bool,
     accept_unverified_history: bool,
 ) -> Result<(), super::RoleRefusal> {
-    let _ = (agent, history_exists, accept_unverified_history);
-    unimplemented!("phase-2-task-4")
+    if history_exists && !accept_unverified_history && !store_isolated(agent) {
+        return Err(super::RoleRefusal::CliUnverified(agent.to_string()));
+    }
+    Ok(())
 }
 
 /// Whether any item under `inbox_dir` has note history: a `note_version`
 /// event in one of its `<id>.events.jsonl` logs.
 pub fn history_exists(inbox_dir: &std::path::Path) -> bool {
-    let _ = inbox_dir;
-    unimplemented!("phase-2-task-4")
+    let Ok(entries) = std::fs::read_dir(inbox_dir) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".events.jsonl"))
+        .any(|e| log_has_note_version(&e.path()))
+}
+
+/// Whether the log holds a `note_version` event. Only each line's `type`
+/// is read; bodies are skipped, and a malformed line is ignored.
+fn log_has_note_version(path: &std::path::Path) -> bool {
+    use std::io::BufRead;
+    #[derive(serde::Deserialize)]
+    struct Kind {
+        #[serde(rename = "type")]
+        kind: Option<String>,
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    std::io::BufReader::new(file)
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_str::<Kind>(&line).ok())
+        .any(|k| k.kind.as_deref() == Some("note_version"))
 }
 
 #[cfg(test)]

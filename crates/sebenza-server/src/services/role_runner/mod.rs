@@ -385,6 +385,7 @@ impl RoleJobError {
     /// A stable code for job status (`failed: timeout`, ...).
     pub fn code(&self) -> &'static str {
         match self {
+            RoleJobError::Refused(RoleRefusal::CliUnverified(_)) => "cli_unverified",
             RoleJobError::Refused(_) => "refused",
             RoleJobError::Timeout(..) => "timeout",
             RoleJobError::AgentFailed(_) => "agent_failed",
