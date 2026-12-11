@@ -65,6 +65,7 @@ Operators need to describe processes as BPMN 2.0 diagrams on inbox items, and so
 - Executing or simulating diagrams; Camunda extension attributes.
 - Purging history or erasing a single note.
 - A worker process for libxml2.
+- Chore B (follow-up, privacy first, size second): send codex and grok the role prompt on stdin, or through a 0600 temp file in the job scratch dir that is deleted when the job ends, after checking that each pinned CLI supports it; then drop the argv term from `role_runner::prompt_byte_limit`, leaving only `MAX_PROMPT_BYTES`.
 
 ## Open Questions
 - If the jsdom shim cannot drive the palette (phase 3 spike), the operator decides on a headless-browser level.

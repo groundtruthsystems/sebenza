@@ -50,6 +50,7 @@ flowchart LR
 - **High:** until the slice-1 fixes land, an injected diagram could win a stale `Agreed` verdict or a stale document write (T-NEW-5). Gate: TS-28 to TS-34 and TS-66 pass before any diagram reaches a role. A CLI left unverified closes as Accepted, not Mitigated.
 - **Medium:** libxml2 is C code that parses attacker input inside the process that holds the tokens (T-NEW-9). The caps and the semaphore bound it. A worker process is deferred until a libxml2 CVE reaches a parse path. Acceptance is asked for in this track's design approval request.
 - **Medium:** approval does not bind note hashes (design open question 7).
+- **Medium (accepted for this track):** codex and grok receive the role prompt in argv, so while an agent runs, other local processes can read it through `ps` and `/proc/<pid>/cmdline`. That includes note content holding `likely_phi` that the operator confirmed under Q7 (T-NEW-4). The same argv limit also caps the dispatchable size (`technical-architecture.md`, Prompts in argv). Follow-up chore B removes it; the reason is privacy first and size second.
 
 ## Threat Model
 | id | STRIDE | Threat | Mitigation | Test |
