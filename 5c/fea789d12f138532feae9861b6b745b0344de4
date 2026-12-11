@@ -1,0 +1,6 @@
+Phase checkpoint: phase-8 'Viewer' (2026-12-11).
+Coverage: every code file changed under phase-8 tasks has a colocated *.test.ts(x) or is test infrastructure.
+Automated command: cargo test --workspace && (cd frontend && npm run check && CI=true npx vitest run)
+Result: Rust green at a876f54 (common 636, cli 101, server 588; exit 0). Frontend at 89f0624: tsc clean, 75 files / 781 tests green in 3 of 3 runs.
+Manual verification (for the operator's end review): cd frontend && npm run dev; open an inbox item with a diagram note: the card shows the read-only diagram with the bpmn.io watermark; open full screen: same viewer, watermark visible; a coordinator diagram proposal renders as a diagram.
+Operator confirmation: 'everything is in doing so needs to be completed' (chat, 2026-12-11).
