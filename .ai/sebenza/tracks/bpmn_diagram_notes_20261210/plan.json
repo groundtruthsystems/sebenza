@@ -64,7 +64,7 @@
     {
       "id": "phase-2",
       "name": "Slice 1: role reply authorisation",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -147,14 +147,16 @@
           "id": "phase-2-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "doing"
+          "status": "done",
+          "commit_sha": "6323e73"
         }
-      ]
+      ],
+      "checkpoint_sha": "6323e73"
     },
     {
       "id": "phase-3",
       "name": "Spike: jsdom drives the real bpmn-js editor",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -184,14 +186,16 @@
           "id": "phase-3-task-3",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "doing"
+          "status": "done",
+          "commit_sha": "ae211de"
         }
-      ]
+      ],
+      "checkpoint_sha": "ae211de"
     },
     {
       "id": "phase-4",
       "name": "Daemon: diagram type and validation pipeline",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -283,14 +287,16 @@
           "id": "phase-4-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "a566763"
         }
-      ]
+      ],
+      "checkpoint_sha": "a566763"
     },
     {
       "id": "phase-5",
       "name": "Daemon: note history and the write transaction",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -361,14 +367,16 @@
           "id": "phase-5-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog",
+          "status": "done",
           "request": {
             "request_id": "01M9JYESZ930K605QR6642QQTY",
             "status": "resolved",
             "raised_at": "2026-12-11T16:19:53Z"
-          }
+          },
+          "commit_sha": "6953cde"
         }
-      ]
+      ],
+      "checkpoint_sha": "6953cde"
     },
     {
       "id": "phase-6",
@@ -459,7 +467,7 @@
     {
       "id": "phase-7",
       "name": "CLI parity",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -499,9 +507,11 @@
           "id": "phase-7-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "7370a2d"
         }
-      ]
+      ],
+      "checkpoint_sha": "7370a2d"
     },
     {
       "id": "phase-8",
