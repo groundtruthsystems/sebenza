@@ -152,26 +152,27 @@
     {
       "id": "phase-3",
       "name": "Spike: jsdom drives the real bpmn-js editor",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-3-task-1",
           "name": "Add bpmn-js and the SVG shim",
           "description": "Add exact-pinned bpmn-js and bpmn-auto-layout and prove the jsdom shim can mount the real editor and drive palette and context-pad actions; escalate if not.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/package.json",
             "frontend/package-lock.json",
             "frontend/src/test-setup.ts",
             "frontend/src/lib/diagram/**"
-          ]
+          ],
+          "commit_sha": "ae211de"
         },
         {
           "id": "phase-3-task-2",
           "name": "Execute test scenarios TS-45..TS-45",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "backlog",
+          "status": "doing",
           "test_scenarios": [
             "TS-45"
           ]

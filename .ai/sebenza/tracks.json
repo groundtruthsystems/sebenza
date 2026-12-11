@@ -30,7 +30,7 @@
         {
           "id": "phase-3",
           "name": "Spike: jsdom drives the real bpmn-js editor",
-          "status": "backlog"
+          "status": "doing"
         },
         {
           "id": "phase-4",
@@ -70,11 +70,11 @@
       ],
       "progress": {
         "total_tasks": 46,
-        "completed_tasks": 5,
-        "percentage": 11
+        "completed_tasks": 6,
+        "percentage": 13
       },
       "created_at": "2026-12-10T19:29:49Z",
-      "updated_at": "2026-12-11T14:44:18Z",
+      "updated_at": "2026-12-11T14:48:20Z",
       "origin": {
         "inbox_item_id": "01M9G67M4D201D239QEZYK0T0W",
         "worktree": "sebenza-74d124",
