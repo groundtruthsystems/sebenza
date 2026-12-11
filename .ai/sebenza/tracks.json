@@ -81,9 +81,9 @@
         "branch": "factory/sebenza-74d124"
       },
       "request": {
-        "request_id": "01M9JPQFJ9FDQ08FDAT0BM97AY",
-        "status": "resolved",
-        "raised_at": "2026-12-11T14:04:49Z"
+        "request_id": "01M9KGSTR0YAK1XV8JCD1Q96HW",
+        "status": "open",
+        "raised_at": "2026-12-11T21:40:29Z"
       },
       "spec_path": "./tracks/bpmn_diagram_notes_20261210/spec.md",
       "plan_path": "./tracks/bpmn_diagram_notes_20261210/plan.json",
