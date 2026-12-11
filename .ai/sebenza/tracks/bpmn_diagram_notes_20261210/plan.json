@@ -172,16 +172,17 @@
           "id": "phase-3-task-2",
           "name": "Execute test scenarios TS-45..TS-45",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "doing",
+          "status": "done",
           "test_scenarios": [
             "TS-45"
-          ]
+          ],
+          "commit_sha": "ae211de"
         },
         {
           "id": "phase-3-task-3",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "doing"
         }
       ]
     },
