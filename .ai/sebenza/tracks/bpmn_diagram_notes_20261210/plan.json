@@ -71,18 +71,19 @@
           "id": "phase-2-task-1",
           "name": "Write authorisation tests",
           "description": "Write failing tests for dispatch binding, phase checks, verdict hash binding, proposal base_hash, transition rejection and CLI isolation.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/role_runner/**",
             "crates/sebenza-server/src/services/solution*.rs",
             "crates/sebenza-server/src/services/solution/**"
-          ]
+          ],
+          "commit_sha": "e02f0e8"
         },
         {
           "id": "phase-2-task-2",
           "name": "Add dispatch ids and authorise_reply",
           "description": "Give every RoleJob a dispatch id and route every reply effect through authorise_reply under the item lock.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-server/src/services/role_runner/**",
             "crates/sebenza-server/src/services/solution*.rs",
