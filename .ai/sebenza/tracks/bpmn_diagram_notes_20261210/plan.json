@@ -209,20 +209,21 @@
           "id": "phase-4-task-2",
           "name": "Add the diagram note type",
           "description": "Add `diagram` to the note codec with LF normalisation and unchanged text-note behaviour.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/domain/note_codec.rs",
             "crates/common/src/domain/**"
           ],
           "depends_on": [
             "phase-4-task-1"
-          ]
+          ],
+          "commit_sha": "460d75e"
         },
         {
           "id": "phase-4-task-3",
           "name": "Build BpmnValidator",
           "description": "Implement the roxmltree pre-pass with caps and scan, XSD validation through libxml2 with vendored OMG schemas, and plane-DI rules behind a semaphore.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/bpmn/**",
             "crates/common/src/services/content_scan.rs",
