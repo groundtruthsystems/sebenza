@@ -82,7 +82,7 @@
       },
       "request": {
         "request_id": "01M9KGSTR0YAK1XV8JCD1Q96HW",
-        "status": "open",
+        "status": "resolved",
         "raised_at": "2026-12-11T21:40:29Z"
       },
       "spec_path": "./tracks/bpmn_diagram_notes_20261210/spec.md",
