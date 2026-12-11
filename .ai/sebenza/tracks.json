@@ -70,11 +70,11 @@
       ],
       "progress": {
         "total_tasks": 46,
-        "completed_tasks": 22,
-        "percentage": 48
+        "completed_tasks": 23,
+        "percentage": 50
       },
       "created_at": "2026-12-10T19:29:49Z",
-      "updated_at": "2026-12-11T17:02:33Z",
+      "updated_at": "2026-12-11T17:05:57Z",
       "origin": {
         "inbox_item_id": "01M9G67M4D201D239QEZYK0T0W",
         "worktree": "sebenza-74d124",

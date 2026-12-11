@@ -474,19 +474,20 @@
           "id": "phase-7-task-2",
           "name": "Add inbox diagram subcommands",
           "description": "Add validate, put, get and versions, with a clear message when the operator token is needed.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/**"
           ],
           "depends_on": [
             "phase-7-task-1"
-          ]
+          ],
+          "commit_sha": "6bb814e5fadd60a5327a5c5f1e61a52b43bf80ab"
         },
         {
           "id": "phase-7-task-3",
           "name": "Execute test scenarios TS-39..TS-39",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "backlog",
+          "status": "doing",
           "test_scenarios": [
             "TS-39"
           ]
