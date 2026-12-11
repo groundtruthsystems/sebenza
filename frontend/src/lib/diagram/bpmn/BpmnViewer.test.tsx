@@ -97,6 +97,19 @@ describe("BpmnViewer", () => {
     expect(figure("Broken").querySelector("[data-element-id]")).toBeNull();
   });
 
+  // TS-61: a body bpmn-js cannot import is shown as its raw XML, as text.
+  it("shows a body it cannot render as raw XML text, never as markup", async () => {
+    const broken = `<definitions>${HOSTILE_NAME}${HOSTILE_DOC}`;
+    render(<BpmnViewer xml={broken} label="Broken" />);
+    await screen.findByRole("alert");
+    const source = screen.getByLabelText("Diagram source: Broken");
+    expect(source.tagName).toBe("PRE");
+    expect(source.textContent).toBe(broken);
+    expect(source.children).toHaveLength(0);
+    expect(document.querySelector("script, img, [onerror]")).toBeNull();
+    expect(window.__pwned).toBeUndefined();
+  });
+
   it("re-renders when the saved body changes", async () => {
     const view = await shown(ONE_START);
     view.rerender(<BpmnViewer xml={SAVED_PROCESS} label="Flow" />);

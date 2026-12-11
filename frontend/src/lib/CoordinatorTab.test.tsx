@@ -1,9 +1,28 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CoordinatorTab from "./CoordinatorTab";
-import { ApiRefusal } from "./solutionApi";
+import { renderCommentMarkdown } from "./inboxMarkdown";
+import { ApiRefusal, type TranscriptEntry } from "./solutionApi";
 import { fakeApi } from "./solutionTestApi";
+import { installSvgShims } from "./diagram/bpmn/svgShim";
+import {
+  HOSTILE_DOC,
+  HOSTILE_NAME,
+  HOSTILE_PROCESS,
+  preloadViewerChunk,
+  recordInnerHtml,
+  SAVED_IDS,
+  SAVED_PROCESS,
+} from "./diagram/bpmn/testHarness";
+
+const modelerBuilt = vi.hoisted(() => vi.fn());
+vi.mock("bpmn-js/lib/Modeler", () => ({ default: modelerBuilt }));
+
+vi.mock("./inboxMarkdown", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./inboxMarkdown")>();
+  return { ...actual, renderCommentMarkdown: vi.fn(actual.renderCommentMarkdown) };
+});
 
 vi.mock("./api", () => ({
   addInboxNote: vi.fn(),
@@ -122,5 +141,101 @@ describe("CoordinatorTab", () => {
     expect(msg.querySelector("script")).toBeNull();
     expect(msg.querySelector("[onerror]")).toBeNull();
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+});
+
+// A proposal whose `type` is `diagram` carries BPMN XML in its body: it is
+// drawn by the lazy read-only viewer (UC-06), never shown as text or markdown.
+// - TS-46: the proposed element ids are drawn; no palette, edit or save
+//   control, and no Modeler is built.
+// - TS-61: hostile labels and documentation stay inert, and no proposal body
+//   reaches markdown or any innerHTML write.
+describe("CoordinatorTab diagram proposals", () => {
+  let html: ReturnType<typeof recordInnerHtml>;
+
+  beforeAll(async () => {
+    installSvgShims();
+    await preloadViewerChunk();
+  });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    html = recordInnerHtml();
+  });
+  afterEach(() => {
+    html.stop();
+    delete (window as unknown as { __pwned?: number }).__pwned;
+  });
+
+  function propose(body: string) {
+    const entry: TranscriptEntry = {
+      turnId: "T1",
+      kind: "coordinator",
+      text: "A **diagram** for you.",
+      noteProposals: [{ note_id: null, type: "diagram", title: "Flow", body }],
+    };
+    setup(fakeApi({ transcript: vi.fn().mockResolvedValue({ entries: [entry], job: { running: false } }) }));
+  }
+
+  async function drawn() {
+    const proposal = await screen.findByLabelText("Proposed note: Flow");
+    const fig = await within(proposal).findByRole("figure", { name: "Diagram: Flow" });
+    await waitFor(() => expect(fig.querySelector('[data-element-id="Task_1"]')).not.toBeNull());
+    return { proposal, fig };
+  }
+
+  function expectNoDiagramInSinks(xml: string) {
+    const fragments = ["bpmn:definitions", "Task_1", "Triage", "onerror", "<script"];
+    for (const w of html.writes) for (const f of fragments) expect(w).not.toContain(f);
+    for (const [source] of vi.mocked(renderCommentMarkdown).mock.calls) expect(source).not.toBe(xml);
+  }
+
+  it("draws a diagram proposal read-only (TS-46)", async () => {
+    propose(SAVED_PROCESS);
+    const { proposal, fig } = await drawn();
+    for (const id of SAVED_IDS) expect(fig.querySelector(`[data-element-id="${id}"]`)).not.toBeNull();
+    expect(proposal.querySelector(".djs-palette, .djs-context-pad, pre")).toBeNull();
+    expect(proposal.querySelector("[contenteditable='true']")).toBeNull();
+    expect(within(proposal).queryByRole("button", { name: /save|edit/i })).toBeNull();
+    expect(within(proposal).getByRole("button", { name: "Apply" })).toBeInTheDocument();
+    expect(screen.queryByText(/bpmn:definitions/)).toBeNull();
+    expect(modelerBuilt).not.toHaveBeenCalled();
+  });
+
+  it("keeps hostile proposal text inert and out of markdown (TS-61)", async () => {
+    propose(HOSTILE_PROCESS);
+    const { fig } = await drawn();
+    expect(fig.querySelector('[data-element-id="Task_1"] text')?.textContent).toBe(HOSTILE_NAME);
+    expect(document.querySelector("script")).toBeNull();
+    expect(fig.querySelector("img, [onerror]")).toBeNull();
+    expect(fig.innerHTML).not.toContain(HOSTILE_DOC);
+    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+    // The recorder sees the message's markdown, so silence about the body counts.
+    expect(html.writes.some((w) => w.includes("<strong>diagram</strong>"))).toBe(true);
+    expectNoDiagramInSinks(HOSTILE_PROCESS);
+  });
+
+  it("shows a proposal the viewer cannot import as its raw XML text", async () => {
+    const broken = `<definitions>${HOSTILE_NAME}`;
+    propose(broken);
+    const proposal = await screen.findByLabelText("Proposed note: Flow");
+    expect(await within(proposal).findByRole("alert")).toHaveTextContent(/could not be displayed/i);
+    expect(within(proposal).getByLabelText("Diagram source: Flow").textContent).toBe(broken);
+    expect(proposal.querySelector("img, [onerror]")).toBeNull();
+    expectNoDiagramInSinks(broken);
+  });
+
+  it("still shows a text proposal as plain text", async () => {
+    setup(
+      fakeApi({
+        transcript: vi.fn().mockResolvedValue({
+          entries: [{ turnId: "T1", kind: "coordinator", text: "x", noteProposals: [{ note_id: null, type: "constraints", title: "C", body: HOSTILE_NAME }] }],
+          job: { running: false },
+        }),
+      }),
+    );
+    const proposal = await screen.findByLabelText("Proposed note: C");
+    expect(proposal.querySelector("pre")?.textContent).toBe(HOSTILE_NAME);
+    expect(within(proposal).queryByRole("figure")).toBeNull();
+    expect(proposal.querySelector("img")).toBeNull();
   });
 });
