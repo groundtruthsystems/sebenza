@@ -241,17 +241,18 @@
           "id": "phase-4-task-4",
           "name": "Add body limit and dry-run route",
           "description": "Add the note-route body limit and POST /notes/diagram/validate with the exact body.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/inbox_routes.rs",
             "crates/sebenza-server/src/server.rs"
-          ]
+          ],
+          "commit_sha": "83e2e97"
         },
         {
           "id": "phase-4-task-5",
           "name": "Execute test scenarios TS-01..TS-67",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "backlog",
+          "status": "doing",
           "test_scenarios": [
             "TS-01",
             "TS-02",
