@@ -28,7 +28,6 @@ use crate::services::role_runner::{
     Role, RoleJob, RoleJobError, RoleRunner, RunObserver, RunStart,
 };
 use crate::services::solution_jobs::{SolutionJob, SolutionJobStore, failure_for};
-use crate::services::system_agent::prompt::fence;
 use common::adapters::inbox_store::{EventAuthor, InboxStoreError, NotePatch};
 use common::domain::factory::{EffectiveProfiles, IndependenceError, reviewer_for};
 use common::domain::inbox_events::{InboxEventKind, Thread, content_hash};
@@ -38,6 +37,7 @@ use common::domain::solution::{
     AgentProfile, CredentialClass, DraftKind, MAX_REVIEW_ROUNDS, NoteAuthor, ReviewLevel,
     ReviewVerdict, SolutionPhase, SolutionState, fold_solution, next_round,
 };
+use common::services::brief::{FixedParts, fence, render_brief};
 use common::services::content_scan::scan_hits;
 use common::services::inbox_convert::{ConversionOutcome, ConversionTarget, SolutionHandover};
 use common::services::inbox_service::InboxServiceError;
@@ -456,16 +456,12 @@ impl SolutionService {
 
     // --- prompts -------------------------------------------------------
 
+    /// Every current note, fenced once, latest only, as the brief renderer
+    /// emits them (diagrams in the reversible mode, after its rule).
     fn notes_block(&self, id: &str) -> Result<String, SolutionError> {
         let d = self.draft(id)?;
-        let mut out = String::new();
-        for n in parse_notes(&d.body, d.frontmatter.schema_version) {
-            out.push_str(&fence(
-                &format!("note-{}-{}", n.id, n.note_type),
-                &format!("title: {}\n\n{}", n.title, n.body),
-            ));
-        }
-        Ok(out)
+        let notes = parse_notes(&d.body, d.frontmatter.schema_version);
+        Ok(render_brief(&FixedParts::default(), &notes))
     }
 
     fn docs_block(&self, id: &str) -> Result<String, SolutionError> {

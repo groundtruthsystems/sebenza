@@ -13,7 +13,7 @@
 //! removal needs.
 
 use crate::services::review_snapshot;
-use crate::services::system_agent::prompt::fence;
+use common::services::brief::fence;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;

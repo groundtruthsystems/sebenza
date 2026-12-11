@@ -4,6 +4,7 @@ pub mod agents_ui;
 pub mod archive_service;
 pub mod auto_name_service;
 pub mod auto_pull_service;
+pub mod brief;
 pub mod claude_conversation_service;
 pub mod codex_conversation_service;
 pub mod config_view;

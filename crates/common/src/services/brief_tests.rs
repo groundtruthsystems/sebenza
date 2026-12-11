@@ -10,8 +10,8 @@ use crate::domain::factory::{
 };
 use crate::domain::note_codec::InboxNote;
 use crate::services::brief::{
-    BriefContext, BriefRole, FixedParts, TokenCounter, admit, fence, fence_note, notes_block,
-    render_brief, unfence_diagram,
+    BriefContext, BriefRole, DIAGRAM_FENCE_RULE, FixedParts, TokenCounter, admit, fence,
+    fence_note, notes_block, render_brief, unfence_diagram,
 };
 use std::sync::Arc;
 
@@ -109,7 +109,16 @@ fn notes_block_is_each_note_once_in_order() {
         tail: "\nTAIL".into(),
         reserve: 7,
     };
-    assert_eq!(render_brief(&fixed, &notes), format!("HEAD\n{block}\nTAIL"));
+    assert_eq!(
+        render_brief(&fixed, &notes),
+        format!("HEAD\n{DIAGRAM_FENCE_RULE}{block}\nTAIL"),
+        "the rule precedes the notes when one is a diagram"
+    );
+    assert_eq!(
+        render_brief(&fixed, &notes[..1]),
+        format!("HEAD\n{}\nTAIL", fence_note(&notes[0])),
+        "text notes alone render as before"
+    );
 }
 
 // --- TS-27: role budgets (Q8) -------------------------------------------
