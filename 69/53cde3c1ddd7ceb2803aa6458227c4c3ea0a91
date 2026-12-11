@@ -8,3 +8,10 @@ Required tests -> evidence (H = common services::inbox_service::history_tests, R
 - non-matching confirmation has no effect (TS-81): H ts81_a_confirmation_that_does_not_match_the_saved_body_has_no_effect, N a_confirmation_covers_only_its_note_and_bytes.
 Unchanged and still green: TS-38 (history_store_tests ts38 + the fold assertion in ts78), TS-16b (ts16b_uncommitted_entries_are_never_listed), TS-18b (proposal_pipeline_tests ts18b_history_never_reaches_a_role_brief, ts18b route/service tests), TS-72, TS-36.
 Note: store_isolation's history gate treats any note_version line as history, so an item whose only entry is a confirmed-add marker now counts as holding history (conservative; file outside this task's boundary, not changed).
+
+Phase checkpoint: phase-5 'Daemon: note history and the write transaction' (2026-12-11).
+Coverage: every code file changed under this phase's tasks has inline #[cfg(test)], a sibling tests.rs, integration tests or a colocated *.test.ts(x); module declarations, route registration and test-only harness files are exercised by those tests.
+Automated command: cargo test --workspace && (cd frontend && npm run check && CI=true npx vitest run)
+Result: Run in a clean detached worktree. Rust at a876f54: common 636 passed/1 ignored, bpmn_validator 16, content_scan 2, libxml2-sys 8, cli 101, server 588 passed/3 ignored; cargo exit 0. bpmn_validator re-run at a566763: 16 passed. Frontend at 89f0624: tsc clean; vitest 75 files / 781 tests passed in 3 of 3 runs (the earlier NoteVersions timeout was fixed by 4d9299c).
+Manual verification (for the operator's end review): Replace a diagram note twice, then sebenza-cli inbox diagram versions <item> <note>: confirm contiguous versions; GET a version with the operator token returns the body; an unconfirmed flagged version shows status withheld with no body.
+Operator confirmation: 'everything is in doing so needs to be completed' (chat, 2026-12-11), after 'do it all and I will review at the end'.
