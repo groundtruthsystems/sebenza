@@ -61,9 +61,17 @@ export default function BpmnViewer({ xml, label }: BpmnViewerProps) {
     <figure aria-label={`Diagram: ${label}`} className="m-0 flex flex-col gap-1">
       <div ref={host} className="relative h-[360px] w-full overflow-hidden rounded-md border border-edge bg-white" />
       {error && (
-        <p role="alert" className="m-0 text-xs text-danger">
-          This diagram could not be displayed: {error}
-        </p>
+        <>
+          <p role="alert" className="m-0 text-xs text-danger">
+            This diagram could not be displayed: {error}
+          </p>
+          <pre
+            aria-label={`Diagram source: ${label}`}
+            className="m-0 max-h-60 overflow-auto whitespace-pre-wrap rounded border border-edge p-2 text-[11px]"
+          >
+            {xml}
+          </pre>
+        </>
       )}
     </figure>
   );

@@ -5,8 +5,9 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchInboxDraft, type InboxNote } from "./api";
 import { useEscLayer } from "./escStack";
+import LazyBpmnViewer from "./diagram/bpmn/LazyBpmnViewer";
 import { renderDraftMarkdown } from "./inboxMarkdown";
-import { isDefaultOnly } from "./NotesPanel";
+import { DIAGRAM_NOTE_TYPE, isDefaultOnly } from "./NotesPanel";
 import { solutionApi } from "./solutionApi";
 
 /** The parts of a request full screen reads. */
@@ -22,6 +23,8 @@ interface Section {
   key: string;
   heading: string;
   markdown: string;
+  /** The note type; a `diagram` section's `markdown` is BPMN XML. */
+  type?: string;
 }
 
 type Loaded<T> = { kind: "loading" } | { kind: "missing" } | { kind: "ok"; value: T };
@@ -32,7 +35,7 @@ const REQUIREMENTS_DOC = "requirements.md";
 export function sectionsFor(request: FullscreenRequest, doc: string | null): Section[] | null {
   const brief: Section = { key: "brief", heading: "Brief", markdown: request.raw?.text ?? request.body };
   const notes = request.notes ?? [];
-  const noteSections = notes.map((n) => ({ key: n.id, heading: n.title, markdown: n.body }));
+  const noteSections = notes.map((n) => ({ key: n.id, heading: n.title, markdown: n.body, type: n.type }));
   if (doc === null) return isDefaultOnly(notes) ? [brief] : noteSections;
   if (doc === "brief") return [brief];
   const note = noteSections.find((n) => n.key === doc);
@@ -78,13 +81,19 @@ function NotFound({ children }: { children: string }) {
   );
 }
 
+/** A diagram goes to the read-only viewer and never to markdown (UC-06, T-004). */
+function SectionBody({ section }: { section: Section }) {
+  if (section.type === DIAGRAM_NOTE_TYPE) return <LazyBpmnViewer xml={section.markdown} label={section.heading} />;
+  return <Markdown source={section.markdown} />;
+}
+
 function SectionList({ sections }: { sections: Section[] }) {
   return (
     <>
       {sections.map((s) => (
         <section key={s.key} aria-label={s.heading} className="flex flex-col gap-2">
           <h3 className="m-0 text-sm font-semibold">{s.heading}</h3>
-          <Markdown source={s.markdown} />
+          <SectionBody section={s} />
         </section>
       ))}
     </>

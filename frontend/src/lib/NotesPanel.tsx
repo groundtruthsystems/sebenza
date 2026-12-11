@@ -228,15 +228,19 @@ const VersionsToggle = ({ open, ontoggle }: { open: boolean; ontoggle: () => voi
   </Btn>
 );
 
-/** A `diagram` note, shown read-only (UC-06): its body is BPMN XML, drawn by
- *  the lazy viewer and never offered as editable text. */
+/** A `diagram` note (UC-06): its body is BPMN XML, drawn by the lazy
+ *  read-only viewer and never offered as editable text. "Edit" swaps the
+ *  viewer for the editor, whose save replaces this note (UC-02). */
 function DiagramNoteCard({
   draftId,
   note,
+  listHash,
+  onsaved,
   coordinator,
   ...controls
-}: ListControlProps & { draftId: string; note: InboxNote; coordinator: boolean }) {
+}: ListControlProps & { draftId: string; note: InboxNote; listHash: string; onsaved: Changed; coordinator: boolean }) {
   const [versions, setVersions] = useState(false);
+  const [editing, setEditing] = useState(false);
   return (
     <section aria-label={`Note: ${note.title}`} className="border-b border-edge px-4 py-3 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -244,10 +248,26 @@ function DiagramNoteCard({
         <span className="px-1 rounded border border-edge text-muted">Diagram</span>
         <h3 className="m-0 flex-1 min-w-32 text-xs font-semibold">{note.title}</h3>
         <NoteListControls {...controls}>
+          <Btn small disabled={editing} onClick={() => setEditing(true)}>
+            Edit
+          </Btn>
           <VersionsToggle open={versions} ontoggle={() => setVersions(!versions)} />
         </NoteListControls>
       </div>
-      <LazyBpmnViewer xml={note.body} label={note.title} />
+      {editing ? (
+        <LazyBpmnEditor
+          draftId={draftId}
+          note={note}
+          listHash={listHash}
+          onclose={() => setEditing(false)}
+          onsaved={(notes, lh) => {
+            setEditing(false);
+            onsaved(notes, lh);
+          }}
+        />
+      ) : (
+        <LazyBpmnViewer xml={note.body} label={note.title} />
+      )}
       {versions && <NoteVersions draftId={draftId} note={note} onclose={() => setVersions(false)} />}
     </section>
   );
@@ -476,7 +496,15 @@ export default function NotesPanel({
         };
         const coordinator = coordinatorNotes?.[n.id] === n.hash;
         return n.type === DIAGRAM_NOTE_TYPE ? (
-          <DiagramNoteCard key={n.id} draftId={draftId} note={n} coordinator={coordinator} {...controls} />
+          <DiagramNoteCard
+            key={n.id}
+            draftId={draftId}
+            note={n}
+            listHash={listHash}
+            onsaved={onchange}
+            coordinator={coordinator}
+            {...controls}
+          />
         ) : (
           <NoteCard
             key={n.id}
