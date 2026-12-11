@@ -426,13 +426,13 @@
             "crates/sebenza-server/src/inbox_routes.rs",
             "crates/sebenza-server/src/solution_routes.rs"
           ],
-          "commit_sha": "0edcaa7"
+          "commit_sha": "ad0f3e9"
         },
         {
           "id": "phase-6-task-4",
           "name": "Execute test scenarios TS-12..TS-74",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "blocked",
+          "status": "done",
           "test_scenarios": [
             "TS-12",
             "TS-13",
@@ -449,12 +449,13 @@
             "TS-70",
             "TS-74"
           ],
-          "blocked_reason": "TS-14 over HTTP returns 500 instead of 422 item_budget_exceeded and TS-35 is partial: the fixes are in crates/sebenza-server/src/inbox_routes.rs, which no open task may edit. Plan revision requested.",
+          "blocked_reason": null,
           "request": {
             "request_id": "01M9K0HTVH4MSYE0KZWPBB4KS4",
             "status": "resolved",
             "raised_at": "2026-12-11T16:56:30Z"
-          }
+          },
+          "commit_sha": "ad0f3e9"
         },
         {
           "id": "phase-6-task-5",
