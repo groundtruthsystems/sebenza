@@ -585,7 +585,7 @@
     {
       "id": "phase-9",
       "name": "Editor, import and export",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -661,9 +661,11 @@
           "id": "phase-9-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "89f0624"
         }
-      ]
+      ],
+      "checkpoint_sha": "89f0624"
     },
     {
       "id": "phase-10",
