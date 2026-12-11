@@ -516,7 +516,7 @@
     {
       "id": "phase-8",
       "name": "Viewer",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -573,9 +573,11 @@
           "id": "phase-8-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Per workflow.md",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "5cfea78"
         }
-      ]
+      ],
+      "checkpoint_sha": "5cfea78"
     },
     {
       "id": "phase-9",
