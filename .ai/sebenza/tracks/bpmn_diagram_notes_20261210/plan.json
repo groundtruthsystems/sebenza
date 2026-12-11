@@ -511,17 +511,18 @@
           "id": "phase-8-task-1",
           "name": "Write viewer tests",
           "description": "Write failing tests for the read-only viewer, lazy chunk, watermark and inert labels.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/**",
             "frontend/src/lib/NotesPanel.test.tsx"
-          ]
+          ],
+          "commit_sha": "9dbc25d"
         },
         {
           "id": "phase-8-task-2",
           "name": "Add DiagramViewer and contract entries",
           "description": "Add the lazy read-only DiagramViewer in item views, the new routes in the ts-rest contract and api.ts, and THIRD_PARTY_NOTICES.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/diagram/**",
             "frontend/src/lib/NotesPanel.tsx",
