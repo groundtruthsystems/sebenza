@@ -605,16 +605,17 @@
           "id": "phase-9-task-3",
           "name": "Add import and export",
           "description": "Add the import pre-check, source dry-run, staging, auto-layout and swap, plus .bpmn and sanitised SVG export.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/**"
-          ]
+          ],
+          "commit_sha": "561c947"
         },
         {
           "id": "phase-9-task-4",
           "name": "Execute test scenarios TS-48..TS-75",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "backlog",
+          "status": "doing",
           "test_scenarios": [
             "TS-48",
             "TS-49",
