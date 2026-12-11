@@ -615,7 +615,7 @@
           "id": "phase-9-task-4",
           "name": "Execute test scenarios TS-48..TS-75",
           "description": "Run this phase's scenarios and record the evidence.",
-          "status": "blocked",
+          "status": "doing",
           "test_scenarios": [
             "TS-48",
             "TS-49",
@@ -634,10 +634,10 @@
             "TS-75"
           ],
           "commit_sha": "c0b442e",
-          "blocked_reason": "TS-49 part not met: the golden fixture frontend/src/lib/diagram/bpmn/fixtures/fr02_editor.bpmn passes the real daemon but is not loaded by the Rust TS-01 test (crates/common/tests/bpmn_validator.rs), which is outside every phase-9 boundary; plan revision needed. TS-75's 'source over budget, staged fits' ran only against the fake daemon. Evidence in the git note on c0b442e.",
+          "blocked_reason": null,
           "request": {
             "request_id": "01M9KFFM0FZQJSHYP1JYHARG08",
-            "status": "open",
+            "status": "resolved",
             "raised_at": "2026-12-11T21:17:26Z"
           }
         },
