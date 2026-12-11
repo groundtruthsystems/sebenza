@@ -24,7 +24,7 @@ use crate::domain::note_codec::{
     list_hash, new_note_id, normalize_newlines, parse_notes, render_notes,
 };
 use crate::domain::note_history::{
-    self, DeletedNote, NoteVersionBody, NoteVersionMeta, NoteVersions,
+    self, DeletedNote, NoteVersionBody, NoteVersionMeta, NoteVersions, VersionStatus,
 };
 use crate::domain::request_lifecycle::{
     NoticeState, RequestFilter, RequestHistory, request_history,
@@ -1324,7 +1324,9 @@ impl InboxService {
 
     /// Add a note as `actor`: a diagram runs steps 0–3, the title and body
     /// are scanned (Q7), then the body is capped by type. An add supersedes
-    /// nothing, so it writes no version.
+    /// nothing, so it writes no version; an add the operator confirmed past
+    /// the scan appends a `confirmed` marker in the same commit, so the
+    /// body is kept in history when the note is later replaced.
     #[allow(clippy::too_many_arguments)]
     pub fn add_note_as(
         &self,
@@ -1351,17 +1353,20 @@ impl InboxService {
             title: title.to_string(),
             body: body.clone(),
         };
+        let mut ctx = note_ctx(actor, Default::default());
+        ctx.confirmed_add = categories_of(&screened.findings);
         let (note, notes) = self.admitted(
             id,
             |draft| plan_add(draft, expected_list_hash, candidate, after_id),
             || {
-                Ok(self.store.add_note(
+                Ok(self.store.add_note_with(
                     id,
                     expected_list_hash,
                     note_type,
                     title,
                     &body,
                     after_id,
+                    &ctx,
                 )?)
             },
         )?;
@@ -1511,7 +1516,7 @@ impl InboxService {
         let metas: Vec<&NoteVersionMeta> = history
             .committed
             .iter()
-            .filter(|m| m.note_id == note_id && m.generation == generation)
+            .filter(|m| !m.is_marker() && m.note_id == note_id && m.generation == generation)
             .collect();
         let live = note_history::generation_of(&history.generations, note_id) == generation;
         let current_hash = history
@@ -1527,8 +1532,9 @@ impl InboxService {
         })
     }
 
-    /// One committed version with its body (`None` when withheld). Callers
-    /// must hold the operator's authority: a body may be sensitive.
+    /// One committed version with its body, or `status: withheld` and no
+    /// body. Callers must hold the operator's authority: a body may be
+    /// sensitive.
     pub fn note_version(
         &self,
         id: &str,
@@ -1544,7 +1550,10 @@ impl InboxService {
                 .iter()
                 .rev()
                 .find(|m| {
-                    m.note_id == note_id && m.generation == generation && m.version == version
+                    !m.is_marker()
+                        && m.note_id == note_id
+                        && m.generation == generation
+                        && m.version == version
                 })
                 .ok_or_else(|| InboxServiceError::VersionNotFound {
                     note_id: note_id.to_string(),
@@ -1557,6 +1566,10 @@ impl InboxService {
             let mut views = note_history::views(&[meta]);
             Ok(NoteVersionBody {
                 view: views.remove(0),
+                status: match meta.withheld {
+                    true => VersionStatus::Withheld,
+                    false => VersionStatus::Kept,
+                },
                 note_id: note_id.to_string(),
                 note_type: meta.note_type.clone(),
                 title: meta.title.clone(),
@@ -3147,16 +3160,22 @@ fn confirmed_categories(
     note_id: &str,
     findings: &[(&'static str, ScanFinding)],
 ) -> std::collections::BTreeMap<String, Vec<String>> {
+    let categories = categories_of(findings);
+    if categories.is_empty() {
+        return Default::default();
+    }
+    std::collections::BTreeMap::from([(note_id.to_string(), categories)])
+}
+
+/// The scan categories of `findings`, sorted and deduplicated. Never text.
+fn categories_of(findings: &[(&'static str, ScanFinding)]) -> Vec<String> {
     let mut categories: Vec<String> = findings
         .iter()
         .map(|(_, f)| f.category.as_str().to_string())
         .collect();
     categories.sort();
     categories.dedup();
-    if categories.is_empty() {
-        return Default::default();
-    }
-    std::collections::BTreeMap::from([(note_id.to_string(), categories)])
+    categories
 }
 
 /// True when superseded text hits the scan and must be withheld from history.
@@ -3176,6 +3195,7 @@ fn note_ctx(
         },
         withhold: &hits_scan,
         confirmed,
+        confirmed_add: Vec::new(),
     }
 }
 
@@ -3196,7 +3216,7 @@ fn resolve_generation(
     history
         .committed
         .iter()
-        .filter(|m| m.note_id == note_id)
+        .filter(|m| !m.is_marker() && m.note_id == note_id)
         .map(|m| m.generation)
         .max()
         .ok_or_else(|| {
@@ -6693,8 +6713,8 @@ mod history_tests {
     //! `bpmn_diagram_notes_20261210`, phase 5): durable `note_version`
     //! events, commit chains, generations, withheld bodies and no-ops.
     //! TS-16, TS-16b, TS-16c, TS-17, TS-18, TS-18a, TS-18b, TS-22, TS-65,
-    //! TS-72, TS-73, TS-77 at the service level; the routes are tested in
-    //! `inbox_routes::diagram_tests`.
+    //! TS-72, TS-73, TS-77, TS-78 to TS-81 at the service level; the routes
+    //! are tested in `inbox_routes::diagram_tests`.
 
     use super::*;
     use crate::adapters::inbox_store::{Fault, NotePatch};
@@ -7552,6 +7572,33 @@ mod history_tests {
         let v1 = f.svc.note_version(&id, &nid, None, 1).unwrap();
         assert!(v1.view.withheld, "an uncommitted marker confirms nothing");
         assert_eq!(v1.body, None);
+    }
+
+    // TS-78 (whole-body save): a note a confirmed save adds gets its marker
+    // under the save's one write id, and is kept when replaced.
+    #[test]
+    fn ts78_a_note_added_by_a_confirmed_save_is_kept_when_replaced() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let mut notes = f.svc.notes(&id).unwrap().0;
+        let added = InboxNote {
+            id: "nn22".to_string(),
+            note_type: "general".to_string(),
+            title: "Intake".to_string(),
+            body: format!("patient {}", fake_ssn()),
+        };
+        notes.push(added.clone());
+        let hash = body_hash_of(&f, &id);
+        f.svc
+            .save_body_as(&id, &confirming(), &hash, &render_notes(&notes))
+            .expect("the operator confirms the save");
+        let lines = version_lines(&f, &id);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0]["kind"], "confirmed");
+        assert_eq!(lines[0]["confirmed_sha256"], sha256_of(&added));
+        replace(&f, &id, "nn22", "clean").unwrap();
+        let v1 = f.svc.note_version(&id, "nn22", None, 1).unwrap();
+        assert_eq!(v1.body.as_deref(), Some(added.body.as_str()));
     }
 
     // TS-79: a confirmed replace records the sha256 of the content the

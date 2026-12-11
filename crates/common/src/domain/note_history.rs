@@ -19,7 +19,11 @@
 //!
 //! The text of a version may hold anything a note held, so a superseded
 //! body that hits the sensitive-content scan is recorded `withheld`
-//! (hashes, no body), unless the operator confirmed exactly that content.
+//! (hashes and a reason, no body), unless its sha256 matches content the
+//! operator confirmed (Q7). A confirmed replace records that sha256 on its
+//! version; a confirmed add, which supersedes nothing, appends a
+//! `confirmed` marker instead: no body, never listed, never numbered, and
+//! counted only once committed, like any other entry.
 
 use crate::domain::inbox_events::AuthorKind;
 use crate::domain::note_codec::InboxNote;
@@ -46,6 +50,27 @@ pub enum NoteVersionKind {
     /// The note was deleted; the version holds its final content and ends
     /// its generation.
     Deleted,
+    /// Not a version: a marker that the operator confirmed a note's content
+    /// when it was added (Q7). It holds the content's sha256 and the scan
+    /// categories, never a body; it carries version 0 and is never listed.
+    Confirmed,
+}
+
+/// Why a version holds no body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WithheldReason {
+    /// The superseded title or body hit the sensitive-content scan and its
+    /// sha256 matches no content the operator confirmed.
+    SensitiveContent,
+}
+
+/// Whether a fetched version's body is available.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionStatus {
+    Kept,
+    Withheld,
 }
 
 /// One `note_version` line without its body: what lists, numbering and the
@@ -77,6 +102,9 @@ pub struct NoteVersionMeta {
     /// The body (and a title that hit the scan) is not recorded.
     #[serde(default, skip_serializing_if = "is_false")]
     pub withheld: bool,
+    /// Why, when `withheld`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withheld_reason: Option<WithheldReason>,
     pub write_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prev_write: Option<String>,
@@ -86,10 +114,34 @@ pub struct NoteVersionMeta {
     /// The scan categories confirmed; never the matched text.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sensitive_categories: Vec<String>,
-    /// The hash of the content the operator confirmed (the note after this
-    /// write), so it is kept in history when it is superseded in turn.
+    /// The sha256 of the content the operator confirmed (the note as this
+    /// write saved it), so it is kept in history when it is superseded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub confirmed_hash: Option<String>,
+    pub confirmed_sha256: Option<String>,
+    /// Read-only: the SHA-1 note hash an earlier build recorded for the
+    /// same purpose. Still honoured; never written.
+    #[serde(default, rename = "confirmed_hash", skip_serializing)]
+    pub legacy_confirmed_hash: Option<String>,
+}
+
+impl NoteVersionMeta {
+    /// True for a `confirmed` marker, which is not a version.
+    pub fn is_marker(&self) -> bool {
+        self.kind == NoteVersionKind::Confirmed
+    }
+
+    /// True when this entry records that the operator confirmed exactly
+    /// `note` (same note id, same sha256).
+    pub fn confirms(&self, note: &InboxNote) -> bool {
+        if self.note_id != note.id {
+            return false;
+        }
+        match (&self.confirmed_sha256, &self.legacy_confirmed_hash) {
+            (Some(sha), _) => *sha == sha256_of(note),
+            (None, Some(hash)) => *hash == note.hash(),
+            (None, None) => false,
+        }
+    }
 }
 
 fn is_false(b: &bool) -> bool {
@@ -259,7 +311,7 @@ pub fn plan_versions(
         let generation = generation_of(generations, &old.id);
         let last = committed
             .iter()
-            .filter(|m| m.note_id == old.id && m.generation == generation)
+            .filter(|m| !m.is_marker() && m.note_id == old.id && m.generation == generation)
             .map(|m| m.version)
             .max()
             .unwrap_or(0);
@@ -293,13 +345,16 @@ pub struct NoteVersionView {
     /// (possible only if two daemons wrote one store).
     pub duplicate: bool,
     pub withheld: bool,
+    /// Why the body is not recorded (`null` when it is).
+    pub withheld_reason: Option<WithheldReason>,
 }
 
-/// One version with its body (`None` when withheld).
+/// One version with its body (`None` when withheld, and `status` says so).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NoteVersionBody {
     #[serde(flatten)]
     pub view: NoteVersionView,
+    pub status: VersionStatus,
     pub note_id: String,
     pub note_type: String,
     pub title: String,
@@ -326,11 +381,12 @@ pub struct DeletedNote {
 }
 
 /// The views of `metas` (committed, one note and generation, log order),
-/// sorted by version, with duplicates flagged.
+/// sorted by version, with duplicates flagged. Markers are skipped.
 pub fn views(metas: &[&NoteVersionMeta]) -> Vec<NoteVersionView> {
     let mut seen = HashSet::new();
     let mut out: Vec<NoteVersionView> = metas
         .iter()
+        .filter(|m| !m.is_marker())
         .map(|m| NoteVersionView {
             version: m.version,
             generation: m.generation,
@@ -343,6 +399,10 @@ pub fn views(metas: &[&NoteVersionMeta]) -> Vec<NoteVersionView> {
             kind: m.kind,
             duplicate: !seen.insert(m.version),
             withheld: m.withheld,
+            withheld_reason: m.withheld.then_some(
+                m.withheld_reason
+                    .unwrap_or(WithheldReason::SensitiveContent),
+            ),
         })
         .collect();
     out.sort_by_key(|v| v.version);
@@ -394,11 +454,13 @@ mod tests {
             sha256: "s".into(),
             bytes: 0,
             withheld: false,
+            withheld_reason: None,
             write_id: write_id.into(),
             prev_write: prev.map(str::to_string),
             sensitive_confirmed: false,
             sensitive_categories: vec![],
-            confirmed_hash: None,
+            confirmed_sha256: None,
+            legacy_confirmed_hash: None,
         }
     }
 
@@ -471,5 +533,45 @@ mod tests {
         assert!(!is_version_line(
             br#"{"type":"comment","body":"note_version"}"#
         ));
+    }
+
+    // A confirmation covers only its own note and exactly its bytes; a
+    // legacy SHA-1 confirmation still counts.
+    #[test]
+    fn a_confirmation_covers_only_its_note_and_bytes() {
+        let confirmed = note("a", "patient");
+        let mut m = meta("a", 0, "w1", None);
+        m.kind = NoteVersionKind::Confirmed;
+        m.confirmed_sha256 = Some(sha256_of(&confirmed));
+        assert!(m.is_marker());
+        assert!(m.confirms(&confirmed));
+        assert!(!m.confirms(&note("a", "patient!")), "other bytes");
+        assert!(!m.confirms(&note("b", "patient")), "another note");
+        let mut legacy = meta("a", 1, "w1", None);
+        legacy.legacy_confirmed_hash = Some(confirmed.hash());
+        assert!(legacy.confirms(&confirmed));
+        assert!(!meta("a", 1, "w1", None).confirms(&confirmed));
+        let line = serde_json::to_string(&NoteVersionEvent {
+            meta: &legacy,
+            body: None,
+        })
+        .unwrap();
+        assert!(!line.contains("confirmed_hash"), "never written: {line}");
+    }
+
+    // Markers are neither listed nor numbered.
+    #[test]
+    fn markers_are_not_versions() {
+        let mut marker = meta("a", 0, "w1", None);
+        marker.kind = NoteVersionKind::Confirmed;
+        let v1 = meta("a", 1, "w2", Some("w1"));
+        assert_eq!(views(&[&marker, &v1]).len(), 1);
+        let plan = plan_versions(
+            &[note("a", "1")],
+            &[note("a", "2")],
+            &[marker],
+            &BTreeMap::new(),
+        );
+        assert_eq!(plan.versions[0].version, 1);
     }
 }

@@ -17,7 +17,8 @@ use crate::domain::note_codec::{
     parse_notes, render_notes,
 };
 use crate::domain::note_history::{
-    self, NOTE_VERSION_TYPE, NoteVersionEvent, NoteVersionMeta, VersionPlan, WITHHELD_TITLE,
+    self, NOTE_VERSION_TYPE, NoteVersionEvent, NoteVersionKind, NoteVersionMeta, VersionPlan,
+    WITHHELD_TITLE, WithheldReason,
 };
 use crate::domain::solution::{DraftKind, FactoryOverrides, idempotency_key};
 use crate::util::id::{is_ulid, random_ulid};
@@ -157,6 +158,9 @@ pub struct NoteWriteCtx<'a> {
     pub withhold: &'a (dyn Fn(&str) -> bool + Sync),
     /// Scan categories the operator confirmed on this write, by note id.
     pub confirmed: BTreeMap<String, Vec<String>>,
+    /// Scan categories the operator confirmed for the note an add creates,
+    /// whose id is only assigned under the item lock.
+    pub confirmed_add: Vec<String>,
 }
 
 fn never(_: &str) -> bool {
@@ -169,6 +173,7 @@ impl Default for NoteWriteCtx<'_> {
             author: EventAuthor::operator(),
             withhold: &never,
             confirmed: BTreeMap::new(),
+            confirmed_add: Vec::new(),
         }
     }
 }
@@ -458,9 +463,11 @@ impl InboxStore {
 
     /// The write transaction, under the item lock the caller holds. A write
     /// that changes no note and no byte of the body is a no-op. Otherwise
-    /// every replaced or deleted note gets a `note_version` event, appended
-    /// durably first; then the draft is written with the commit recorded in
-    /// its front matter. A failed append writes no draft.
+    /// every replaced or deleted note gets a `note_version` event, and every
+    /// note the write adds with an operator confirmation a `confirmed`
+    /// marker, appended durably first in one append; then the draft is
+    /// written with the commit recorded in its front matter. A failed append
+    /// writes no draft.
     fn commit_notes(
         &self,
         id: &str,
@@ -477,9 +484,20 @@ impl InboxStore {
         let committed = note_history::committed(self.note_version_metas(id)?, last.as_deref());
         let generations = note_history::generations(&draft.frontmatter.extra);
         let plan = note_history::plan_versions(before, after, &committed, &generations);
-        if !plan.versions.is_empty() {
+        let added = confirmed_adds(before, after, ctx);
+        if !plan.versions.is_empty() || !added.is_empty() {
             let write_id = random_ulid();
-            let lines = version_lines(&plan, after, &committed, &write_id, last, ctx)?;
+            let commit = Commit {
+                write_id: &write_id,
+                prev_write: last,
+                ts: now_rfc3339(),
+            };
+            let mut lines = version_lines(&plan, after, &committed, &commit, ctx)?;
+            for (note, categories) in added {
+                let generation = note_history::generation_of(&plan.generations, &note.id);
+                let marker = marker_meta(note, categories, generation, &commit, ctx);
+                lines.push(event_line(&marker, None)?);
+            }
             self.append_versions(id, &lines)?;
             #[cfg(test)]
             self.hooks.committing();
@@ -620,8 +638,32 @@ impl InboxStore {
         body: &str,
         after_id: Option<&str>,
     ) -> Result<(InboxNote, Vec<InboxNote>), InboxStoreError> {
+        self.add_note_with(
+            id,
+            expected_list_hash,
+            note_type,
+            title,
+            body,
+            after_id,
+            &NoteWriteCtx::default(),
+        )
+    }
+
+    /// [`Self::add_note`], with the history `ctx` says: an add the operator
+    /// confirmed (`ctx.confirmed_add`) appends a `confirmed` marker.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_note_with(
+        &self,
+        id: &str,
+        expected_list_hash: &str,
+        note_type: &str,
+        title: &str,
+        body: &str,
+        after_id: Option<&str>,
+        ctx: &NoteWriteCtx,
+    ) -> Result<(InboxNote, Vec<InboxNote>), InboxStoreError> {
         let (note_type, title) = validate_note(note_type, title)?;
-        self.with_notes(id, &NoteWriteCtx::default(), |notes| {
+        self.with_notes(id, ctx, |notes| {
             check_list(id, notes, expected_list_hash)?;
             let at = match after_id {
                 None => notes.len(),
@@ -1564,28 +1606,86 @@ fn apply_patch(fm: &mut InboxDraftFrontmatter, author: FrontmatterAuthor, patch:
 }
 
 /// The serialised version events of `plan`, one per superseded note, all
-/// carrying `write_id` and `prev_write`.
+/// carrying the commit's `write_id` and `prev_write`.
 fn version_lines(
     plan: &VersionPlan,
     after: &[InboxNote],
     committed: &[NoteVersionMeta],
-    write_id: &str,
-    prev_write: Option<String>,
+    commit: &Commit,
     ctx: &NoteWriteCtx,
 ) -> Result<Vec<String>, InboxStoreError> {
-    let commit = Commit {
-        write_id,
-        prev_write,
-        ts: now_rfc3339(),
-    };
     plan.versions
         .iter()
         .map(|planned| {
-            let (meta, body) = version_meta(planned, after, committed, &commit, ctx);
-            serde_json::to_string(&NoteVersionEvent { meta: &meta, body })
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e).into())
+            let (meta, body) = version_meta(planned, after, committed, commit, ctx);
+            event_line(&meta, body)
         })
         .collect()
+}
+
+/// One `note_version` line.
+fn event_line(meta: &NoteVersionMeta, body: Option<&str>) -> Result<String, InboxStoreError> {
+    serde_json::to_string(&NoteVersionEvent { meta, body })
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e).into())
+}
+
+/// The notes this write adds (ids absent before) that the operator
+/// confirmed past the scan, with the confirmed categories.
+fn confirmed_adds<'n>(
+    before: &[InboxNote],
+    after: &'n [InboxNote],
+    ctx: &NoteWriteCtx,
+) -> Vec<(&'n InboxNote, Vec<String>)> {
+    after
+        .iter()
+        .filter(|n| !before.iter().any(|b| b.id == n.id))
+        .filter_map(|n| {
+            let categories = ctx
+                .confirmed
+                .get(&n.id)
+                .cloned()
+                .unwrap_or_else(|| ctx.confirmed_add.clone());
+            (!categories.is_empty()).then_some((n, categories))
+        })
+        .collect()
+}
+
+/// The `confirmed` marker of an added note: its id, the sha256 of the
+/// content the operator confirmed, the categories, actor and time. No
+/// title and no body (the body is in the draft).
+fn marker_meta(
+    note: &InboxNote,
+    categories: Vec<String>,
+    generation: u32,
+    commit: &Commit,
+    ctx: &NoteWriteCtx,
+) -> NoteVersionMeta {
+    let sha256 = note_history::sha256_of(note);
+    NoteVersionMeta {
+        schema_version: INBOX_EVENT_SCHEMA_VERSION,
+        event_id: random_ulid(),
+        ts: commit.ts.clone(),
+        author: ctx.author.kind,
+        caller: ctx.author.caller.clone(),
+        event_type: NOTE_VERSION_TYPE.to_string(),
+        note_id: note.id.clone(),
+        generation,
+        version: 0,
+        kind: NoteVersionKind::Confirmed,
+        note_type: note.note_type.clone(),
+        title: String::new(),
+        note_hash: note.hash(),
+        sha256: sha256.clone(),
+        bytes: note.body.len(),
+        withheld: false,
+        withheld_reason: None,
+        write_id: commit.write_id.to_string(),
+        prev_write: commit.prev_write.clone(),
+        sensitive_confirmed: true,
+        sensitive_categories: categories,
+        confirmed_sha256: Some(sha256),
+        legacy_confirmed_hash: None,
+    }
 }
 
 /// What every version of one write shares.
@@ -1596,8 +1696,10 @@ struct Commit<'a> {
 }
 
 /// One version's metadata and the body to record (`None` when withheld).
-/// A superseded body or title that hits the scan is withheld, unless the
-/// operator confirmed exactly that content on an earlier write (Q7).
+/// A superseded body or title that hits the scan is withheld, unless its
+/// sha256 matches content the operator confirmed on an earlier committed
+/// write of this note: a confirmed replace or a confirmed add's marker (Q7).
+/// A withheld version still has its number, hashes and a reason.
 fn version_meta<'n>(
     planned: &'n note_history::PlannedVersion,
     after: &[InboxNote],
@@ -1607,14 +1709,17 @@ fn version_meta<'n>(
 ) -> (NoteVersionMeta, Option<&'n str>) {
     let old = &planned.note;
     let hash = old.hash();
-    let confirmed_before = committed
-        .iter()
-        .any(|m| m.note_id == old.id && m.confirmed_hash.as_deref() == Some(hash.as_str()));
+    let confirmed_before = committed.iter().any(|m| m.confirms(old));
     let hide_title = !confirmed_before && (ctx.withhold)(&old.title);
     let withheld = hide_title || (!confirmed_before && (ctx.withhold)(&old.body));
     let categories = ctx.confirmed.get(&old.id).cloned().unwrap_or_default();
-    let confirmed_hash = (!categories.is_empty())
-        .then(|| after.iter().find(|n| n.id == old.id).map(InboxNote::hash))
+    let confirmed_sha256 = (!categories.is_empty())
+        .then(|| {
+            after
+                .iter()
+                .find(|n| n.id == old.id)
+                .map(note_history::sha256_of)
+        })
         .flatten();
     let meta = NoteVersionMeta {
         schema_version: INBOX_EVENT_SCHEMA_VERSION,
@@ -1636,11 +1741,13 @@ fn version_meta<'n>(
         sha256: note_history::sha256_of(old),
         bytes: old.body.len(),
         withheld,
+        withheld_reason: withheld.then_some(WithheldReason::SensitiveContent),
         write_id: commit.write_id.to_string(),
         prev_write: commit.prev_write.clone(),
         sensitive_confirmed: !categories.is_empty(),
         sensitive_categories: categories,
-        confirmed_hash,
+        confirmed_sha256,
+        legacy_confirmed_hash: None,
     };
     (meta, (!withheld).then_some(old.body.as_str()))
 }

@@ -733,9 +733,11 @@ pub struct GenerationQuery {
 /// `GET /api/inbox/{id}/notes/{nid}/versions` — one generation of the
 /// note's committed versions, metadata only:
 /// `[{version, generation, note_hash, sha256, at, author, caller, bytes,
-/// kind, duplicate, withheld}]`. Works for deleted notes. Read under the
-/// item lock, so it matches the draft. Same-origin reads only
-/// ([`check_read`]).
+/// kind, duplicate, withheld, withheld_reason}]`. A withheld version is
+/// listed with its number, so numbers stay contiguous; a confirmed add's
+/// marker is not a version and is never listed. Works for deleted notes.
+/// Read under the item lock, so it matches the draft. Same-origin reads
+/// only ([`check_read`]).
 pub async fn list_note_versions(
     State(state): State<AppState>,
     Path((id, nid)): Path<(String, String)>,
@@ -752,7 +754,8 @@ pub async fn list_note_versions(
 
 /// `GET /api/inbox/{id}/notes/{nid}/versions/{n}` — one earlier body, with
 /// its metadata. Operator token only (`require_operator`): a body may hold
-/// confirmed sensitive content. A withheld version has `body: null`.
+/// confirmed sensitive content. `status` is `kept` or `withheld`; a
+/// withheld version has `body: null` and a `withheld_reason`.
 pub async fn get_note_version(
     State(state): State<AppState>,
     Path((id, nid, n)): Path<(String, String, u32)>,
