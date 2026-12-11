@@ -590,7 +590,11 @@
           "files": [
             "frontend/src/lib/diagram/**",
             "frontend/src/lib/NotesPanel.tsx",
-            "frontend/src/lib/InboxView.tsx"
+            "frontend/src/lib/InboxView.tsx",
+            "frontend/src/lib/RequestFullscreen.tsx",
+            "frontend/src/lib/RequestFullscreen.test.tsx",
+            "frontend/src/lib/CoordinatorTab.tsx",
+            "frontend/src/lib/CoordinatorTab.test.tsx"
           ],
           "depends_on": [
             "phase-9-task-1"
