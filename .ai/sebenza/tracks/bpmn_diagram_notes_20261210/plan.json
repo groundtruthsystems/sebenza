@@ -309,7 +309,7 @@
           "id": "phase-5-task-2",
           "name": "Add note_version events and the transaction",
           "description": "Append note_version durably under with_item_lock, record write ids in front matter, and route every write path through it.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/inbox_service.rs",
             "crates/common/src/adapters/inbox_store.rs",
@@ -319,13 +319,14 @@
           ],
           "depends_on": [
             "phase-5-task-1"
-          ]
+          ],
+          "commit_sha": "49c1fae"
         },
         {
           "id": "phase-5-task-3",
           "name": "Add version and deleted-notes routes",
           "description": "Add the versions list, the operator-only body fetch and /deleted-notes, read under the item lock.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-server/src/inbox_routes.rs",
             "crates/sebenza-server/src/server.rs",
