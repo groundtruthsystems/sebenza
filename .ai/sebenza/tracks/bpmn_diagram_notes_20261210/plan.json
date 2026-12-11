@@ -574,16 +574,17 @@
           "id": "phase-9-task-1",
           "name": "Write editor tests",
           "description": "Write failing tests for create, connect, save errors, versions, import staging and export.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/**"
-          ]
+          ],
+          "commit_sha": "1077a49"
         },
         {
           "id": "phase-9-task-2",
           "name": "Add DiagramEditor and versions UI",
           "description": "Add the editor with save, conflict handling and the versions list.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/diagram/**",
             "frontend/src/lib/NotesPanel.tsx",
