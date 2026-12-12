@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import Viewer from "bpmn-js/lib/Viewer";
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
+import { FULLSCREEN_CLASS, FullscreenToggle, refit, useCanvasFullscreen } from "./canvasFullscreen";
 
 /** Props of the read-only BPMN viewer. */
 export interface BpmnViewerProps {
@@ -15,6 +16,8 @@ export interface BpmnViewerProps {
   xml: string;
   /** The note's title, naming the figure. */
   label: string;
+  /** Offer a control that shows the canvas full screen. */
+  expandable?: boolean;
 }
 
 /** Fit the diagram to the canvas, when the canvas has a size to fit to. */
@@ -23,10 +26,11 @@ function fit(viewer: Viewer, container: HTMLElement): void {
   viewer.get<{ zoom(level: string): void }>("canvas").zoom("fit-viewport");
 }
 
-export default function BpmnViewer({ xml, label }: BpmnViewerProps) {
+export default function BpmnViewer({ xml, label, expandable = false }: BpmnViewerProps) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const [error, setError] = useState("");
+  const screen = useCanvasFullscreen(() => refit(viewer.current, host.current));
 
   useEffect(() => {
     const container = host.current;
@@ -58,8 +62,21 @@ export default function BpmnViewer({ xml, label }: BpmnViewerProps) {
   }, [xml]);
 
   return (
-    <figure aria-label={`Diagram: ${label}`} className="m-0 flex flex-col gap-1">
-      <div ref={host} className="relative h-[360px] w-full overflow-hidden rounded-md border border-edge bg-white" />
+    <figure
+      aria-label={`Diagram: ${label}`}
+      data-fullscreen={screen.full}
+      className={`m-0 flex flex-col gap-1 ${screen.full ? FULLSCREEN_CLASS : ""}`}
+    >
+      {expandable && (
+        <div className="flex items-center justify-end gap-2 text-xs">
+          {screen.full && <span className="flex-1 font-semibold">{label}</span>}
+          <FullscreenToggle full={screen.full} ontoggle={screen.toggle} />
+        </div>
+      )}
+      <div
+        ref={host}
+        className={`relative w-full overflow-hidden rounded-md border border-edge bg-white ${screen.full ? "flex-1 min-h-0" : "h-[360px]"}`}
+      />
       {error && (
         <>
           <p role="alert" className="m-0 text-xs text-danger">

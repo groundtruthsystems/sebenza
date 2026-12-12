@@ -11,6 +11,7 @@ import "bpmn-js/dist/assets/bpmn-js.css";
 import "bpmn-js/dist/assets/bpmn-font/css/bpmn-embedded.css";
 import Btn from "../../Btn";
 import { validateInboxDiagram, type InboxNote, type NoteWriteOutcome } from "../../api";
+import { FULLSCREEN_CLASS, FullscreenToggle, refit, useCanvasFullscreen } from "./canvasFullscreen";
 import { download, fileName, sanitizeSvg } from "./exportDiagram";
 import FailureNotice from "./FailureNotice";
 import { importDiagram, type ImportFailure, type ImportSteps } from "./importDiagram";
@@ -320,11 +321,13 @@ export default function BpmnEditor(props: BpmnEditorProps) {
   const saving = useDiagramSave(props, canvas, title, setTitle);
   const transfer = useTransfer(canvas, props.draftId, note?.id, title);
   const changed = canvas.dirty || (note !== undefined && title !== note.title);
+  const screen = useCanvasFullscreen(() => refit(canvas.modeler.current, host.current));
 
   return (
     <section
       aria-label={`Diagram editor: ${title.trim() || "untitled"}`}
-      className="flex flex-col gap-2 border-b border-edge px-4 py-3"
+      data-fullscreen={screen.full}
+      className={`flex flex-col gap-2 ${screen.full ? FULLSCREEN_CLASS : "border-b border-edge px-4 py-3"}`}
     >
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="px-1 rounded border border-edge text-muted">Diagram</span>
@@ -347,9 +350,13 @@ export default function BpmnEditor(props: BpmnEditorProps) {
           Save diagram
         </Btn>
         <TransferControls transfer={transfer} onstart={saving.writer.clear} />
+        <FullscreenToggle full={screen.full} ontoggle={screen.toggle} />
         <CloseControl dirty={changed} onclose={onclose} />
       </div>
-      <div ref={host} className="relative h-[480px] w-full overflow-hidden rounded-md border border-edge bg-white" />
+      <div
+        ref={host}
+        className={`relative w-full overflow-hidden rounded-md border border-edge bg-white ${screen.full ? "flex-1 min-h-0" : "h-[480px]"}`}
+      />
       {changed && <span className="text-[11px] text-muted">Unsaved changes</span>}
       {canvas.error && (
         <p role="alert" className="m-0 text-xs text-danger">

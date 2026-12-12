@@ -70,6 +70,24 @@ describe("New diagram (TS-48)", () => {
   });
 });
 
+describe("diagram note full screen and edit", () => {
+  it("shows a saved diagram full screen, and edits it full screen too", async () => {
+    fakeDaemon(listOf);
+    panel();
+    const fig = await screen.findByRole("figure", { name: "Diagram: Flow" });
+    await userEvent.click(within(fig).getByRole("button", { name: "Full screen" }));
+    expect(fig).toHaveAttribute("data-fullscreen", "true");
+    await userEvent.keyboard("{Escape}");
+    expect(fig).toHaveAttribute("data-fullscreen", "false");
+
+    await userEvent.click(within(card("Flow")).getByRole("button", { name: "Edit" }));
+    const editor = await screen.findByRole("region", { name: /^Diagram editor/ });
+    await waitFor(() => expect(editor.querySelector('[data-element-id="Task_1"]')).not.toBeNull());
+    await userEvent.click(within(editor).getByRole("button", { name: "Full screen" }));
+    expect(editor).toHaveAttribute("data-fullscreen", "true");
+  });
+});
+
 const SENSITIVE: Answer = {
   status: 422,
   body: {

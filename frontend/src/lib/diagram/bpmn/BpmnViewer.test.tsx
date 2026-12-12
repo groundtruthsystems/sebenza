@@ -3,7 +3,8 @@
 // (TS-44), renders hostile labels as inert text (TS-61), and reports a body
 // it cannot render instead of crashing the view.
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import BpmnViewer from "./BpmnViewer";
 import { installSvgShims } from "./svgShim";
 import {
@@ -33,8 +34,8 @@ afterEach(() => {
 
 const figure = (label = "Flow") => screen.getByRole("figure", { name: `Diagram: ${label}` });
 
-async function shown(xml: string, label = "Flow") {
-  const view = render(<BpmnViewer xml={xml} label={label} />);
+async function shown(xml: string, label = "Flow", expandable = false) {
+  const view = render(<BpmnViewer xml={xml} label={label} expandable={expandable} />);
   await waitFor(() =>
     expect(figure(label).querySelector('[data-element-id="Start_1"], [data-element-id="S1"]')).not.toBeNull(),
   );
@@ -122,5 +123,27 @@ describe("BpmnViewer", () => {
     const fig = figure();
     view.unmount();
     expect(fig.querySelector(".bjs-container")).toBeNull();
+  });
+});
+
+describe("BpmnViewer full screen", () => {
+  it("offers no full-screen control unless asked to", async () => {
+    await shown(SAVED_PROCESS);
+    expect(within(figure()).queryByRole("button")).toBeNull();
+  });
+
+  it("shows the canvas full screen, and Esc or the button returns it", async () => {
+    await shown(SAVED_PROCESS, "Flow", true);
+    const fig = figure();
+    await userEvent.click(within(fig).getByRole("button", { name: "Full screen" }));
+    expect(fig).toHaveAttribute("data-fullscreen", "true");
+    expect(fig.className).toMatch(/\bfixed\b/);
+    for (const id of SAVED_IDS) expect(fig.querySelector(`[data-element-id="${id}"]`)).not.toBeNull();
+    expect(fig.querySelector(".djs-palette")).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    expect(fig).toHaveAttribute("data-fullscreen", "false");
+    await userEvent.click(within(fig).getByRole("button", { name: "Full screen" }));
+    await userEvent.click(within(fig).getByRole("button", { name: "Exit full screen" }));
+    expect(fig).toHaveAttribute("data-fullscreen", "false");
   });
 });

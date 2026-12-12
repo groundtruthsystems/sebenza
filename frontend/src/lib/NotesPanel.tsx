@@ -266,7 +266,7 @@ function DiagramNoteCard({
           }}
         />
       ) : (
-        <LazyBpmnViewer xml={note.body} label={note.title} />
+        <LazyBpmnViewer xml={note.body} label={note.title} expandable />
       )}
       {versions && <NoteVersions draftId={draftId} note={note} onclose={() => setVersions(false)} />}
     </section>

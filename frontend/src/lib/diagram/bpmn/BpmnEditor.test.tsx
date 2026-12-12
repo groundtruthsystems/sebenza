@@ -150,6 +150,35 @@ describe("BpmnEditor create (TS-48, TS-49)", () => {
   });
 });
 
+describe("BpmnEditor full screen", () => {
+  it("opens the canvas full screen and Esc returns it, keeping the unsaved draft", async () => {
+    const calls = fakeDaemon(written);
+    const { editor, onclose } = await openEditor();
+    placeStart(editor);
+    await userEvent.click(within(editor).getByRole("button", { name: "Full screen" }));
+    expect(editor).toHaveAttribute("data-fullscreen", "true");
+    expect(editor.className).toMatch(/\bfixed\b/);
+    expect(within(editor).getByRole("button", { name: "Exit full screen" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(editor).getByRole("button", { name: "Save diagram" })).toBeEnabled();
+
+    await userEvent.keyboard("{Escape}");
+    expect(editor).toHaveAttribute("data-fullscreen", "false");
+    expect(editor.className).not.toMatch(/\bfixed\b/);
+    expect(onclose).not.toHaveBeenCalled();
+    expect(within(editor).getByText("Unsaved changes")).toBeInTheDocument();
+    expect(imports).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves full screen from its own button", async () => {
+    const { editor } = await openEditor({ note: SAVED_NOTE });
+    await userEvent.click(within(editor).getByRole("button", { name: "Full screen" }));
+    await userEvent.click(within(editor).getByRole("button", { name: "Exit full screen" }));
+    expect(editor).toHaveAttribute("data-fullscreen", "false");
+    expect(within(editor).getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
 /** The first Modeler that imported XML: the editor's live canvas. */
 function editorModeler(): Modeler {
   const modeler = imports.mock.contexts[0] as Modeler | undefined;
