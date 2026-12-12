@@ -150,6 +150,17 @@ describe("BpmnEditor create (TS-48, TS-49)", () => {
   });
 });
 
+describe("BpmnEditor canvas colours", () => {
+  // bpmn-js gives context-pad entries a white background but no colour, so
+  // under the app's dark theme they would inherit white text: white on white.
+  it("draws the context pad, popup menu and label editor in bpmn-js's dark text colour", async () => {
+    const { editor } = await openEditor({ note: SAVED_NOTE });
+    const container = editor.querySelector(".djs-container");
+    expect(container?.closest('[class~="text-[#22242a]"]')).not.toBeNull();
+    expect(editor.className).not.toMatch(/text-\[#22242a\]/);
+  });
+});
+
 describe("BpmnEditor full screen", () => {
   it("opens the canvas full screen and Esc returns it, keeping the unsaved draft", async () => {
     const calls = fakeDaemon(written);

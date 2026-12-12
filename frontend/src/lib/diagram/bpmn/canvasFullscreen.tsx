@@ -12,6 +12,12 @@ interface Resizable {
 
 type CanvasService = { resized(): void; zoom(level: string): void };
 
+/** The element bpmn-js mounts into. Its context pad, popup menu and label
+ *  editor take no colour of their own and would inherit the app's white
+ *  text, so the canvas carries bpmn-js's text colour (its --bio-text). The
+ *  watermark sets its own colour and is not affected. */
+export const CANVAS_CLASS = "relative w-full overflow-hidden rounded-md border border-edge bg-white text-[#22242a]";
+
 /** Above the full-screen request view, which the canvas may sit in. */
 export const FULLSCREEN_CLASS = "fixed inset-0 z-[60] bg-surface p-3";
 

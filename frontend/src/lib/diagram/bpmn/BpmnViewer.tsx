@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import Viewer from "bpmn-js/lib/Viewer";
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
-import { FULLSCREEN_CLASS, FullscreenToggle, refit, useCanvasFullscreen } from "./canvasFullscreen";
+import { CANVAS_CLASS, FULLSCREEN_CLASS, FullscreenToggle, refit, useCanvasFullscreen } from "./canvasFullscreen";
 
 /** Props of the read-only BPMN viewer. */
 export interface BpmnViewerProps {
@@ -75,7 +75,7 @@ export default function BpmnViewer({ xml, label, expandable = false }: BpmnViewe
       )}
       <div
         ref={host}
-        className={`relative w-full overflow-hidden rounded-md border border-edge bg-white ${screen.full ? "flex-1 min-h-0" : "h-[360px]"}`}
+        className={`${CANVAS_CLASS} ${screen.full ? "flex-1 min-h-0" : "h-[360px]"}`}
       />
       {error && (
         <>

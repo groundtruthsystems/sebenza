@@ -11,7 +11,7 @@ import "bpmn-js/dist/assets/bpmn-js.css";
 import "bpmn-js/dist/assets/bpmn-font/css/bpmn-embedded.css";
 import Btn from "../../Btn";
 import { validateInboxDiagram, type InboxNote, type NoteWriteOutcome } from "../../api";
-import { FULLSCREEN_CLASS, FullscreenToggle, refit, useCanvasFullscreen } from "./canvasFullscreen";
+import { CANVAS_CLASS, FULLSCREEN_CLASS, FullscreenToggle, refit, useCanvasFullscreen } from "./canvasFullscreen";
 import { download, fileName, sanitizeSvg } from "./exportDiagram";
 import FailureNotice from "./FailureNotice";
 import { importDiagram, type ImportFailure, type ImportSteps } from "./importDiagram";
@@ -355,7 +355,7 @@ export default function BpmnEditor(props: BpmnEditorProps) {
       </div>
       <div
         ref={host}
-        className={`relative w-full overflow-hidden rounded-md border border-edge bg-white ${screen.full ? "flex-1 min-h-0" : "h-[480px]"}`}
+        className={`${CANVAS_CLASS} ${screen.full ? "flex-1 min-h-0" : "h-[480px]"}`}
       />
       {changed && <span className="text-[11px] text-muted">Unsaved changes</span>}
       {canvas.error && (
