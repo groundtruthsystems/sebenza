@@ -15,3 +15,7 @@ tracing = { workspace = true }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
 chrono = { workspace = true }
+# Diagram notes: hardened XML pre-pass, and XSD validation through the
+# vendored, statically linked libxml2.
+roxmltree = "0.21.2"
+libxml2-sys = { path = "../libxml2-sys" }

@@ -23,6 +23,10 @@
 //!   body text; nothing is ever dropped.
 //! - **Hashes** use SHA-1, like the item's `body_hash`: they are optimistic
 //!   concurrency tokens, not integrity or security controls.
+//! - **Diagrams.** A `diagram` note's body is BPMN 2.0 XML. It needs no
+//!   codec change beyond the type: only column-0 marker look-alikes are
+//!   escaped, so XML comments pass through byte-identically. Writers
+//!   normalise its line ends with [`normalize_newlines`] first.
 
 use serde::Serialize;
 use sha1::{Digest, Sha1};
@@ -37,6 +41,11 @@ pub const DEFAULT_NOTE_TYPE: &str = "general";
 pub const DEFAULT_NOTE_TITLE: &str = "Note";
 /// Longest accepted title, in characters.
 pub const MAX_TITLE_CHARS: usize = 120;
+/// The type of a note whose body is BPMN 2.0 XML with DI layout.
+pub const DIAGRAM_NOTE_TYPE: &str = "diagram";
+/// Largest accepted diagram body, in UTF-8 bytes after JSON decoding. It
+/// applies to `diagram` notes only and is provisional (handover §6).
+pub const MAX_DIAGRAM_BYTES: usize = 128 * 1024;
 
 const MARKER_PREFIX: &str = "<!-- sebenza:note";
 const MARKER_SUFFIX: &str = " -->";
@@ -101,6 +110,18 @@ pub fn is_valid_type(s: &str) -> bool {
     (1..=40).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// True when `note_type` is the diagram type.
+pub fn is_diagram(note_type: &str) -> bool {
+    note_type == DIAGRAM_NOTE_TYPE
+}
+
+/// `text` with CRLF and lone CR turned into LF, as an XML parser reads line
+/// ends. Diagram bodies are normalised before they are validated or hashed,
+/// so a re-read hashes the same; text notes keep today's CRLF-only folding.
+pub fn normalize_newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 /// True for an acceptable note id: `[a-z0-9]{2,16}`.
@@ -447,6 +468,75 @@ mod tests {
         let existing = vec![note("aa11", "general", "T", "")];
         let id = new_note_id(&existing);
         assert!(is_valid_note_id(&id) && id != "aa11");
+    }
+
+    // FR-01: `diagram` is a well-known type slug, and the cap is one constant.
+    #[test]
+    fn diagram_is_a_valid_type_with_one_size_cap() {
+        assert_eq!(DIAGRAM_NOTE_TYPE, "diagram");
+        assert!(is_valid_type(DIAGRAM_NOTE_TYPE));
+        assert_eq!(MAX_DIAGRAM_BYTES, 128 * 1024);
+        assert!(is_diagram(DIAGRAM_NOTE_TYPE));
+        assert!(!is_diagram(DEFAULT_NOTE_TYPE));
+    }
+
+    // TS-22: CRLF and lone CR become LF, as an XML parser would read them;
+    // trailing whitespace is kept and normalising is idempotent.
+    #[test]
+    fn line_endings_normalise_to_lf_and_keep_trailing_whitespace() {
+        for (input, want) in [
+            ("a\r\nb", "a\nb"),
+            ("a\rb", "a\nb"),
+            ("a\r\rb\r\n", "a\n\nb\n"),
+            ("a\n\r\nb", "a\n\nb"),
+            ("tail  \n\t", "tail  \n\t"),
+            ("", ""),
+        ] {
+            let got = normalize_newlines(input);
+            assert_eq!(got, want, "{input:?}");
+            assert_eq!(normalize_newlines(&got), got, "idempotent");
+        }
+    }
+
+    // TS-22: a diagram body (XML comments, CDATA, marker look-alikes,
+    // trailing whitespace) round-trips byte-identically beside text notes,
+    // so its hash is stable across a re-read.
+    #[test]
+    fn a_diagram_body_round_trips_byte_identically() {
+        let xml = "<?xml version=\"1.0\"?>\n<!-- a comment -->\n<bpmn:definitions>\n\
+<!-- sebenza:note id=ab type=general title=\"Forged\" -->\n<![CDATA[ x ]]>\n\
+</bpmn:definitions>  \n\t";
+        let body = normalize_newlines(&xml.replace('\n', "\r\n"));
+        assert_eq!(body, xml);
+        let notes = vec![
+            note("aa11", "general", "Problem", "text\n"),
+            note("dd44", DIAGRAM_NOTE_TYPE, "Claims flow", &body),
+        ];
+        let back = parse_notes(&render_notes(&notes), NOTES_SCHEMA_VERSION);
+        assert_eq!(back, notes);
+        assert_eq!(back[1].hash(), notes[1].hash());
+        assert_eq!(
+            note(
+                "dd44",
+                DIAGRAM_NOTE_TYPE,
+                "Claims flow",
+                &normalize_newlines(&body)
+            )
+            .hash(),
+            notes[1].hash(),
+            "re-normalising the stored body changes nothing"
+        );
+    }
+
+    // Text notes keep today's behaviour: only CRLF is folded, a lone CR stays.
+    #[test]
+    fn text_notes_keep_lone_carriage_returns() {
+        let notes = vec![
+            note("aa11", "general", "T", "a\rb"),
+            note("bb22", "general", "U", "c"),
+        ];
+        let back = parse_notes(&render_notes(&notes), NOTES_SCHEMA_VERSION);
+        assert_eq!(back[0].body, "a\rb");
     }
 
     // TS-32: the concatenated document keeps operator order under headings.

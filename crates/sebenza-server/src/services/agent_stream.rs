@@ -748,15 +748,17 @@ pub fn codex_args(input: &StartRunInput) -> Vec<String> {
         args.push("--model".into());
         args.push(model.clone());
     }
-    let prompt = match &input.system_prompt {
-        Some(sys) => format!(
-            "<system_instructions>\n{sys}\n</system_instructions>\n\n{}",
-            input.prompt
-        ),
-        None => input.prompt.clone(),
-    };
-    args.push(prompt);
+    args.push(codex_prompt(input.system_prompt.as_deref(), &input.prompt));
     args
+}
+
+/// The one argument a codex role job's prompt travels in: the system prompt
+/// fenced ahead of the prompt.
+pub fn codex_prompt(system: Option<&str>, prompt: &str) -> String {
+    match system {
+        Some(sys) => format!("<system_instructions>\n{sys}\n</system_instructions>\n\n{prompt}"),
+        None => prompt.to_string(),
+    }
 }
 
 /// Spawn `claude` and pump its stream-json output into the run's broadcast.

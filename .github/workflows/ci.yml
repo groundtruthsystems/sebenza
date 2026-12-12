@@ -64,3 +64,66 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: cargo test
         run: cargo test --workspace
+
+  # TS-42: fails on any RustSec vulnerability in Cargo.lock. Unmaintained and
+  # unsound notices stay warnings.
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: cargo audit
+        run: cargo audit
+
+  # TS-43: libxml2 is built from vendored source and linked statically on every
+  # release target. The check fails if any test binary loads libxml2, zlib,
+  # lzma, iconv or ICU dynamically, or if the libxml2 symbols are missing.
+  libxml2-link:
+    name: libxml2 static link (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: libxml2-${{ matrix.target }}
+      - name: FFI smoke tests
+        run: cargo test --locked -p libxml2-sys --target ${{ matrix.target }}
+      - name: No dynamic libxml2, zlib, lzma, iconv or ICU
+        shell: bash
+        run: |
+          set -euo pipefail
+          bins=$(cargo test --locked -p libxml2-sys --target ${{ matrix.target }} --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | .executable')
+          test -n "$bins" || { echo "::error::no test binaries found"; exit 1; }
+          found_symbols=0
+          for bin in $bins; do
+            # otool's first line is the binary's own path, which contains
+            # "libxml2_sys"; only the lines after it are dependencies.
+            if [ "$RUNNER_OS" = "macOS" ]; then deps=$(otool -L "$bin" | tail -n +2); else deps=$(ldd "$bin"); fi
+            echo "$deps"
+            if grep -E -i 'libxml2|libz\.|liblzma|libiconv|libicu' <<<"$deps"; then
+              echo "::error::$bin links a forbidden dynamic library"
+              exit 1
+            fi
+            if nm "$bin" | grep -q 'xmlSchemaValidateDoc'; then found_symbols=1; fi
+          done
+          [ "$found_symbols" = 1 ] || { echo "::error::libxml2 is not linked into any test binary"; exit 1; }

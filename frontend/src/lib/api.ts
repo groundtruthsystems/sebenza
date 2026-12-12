@@ -8,8 +8,12 @@ import {
   TaskGraphSchema,
 } from "./api-contract";
 import type {
+  DeletedNoteSchema,
   ExistingCheck,
   InboxAgentJob,
+  NoteRefusalSchema,
+  NoteVersionBodySchema,
+  NoteVersionSchema,
   InboxRequestFilter,
   SaveTrackFileResponse,
   SubmitReviewRunRequest,
@@ -636,7 +640,27 @@ function noteOutcome(res: { status: number; body: unknown }): NoteWriteOutcome {
       listHash: body.listHash ?? "",
     };
   }
-  throw new Error(body?.error ?? `HTTP ${res.status}`);
+  throw new NoteRefused(res.status, refusalOf(res.status, res.body));
+}
+
+/** A refused note write or dry-run, as the daemon sends it. */
+export type NoteRefusal = z.infer<typeof NoteRefusalSchema>;
+
+/** A note write the daemon refused (anything but ok or a conflict). The
+ *  message is the server's; `refusal.code` names the reason. */
+export class NoteRefused extends Error {
+  constructor(
+    readonly status: number,
+    readonly refusal: NoteRefusal,
+  ) {
+    super(refusal.error);
+    this.name = "NoteRefused";
+  }
+}
+
+function refusalOf(status: number, body: unknown): NoteRefusal {
+  const b = (body ?? {}) as Partial<NoteRefusal>;
+  return { ...b, error: typeof b.error === "string" ? b.error : `HTTP ${status}` };
 }
 
 export type TaskGraph = z.infer<typeof TaskGraphSchema>;
@@ -725,6 +749,79 @@ export async function reorderInboxNotes(
       extraHeaders: inboxAuthHeaders(),
     }),
   );
+}
+
+/** A diagram dry-run: steps 0–3 and the scan, nothing stored. Advisory: a
+ *  save re-runs everything. */
+export type DiagramCheck = { kind: "ok" } | { kind: "refused"; refusal: NoteRefusal };
+
+/** Dry-run `xml` as a new diagram, or as the replacement of `replacesNoteId`.
+ *  The body is exactly `{xml, replaces_note_id?}`. */
+export async function validateInboxDiagram(
+  id: string,
+  xml: string,
+  replacesNoteId?: string,
+): Promise<DiagramCheck> {
+  const res = await rawHubApi.validateInboxDiagram({
+    params: { id },
+    body: replacesNoteId === undefined ? { xml } : { xml, replaces_note_id: replacesNoteId },
+    extraHeaders: inboxAuthHeaders(),
+  });
+  if (res.status === 200) return { kind: "ok" };
+  if (res.status === 413 || res.status === 422) {
+    return { kind: "refused", refusal: refusalOf(res.status, res.body) };
+  }
+  throw new NoteRefused(res.status, refusalOf(res.status, res.body));
+}
+
+export type NoteVersion = z.infer<typeof NoteVersionSchema>;
+export type NoteVersionBody = z.infer<typeof NoteVersionBodySchema>;
+export type DeletedNote = z.infer<typeof DeletedNoteSchema>;
+
+const generationQuery = (generation?: number) =>
+  generation === undefined ? undefined : { generation };
+
+/** Operator headers for a note-history read; throws {@link OperatorRequired}
+ *  without a session, so nothing is sent the daemon would refuse. */
+async function requireOperatorHeaders(): Promise<Record<string, string>> {
+  const headers = await operatorHeaders();
+  if (!headers.authorization) throw new OperatorRequired();
+  return headers;
+}
+
+/** One generation of a note's committed versions, metadata only. Without
+ *  `generation`, the live one (or the latest, for a deleted note). */
+export async function fetchInboxNoteVersions(
+  id: string,
+  noteId: string,
+  generation?: number,
+): Promise<NoteVersion[]> {
+  return hubApi.fetchInboxNoteVersions({
+    params: { id, nid: noteId },
+    query: generationQuery(generation),
+    extraHeaders: await requireOperatorHeaders(),
+  });
+}
+
+/** One earlier body. Operator only: a body may hold confirmed sensitive
+ *  content, so this throws {@link OperatorRequired} without a session. */
+export async function fetchInboxNoteVersion(
+  id: string,
+  noteId: string,
+  version: number,
+  generation?: number,
+): Promise<NoteVersionBody> {
+  return hubApi.fetchInboxNoteVersion({
+    params: { id, nid: noteId, n: String(version) },
+    query: generationQuery(generation),
+    extraHeaders: await requireOperatorHeaders(),
+  });
+}
+
+/** The item's deleted notes, one row per ended generation. Operator only,
+ *  like the version lists. */
+export async function fetchInboxDeletedNotes(id: string): Promise<DeletedNote[]> {
+  return hubApi.fetchInboxDeletedNotes({ params: { id }, extraHeaders: await requireOperatorHeaders() });
 }
 
 /** Rename, link/unlink a project (`projectPath: null` unlinks), or drop. */

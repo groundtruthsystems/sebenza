@@ -1,7 +1,7 @@
 //! Inbox subcommands: `ls`, `show`, `new`, `edit`, `link`, `unlink`, `drop`, `rm`,
 //! `convert`, `job`, `priority`, `comment`, `comments`, `requests`, `confirm`,
 //! `reject`, `redeliver`, `retry-triage`, `agent-job`, `redact`, `draft-help`,
-//! `convert-instructions`.
+//! `convert-instructions`, `diagram` (see [`crate::inbox_diagram`]).
 //!
 //! The inbox is global — drafts exist before they belong to any project — so
 //! these talk to the hub routes rather than a project-prefixed base.
@@ -132,6 +132,8 @@ enum InboxCommand {
         watch: bool,
         apply: bool,
     },
+    /// `diagram validate|put|get|versions`, run by [`crate::inbox_diagram`].
+    Diagram(crate::inbox_diagram::DiagramCommand),
 }
 
 fn usage() -> String {
@@ -177,6 +179,7 @@ fn usage() -> String {
         "  sebenza-cli inbox draft-help <id> [--instruction TEXT] [--watch|--apply]",
         "                                                 Ask the system agent for a proposed body;",
         "                                                 --apply saves it unless the body changed",
+        crate::inbox_diagram::usage(),
         "",
         "A convert target is project:branch:prompt, for example:",
         "  sebenza-cli inbox convert 01ARZ... ~/code/acme:fix-scorer:'rewrite the scorer'",
@@ -428,6 +431,9 @@ fn parse(args: &[String]) -> Result<Option<InboxCommand>> {
             watch: flag(args, "--watch") || flag(args, "--apply"),
             apply: flag(args, "--apply"),
         })),
+        "diagram" => Ok(Some(InboxCommand::Diagram(crate::inbox_diagram::parse(
+            &args[1..],
+        )?))),
         other => Err(anyhow!("Unknown inbox command: {other}")),
     }
 }
@@ -1247,6 +1253,11 @@ pub async fn run(args: &[String], port: u16) -> i32 {
                 http.inbox_delete(&id, yes).await?;
                 println!("Deleted {id}.");
             }
+            InboxCommand::Diagram(cmd) => {
+                let tokens = crate::inbox_diagram::Tokens::from_home();
+                let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
+                crate::inbox_diagram::run(cmd, &http, &tokens, &mut out, &mut err).await?;
+            }
         }
         Ok(())
     }
@@ -1846,6 +1857,29 @@ mod tests {
         assert!(parse(&a(&["dismiss", id])).is_err());
         let u = usage();
         for cmd in ["dismiss", "archive", "notice-retry", "history", "--filter"] {
+            assert!(u.contains(cmd), "usage lists {cmd}");
+        }
+    }
+
+    // TS-39 (FR-22): `inbox diagram …` reaches the diagram commands, and the
+    // usage names each of them.
+    #[test]
+    fn ts39_inbox_diagram_routes_to_the_diagram_commands() {
+        use crate::inbox_diagram::DiagramCommand;
+        assert!(matches!(
+            parse(&a(&["diagram", "get", "item", "n2"])).unwrap(),
+            Some(InboxCommand::Diagram(DiagramCommand::Get { .. }))
+        ));
+        assert!(parse(&a(&["diagram"])).is_err(), "a subcommand is required");
+        assert!(parse(&a(&["diagram", "get", "item"])).is_err());
+        let u = usage();
+        for cmd in [
+            "inbox diagram validate",
+            "inbox diagram put",
+            "inbox diagram get",
+            "inbox diagram versions",
+            "--confirm-sensitive",
+        ] {
             assert!(u.contains(cmd), "usage lists {cmd}");
         }
     }

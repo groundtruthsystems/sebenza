@@ -6,6 +6,7 @@ mod env_files;
 mod factory_cli;
 mod http;
 mod inbox;
+mod inbox_diagram;
 mod init;
 mod login;
 mod migrate;

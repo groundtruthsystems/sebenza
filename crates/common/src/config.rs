@@ -679,7 +679,8 @@ pub fn load_factory_config() -> std::result::Result<
     load_factory_config_from(&global_config_path())
 }
 
-fn global_config_path() -> PathBuf {
+/// `~/.ai/sebenza.yaml`, the machine-wide configuration file.
+pub fn global_config_path() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
     Path::new(&home).join(".ai").join("sebenza.yaml")
 }
@@ -714,6 +715,35 @@ pub fn load_factory_config_from(
 /// Validate `config` and write it as the `factory:` key of `path`, keeping
 /// every other key. The file is written temp-then-rename and left 0600. A
 /// refused config writes nothing.
+/// Copy the file-only role settings
+/// ([`crate::domain::factory::ROLE_SETTING_KEYS`]) from the factory block on
+/// disk onto the block about to be written, for every role still present.
+/// They are edited in the file, so a save from the dashboard must not drop
+/// them.
+fn keep_role_settings(old: Option<&serde_yaml::Value>, new: &mut serde_yaml::Value) {
+    use crate::domain::factory::ROLE_SETTING_KEYS;
+    let Some(old) = old else { return };
+    for level in ["solution", "project"] {
+        let Some(old_roles) = old.get(level).and_then(|v| v.as_mapping()) else {
+            continue;
+        };
+        for (role, old_entry) in old_roles {
+            let Some(entry) = new
+                .get_mut(level)
+                .and_then(|l| l.get_mut(role))
+                .and_then(|e| e.as_mapping_mut())
+            else {
+                continue;
+            };
+            for key in ROLE_SETTING_KEYS {
+                if let Some(v) = old_entry.get(key) {
+                    entry.insert(key.into(), v.clone());
+                }
+            }
+        }
+    }
+}
+
 pub fn save_factory_config_to(
     path: &Path,
     config: &crate::domain::factory::FactoryConfig,
@@ -741,8 +771,9 @@ pub fn save_factory_config_to(
             path.display()
         )));
     };
-    let value =
+    let mut value =
         serde_yaml::to_value(config).map_err(|e| FactoryConfigError::Invalid(e.to_string()))?;
+    keep_role_settings(map.get("factory"), &mut value);
     map.insert("factory".into(), value);
     let text =
         serde_yaml::to_string(&doc).map_err(|e| FactoryConfigError::Invalid(e.to_string()))?;
@@ -1102,6 +1133,58 @@ mod factory_config_tests {
         assert_eq!(err.code(), "not_independent");
         assert!(matches!(err, FactoryConfigError::NotIndependent { .. }));
         assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    }
+
+    // TS-76: the per-role flag lives in the file; a dashboard save of the
+    // profiles keeps it for roles that remain, and drops it with the role.
+    #[test]
+    fn save_keeps_accept_unverified_history() {
+        let path = temp("settings");
+        fs::write(
+            &path,
+            "factory:\n  solution:\n    reviewer: { agent: codex, accept_unverified_history: true }\n    coordinator: { agent: codex, accept_unverified_history: true }\n",
+        )
+        .unwrap();
+        let mut cfg = load_factory_config_from(&path).unwrap();
+        assert!(
+            cfg.role_settings("solution.reviewer")
+                .accept_unverified_history
+        );
+        cfg.solution.coordinator = None;
+        save_factory_config_to(&path, &cfg).unwrap();
+        let reloaded = load_factory_config_from(&path).unwrap();
+        assert!(
+            reloaded
+                .role_settings("solution.reviewer")
+                .accept_unverified_history
+        );
+        assert!(
+            !reloaded
+                .role_settings("solution.coordinator")
+                .accept_unverified_history
+        );
+    }
+
+    // FR-08 (track bpmn_diagram_notes_20261210): role budgets are file-only
+    // keys too, so a dashboard save keeps them.
+    #[test]
+    fn save_keeps_role_budgets() {
+        let path = temp("budgets");
+        fs::write(
+            &path,
+            "factory:\n  solution:\n    designer: { agent: claude, context_window: 200000, max_output: 32000, tokenizer: bytes }\n",
+        )
+        .unwrap();
+        let cfg = load_factory_config_from(&path).unwrap();
+        save_factory_config_to(&path, &cfg).unwrap();
+        let budget = load_factory_config_from(&path)
+            .unwrap()
+            .role_settings("solution.designer")
+            .budget();
+        assert_eq!(
+            (budget.context_window, budget.max_output),
+            (200_000, 32_000)
+        );
     }
 
     #[test]

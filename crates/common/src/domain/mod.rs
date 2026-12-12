@@ -4,6 +4,7 @@ pub mod factory;
 pub mod inbox_events;
 pub mod model;
 pub mod note_codec;
+pub mod note_history;
 pub mod policies;
 pub mod request_lifecycle;
 pub mod review_records;

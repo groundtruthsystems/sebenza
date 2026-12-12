@@ -154,11 +154,26 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
 
     let notify_config = common::config::load_notify_config()
         .map_err(|e| anyhow::anyhow!("invalid ~/.ai/sebenza.yaml: {e}"))?;
+    let factory = Arc::new(operator_routes::FactorySettings::new(
+        std::path::Path::new(&std::env::var("HOME").unwrap_or_default())
+            .join(".ai")
+            .join("sebenza.yaml"),
+    ));
+    // Every note write is admitted against the solution roles' briefs
+    // (FR-06), so the brief context exists before the inbox does.
+    let catalogue = adapters::projects_registry::ProjectsRegistry::new();
+    let briefs = Arc::new(services::solution::briefs::SolutionBriefs::new(
+        inbox_store.dir().to_path_buf(),
+        Arc::new(move || catalogue.list()),
+        factory.clone(),
+    ));
     let inbox = Arc::new(
-        services::inbox_service::InboxService::new(
+        services::inbox_service::InboxService::for_roles(
             inbox_store,
             adapters::projects_registry::ProjectsRegistry::new(),
+            Some(briefs),
         )
+        .map_err(|e| anyhow::anyhow!("inbox: {e}"))?
         .with_notify(services::inbox_service::NotifySettings {
             max_attempts: notify_config.max_attempts,
             base_delay_secs: notify_config.base_delay_secs,
@@ -208,11 +223,6 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
         std::env::temp_dir().join(format!("sebenza-chat-{}", std::process::id())),
     ));
     let operator = Arc::new(operator_auth::OperatorAuth::new());
-    let factory = Arc::new(operator_routes::FactorySettings::new(
-        std::path::Path::new(&std::env::var("HOME").unwrap_or_default())
-            .join(".ai")
-            .join("sebenza.yaml"),
-    ));
     let roles = Arc::new(services::role_runner::RoleRunner::new(
         agent_stream.clone(),
         std::env::temp_dir().join(format!("sebenza-roles-{}", std::process::id())),

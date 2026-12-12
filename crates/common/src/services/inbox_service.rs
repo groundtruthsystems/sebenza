@@ -6,10 +6,11 @@
 //! promoted draft destroys the only record of the prompts it produced.
 
 use crate::adapters::inbox_store::{
-    EventAuthor, FrontmatterAuthor, FrontmatterPatch, InboxStore, InboxStoreError, NotePatch,
-    PriorityWrite,
+    EventAuthor, FrontmatterAuthor, FrontmatterPatch, InboxStore, InboxStoreError, NoteHistory,
+    NotePatch, NoteWriteCtx, PriorityWrite,
 };
 use crate::adapters::projects_registry::ProjectsRegistry;
+use crate::bpmn::{BpmnValidator, Rejection, ScanMode, Validated};
 use crate::domain::inbox_events::{
     AgentSession, AuthorKind, InboxEvent, InboxEventKind, NoticeEnqueued, NoticeKind,
     NoticeOutcome, NoticeTrigger, REDACTED_BODY, RequestStatus, RequestView, TaskLink, Thread,
@@ -18,11 +19,19 @@ use crate::domain::inbox_events::{
 use crate::domain::model::{
     DraftStatus, InboxDraft, InboxDraftView, Priority, PrioritySource, ProjectRef, inbox_order,
 };
-use crate::domain::note_codec::InboxNote;
+use crate::domain::note_codec::{
+    InboxNote, MAX_DIAGRAM_BYTES, MAX_TITLE_CHARS, NOTES_SCHEMA_VERSION, is_diagram, is_valid_type,
+    list_hash, new_note_id, normalize_newlines, parse_notes, render_notes,
+};
+use crate::domain::note_history::{
+    self, DeletedNote, NoteVersionBody, NoteVersionMeta, NoteVersions, VersionStatus,
+};
 use crate::domain::request_lifecycle::{
     NoticeState, RequestFilter, RequestHistory, request_history,
 };
 use crate::domain::solution::CredentialClass;
+use crate::services::brief::{AdmissionError, BriefContext, BudgetExceeded, PromptTooLarge, admit};
+use crate::services::content_scan::{ScanFinding, scan_findings};
 use crate::services::inbox_convert::{
     ConversionItem, ConversionOutcome, ConversionRunner, ConversionTarget, TargetError,
     run_conversion_item, status_after, validate_targets,
@@ -31,7 +40,8 @@ use crate::services::inbox_limits::{InboxLimits, RateLimiter};
 use crate::services::resolution_delivery::{PaneSink, ResolutionDelivery};
 use crate::util::id::random_ulid;
 use serde::Serialize;
-use std::sync::{Arc, Mutex, RwLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, TryLockError};
 use thiserror::Error;
 
 /// Failures callers must distinguish. Everything else surfaces as the
@@ -74,8 +84,88 @@ pub enum InboxServiceError {
     /// The request is not in a state that allows this decision.
     #[error("request is {0}; {1}")]
     WrongState(&'static str, &'static str),
+    /// A diagram failed steps 0–3 of the pipeline, or the validator itself
+    /// failed. `note_id` names the note when a whole-body save carried it.
+    #[error("{rejection}")]
+    Rejected {
+        note_id: Option<String>,
+        rejection: Rejection,
+    },
+    /// The note's title or body hit the sensitive-content scan and the
+    /// write was not confirmed by the operator (Q7). Never carries the text.
+    #[error(
+        "the note's {field} looks like it contains sensitive content; the operator must confirm it"
+    )]
+    Sensitive {
+        field: &'static str,
+        note_id: Option<String>,
+        findings: Vec<ScanFinding>,
+    },
+    /// No committed version with this number in the note's generation.
+    #[error("note {note_id} has no version {version}")]
+    VersionNotFound { note_id: String, version: u32 },
+    /// The write would grow a solution role's brief past its budget
+    /// (FR-06): 422 `item_budget_exceeded`. Nothing was written.
+    #[error(transparent)]
+    BudgetExceeded(BudgetExceeded),
+    /// The write would make a solution role's prompt too large to send
+    /// (`MAX_PROMPT_BYTES` or the argv limit): 422 `item_budget_exceeded`.
+    /// Nothing was written.
+    #[error(transparent)]
+    PromptTooLarge(PromptTooLarge),
+    /// The role briefs could not be rendered to admit the write, so it was
+    /// refused. Nothing was written.
+    #[error("{0}")]
+    BriefUnavailable(String),
+    /// A service for solution roles was built without a brief context.
+    #[error("the inbox service needs a brief context to admit note writes")]
+    NoBriefContext,
     #[error(transparent)]
     Store(#[from] InboxStoreError),
+}
+
+impl From<AdmissionError> for InboxServiceError {
+    fn from(e: AdmissionError) -> Self {
+        match e {
+            AdmissionError::Exceeded(e) => InboxServiceError::BudgetExceeded(e),
+            AdmissionError::PromptTooLarge(e) => InboxServiceError::PromptTooLarge(e),
+            AdmissionError::Context(why) => InboxServiceError::BriefUnavailable(why),
+        }
+    }
+}
+
+/// Who is writing notes, and whether the operator confirmed a
+/// sensitive-content hit (Q7). Only an operator-token route may set
+/// `confirmed`; role proposals never do.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NoteActor {
+    /// The self-declared caller marker, recorded on audit and history.
+    pub caller: Option<String>,
+    pub confirmed: bool,
+}
+
+/// A note write's result.
+#[derive(Debug, Clone)]
+pub struct NoteWritten {
+    pub note: InboxNote,
+    pub notes: Vec<InboxNote>,
+    /// The scan hits the operator confirmed, by field (`title` or `body`).
+    pub findings: Vec<(&'static str, ScanFinding)>,
+}
+
+/// A whole-body save's result.
+#[derive(Debug, Clone)]
+pub struct BodySaved {
+    pub draft: InboxDraft,
+    /// The scan hits the operator confirmed, by note id and field.
+    pub confirmed: Vec<(String, Vec<(&'static str, ScanFinding)>)>,
+}
+
+/// A note write's screened content: the body to store (a diagram's with
+/// LF line ends) and the confirmed hits.
+struct Screened {
+    body: Option<String>,
+    findings: Vec<(&'static str, ScanFinding)>,
 }
 
 /// A draft's project link, resolved against the registry at read time. The
@@ -420,6 +510,46 @@ pub struct InboxService {
     /// Serialises notice attempts (dispatcher and manual Retry), so an
     /// attempt number is never used twice.
     notices: Mutex<()>,
+    /// Renders each solution role's brief for admission (step 4). `None`
+    /// admits every write: a service with no solution roles.
+    briefs: RwLock<Option<Arc<dyn BriefContext>>>,
+    /// One gate per item, held from admission until the write commits, so
+    /// two writes are never admitted against the same notes (TS-14).
+    note_gates: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    admission_hooks: AdmissionHooks,
+}
+
+/// Instrumentation of admission: a count of admitted or refused writes,
+/// and one-shot hooks tests use to interleave writers deterministically.
+#[derive(Default)]
+pub struct AdmissionHooks {
+    on_admitted: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    on_gate_wait: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    admissions: std::sync::atomic::AtomicUsize,
+}
+
+impl AdmissionHooks {
+    /// Run `f` once, after the next admission and before its write.
+    pub fn on_admitted(&self, f: impl FnOnce() + Send + 'static) {
+        *self.on_admitted.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+    }
+
+    /// Run `f` once, when the next writer finds its item's gate held.
+    pub fn on_gate_wait(&self, f: impl FnOnce() + Send + 'static) {
+        *self.on_gate_wait.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(f));
+    }
+
+    /// How many writes this service has admitted or refused.
+    pub fn admissions(&self) -> usize {
+        self.admissions.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn fire(slot: &Mutex<Option<Box<dyn FnOnce() + Send>>>) {
+        let hook = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(f) = hook {
+            f();
+        }
+    }
 }
 
 /// `notify:` settings the service needs: when a notice counts as failed and
@@ -437,6 +567,12 @@ impl Default for NotifySettings {
             base_delay_secs: 5,
         }
     }
+}
+
+/// The title a new diagram's dry-run reserves: [`MAX_TITLE_CHARS`]
+/// four-byte characters, the most bytes a valid title can render to.
+pub fn widest_title() -> String {
+    "\u{1D54F}".repeat(MAX_TITLE_CHARS)
 }
 
 /// The actor recorded on backfill events.
@@ -461,7 +597,43 @@ impl InboxService {
             decisions: Mutex::new(()),
             notify: NotifySettings::default(),
             notices: Mutex::new(()),
+            briefs: RwLock::new(None),
+            note_gates: Mutex::new(HashMap::new()),
+            admission_hooks: AdmissionHooks::default(),
         }
+    }
+
+    /// Build the service solution roles read from: every note write is
+    /// admitted against `briefs` (FR-06). Without a context this is a
+    /// construction error, never a service that skips admission.
+    pub fn for_roles(
+        store: InboxStore,
+        projects: ProjectsRegistry,
+        briefs: Option<Arc<dyn BriefContext>>,
+    ) -> Result<Self, InboxServiceError> {
+        let briefs = briefs.ok_or(InboxServiceError::NoBriefContext)?;
+        let svc = Self::new(store, projects);
+        svc.set_brief_context(briefs);
+        Ok(svc)
+    }
+
+    /// Admit every later note write against `briefs`.
+    pub fn set_brief_context(&self, briefs: Arc<dyn BriefContext>) {
+        *self.briefs.write().unwrap_or_else(|e| e.into_inner()) = Some(briefs);
+    }
+
+    /// The context note writes are admitted against, if any.
+    pub fn brief_context(&self) -> Option<Arc<dyn BriefContext>> {
+        self.briefs
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// The admission instrumentation of this service.
+    #[doc(hidden)]
+    pub fn admission_hooks(&self) -> &AdmissionHooks {
+        &self.admission_hooks
     }
 
     /// Replace the dismissal-notice settings.
@@ -636,14 +808,74 @@ impl InboxService {
         self.projects.list()
     }
 
-    /// Replace the body, gated on the body hash the caller last read.
+    /// Replace the body, gated on the body hash the caller last read. Runs
+    /// the note pipeline unconfirmed (see [`Self::save_body_as`]).
     pub fn save_body(
         &self,
         id: &str,
         expected_hash: &str,
         body: &str,
     ) -> Result<InboxDraft, InboxServiceError> {
-        Ok(self.store.save_body(id, expected_hash, body)?)
+        Ok(self
+            .save_body_as(id, &NoteActor::default(), expected_hash, body)?
+            .draft)
+    }
+
+    /// Replace the body as `actor`. Notes the save adds or changes run the
+    /// pipeline (diagrams steps 0–3, every note the scan); unchanged notes
+    /// are not re-checked. Every changed note is versioned under one write
+    /// id, and the draft is written once.
+    pub fn save_body_as(
+        &self,
+        id: &str,
+        actor: &NoteActor,
+        expected_hash: &str,
+        body: &str,
+    ) -> Result<BodySaved, InboxServiceError> {
+        let (before, _) = self.store.notes(id)?;
+        let mut after = parse_notes(body, NOTES_SCHEMA_VERSION);
+        let mut renormalised = false;
+        let mut confirmed = Vec::new();
+        for note in after.iter_mut() {
+            if before
+                .iter()
+                .any(|b| b.id == note.id && b.hash() == note.hash())
+            {
+                continue;
+            }
+            let screened = self.screen(
+                &note.note_type,
+                Some(&note.title),
+                Some(note.body.clone()),
+                actor.confirmed,
+                Some(&note.id),
+            )?;
+            if let Some(clean) = screened.body
+                && clean != note.body
+            {
+                note.body = clean;
+                renormalised = true;
+            }
+            if !screened.findings.is_empty() {
+                confirmed.push((note.id.clone(), screened.findings));
+            }
+        }
+        let text = if renormalised {
+            render_notes(&after)
+        } else {
+            body.to_string()
+        };
+        let categories = confirmed
+            .iter()
+            .flat_map(|(nid, f)| confirmed_categories(nid, f))
+            .collect();
+        let ctx = note_ctx(actor, categories);
+        let draft = self.admitted(
+            id,
+            |draft| plan_save(draft, expected_hash, &text),
+            || Ok(self.store.save_body_with(id, expected_hash, &text, &ctx)?),
+        )?;
+        Ok(BodySaved { draft, confirmed })
     }
 
     /// Rename. The title never reaches the filename.
@@ -1074,6 +1306,7 @@ impl InboxService {
     }
 
     /// Add a note (see [`InboxStore::add_note`]), audited without its text.
+    /// Runs the note pipeline unconfirmed (see [`Self::add_note_as`]).
     #[allow(clippy::too_many_arguments)]
     pub fn add_note(
         &self,
@@ -1085,22 +1318,87 @@ impl InboxService {
         body: &str,
         after_id: Option<&str>,
     ) -> Result<(InboxNote, Vec<InboxNote>), InboxServiceError> {
-        self.cap("body", body.len(), self.limits.max_body_bytes)?;
-        let (note, notes) =
-            self.store
-                .add_note(id, expected_list_hash, note_type, title, body, after_id)?;
+        let actor = NoteActor {
+            caller: caller.clone(),
+            confirmed: false,
+        };
+        self.add_note_as(
+            id,
+            &actor,
+            expected_list_hash,
+            note_type,
+            title,
+            body,
+            after_id,
+        )
+        .map(|w| (w.note, w.notes))
+    }
+
+    /// Add a note as `actor`: a diagram runs steps 0–3, the title and body
+    /// are scanned (Q7), then the body is capped by type. An add supersedes
+    /// nothing, so it writes no version; an add the operator confirmed past
+    /// the scan appends a `confirmed` marker in the same commit, so the
+    /// body is kept in history when the note is later replaced.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_note_as(
+        &self,
+        id: &str,
+        actor: &NoteActor,
+        expected_list_hash: &str,
+        note_type: &str,
+        title: &str,
+        body: &str,
+        after_id: Option<&str>,
+    ) -> Result<NoteWritten, InboxServiceError> {
+        let screened = self.screen(
+            note_type,
+            Some(title),
+            Some(body.to_string()),
+            actor.confirmed,
+            None,
+        )?;
+        let body = screened.body.unwrap_or_default();
+        self.cap_body(note_type, body.len())?;
+        let candidate = InboxNote {
+            id: String::new(),
+            note_type: note_type.to_string(),
+            title: title.to_string(),
+            body: body.clone(),
+        };
+        let mut ctx = note_ctx(actor, Default::default());
+        ctx.confirmed_add = categories_of(&screened.findings);
+        let (note, notes) = self.admitted(
+            id,
+            |draft| plan_add(draft, expected_list_hash, candidate, after_id),
+            || {
+                Ok(self.store.add_note_with(
+                    id,
+                    expected_list_hash,
+                    note_type,
+                    title,
+                    &body,
+                    after_id,
+                    &ctx,
+                )?)
+            },
+        )?;
         self.audit_note(
             "inbox.note.added",
             id,
-            caller,
+            &actor.caller,
             &note.id,
             None,
             Some(note.hash()),
         );
-        Ok((note, notes))
+        Ok(NoteWritten {
+            note,
+            notes,
+            findings: screened.findings,
+        })
     }
 
     /// Edit one note (see [`InboxStore::update_note`]), audited without text.
+    /// Runs the note pipeline unconfirmed (see [`Self::update_note_as`]).
     pub fn update_note(
         &self,
         id: &str,
@@ -1109,22 +1407,87 @@ impl InboxService {
         expected_hash: &str,
         patch: NotePatch,
     ) -> Result<(InboxNote, Vec<InboxNote>), InboxServiceError> {
-        if let Some(body) = &patch.body {
-            self.cap("body", body.len(), self.limits.max_body_bytes)?;
+        let actor = NoteActor {
+            caller: caller.clone(),
+            confirmed: false,
+        };
+        self.update_note_as(id, &actor, note_id, expected_hash, patch)
+            .map(|w| (w.note, w.notes))
+    }
+
+    /// Edit one note as `actor`. A note that is, or becomes, a diagram is
+    /// validated as one; a changed title or body is scanned. The superseded
+    /// note is versioned; an edit that changes nothing is a no-op. The note
+    /// is read here only to know what the patch makes of it: the write is
+    /// still gated on `expected_hash`, so a note that moves underneath is a
+    /// conflict, never an unvalidated diagram.
+    pub fn update_note_as(
+        &self,
+        id: &str,
+        actor: &NoteActor,
+        note_id: &str,
+        expected_hash: &str,
+        mut patch: NotePatch,
+    ) -> Result<NoteWritten, InboxServiceError> {
+        let current = self
+            .store
+            .notes(id)?
+            .0
+            .into_iter()
+            .find(|n| n.id == note_id);
+        let current_type = current.as_ref().map(|n| n.note_type.as_str());
+        let new_type = patch
+            .note_type
+            .clone()
+            .or(current_type.map(str::to_string))
+            .unwrap_or_default();
+        let becomes_diagram = is_diagram(&new_type) && current_type.is_some_and(|t| !is_diagram(t));
+        let check_body = match (&patch.body, &current) {
+            (Some(b), _) => Some(b.clone()),
+            (None, Some(n)) if becomes_diagram => Some(n.body.clone()),
+            _ => None,
+        };
+        let checked = check_body.is_some();
+        let screened = self.screen(
+            &new_type,
+            patch.title.as_deref(),
+            check_body,
+            actor.confirmed,
+            None,
+        )?;
+        if checked {
+            patch.body = screened.body;
         }
-        let (note, notes) = self.store.update_note(id, note_id, expected_hash, patch)?;
+        if let Some(body) = &patch.body {
+            self.cap_body(&new_type, body.len())?;
+        }
+        let ctx = note_ctx(actor, confirmed_categories(note_id, &screened.findings));
+        let (note, notes) = self.admitted(
+            id,
+            |draft| plan_update(draft, note_id, expected_hash, &patch),
+            || {
+                Ok(self
+                    .store
+                    .update_note_with(id, note_id, expected_hash, patch.clone(), &ctx)?)
+            },
+        )?;
         self.audit_note(
             "inbox.note.updated",
             id,
-            caller,
+            &actor.caller,
             note_id,
             Some(expected_hash.to_string()),
             Some(note.hash()),
         );
-        Ok((note, notes))
+        Ok(NoteWritten {
+            note,
+            notes,
+            findings: screened.findings,
+        })
     }
 
-    /// Remove one note (see [`InboxStore::delete_note`]), audited.
+    /// Remove one note (see [`InboxStore::delete_note`]), audited. Its final
+    /// content is kept as a `deleted` version, which ends its generation.
     pub fn delete_note(
         &self,
         id: &str,
@@ -1139,9 +1502,231 @@ impl InboxService {
             .into_iter()
             .find(|n| n.id == note_id)
             .map(|n| n.hash());
-        let notes = self.store.delete_note(id, note_id, expected_list_hash)?;
+        let actor = NoteActor {
+            caller: caller.clone(),
+            confirmed: false,
+        };
+        let ctx = note_ctx(&actor, Default::default());
+        let notes = self
+            .store
+            .delete_note_with(id, note_id, expected_list_hash, &ctx)?;
         self.audit_note("inbox.note.deleted", id, caller, note_id, before, None);
         Ok(notes)
+    }
+
+    /// One generation of a note's committed versions, metadata only. The
+    /// generation defaults to the live one, or the latest for a deleted
+    /// note. Read under the item lock, so the list matches the draft.
+    pub fn note_versions(
+        &self,
+        id: &str,
+        note_id: &str,
+        generation: Option<u32>,
+    ) -> Result<NoteVersions, InboxServiceError> {
+        let history = self.store.note_history(id)?;
+        let generation = resolve_generation(&history, id, note_id, generation)?;
+        let metas: Vec<&NoteVersionMeta> = history
+            .committed
+            .iter()
+            .filter(|m| !m.is_marker() && m.note_id == note_id && m.generation == generation)
+            .collect();
+        let live = note_history::generation_of(&history.generations, note_id) == generation;
+        let current_hash = history
+            .notes
+            .iter()
+            .find(|n| live && n.id == note_id)
+            .map(InboxNote::hash);
+        Ok(NoteVersions {
+            note_id: note_id.to_string(),
+            generation,
+            current_hash,
+            versions: note_history::views(&metas),
+        })
+    }
+
+    /// One committed version with its body, or `status: withheld` and no
+    /// body. Callers must hold the operator's authority: a body may be
+    /// sensitive.
+    pub fn note_version(
+        &self,
+        id: &str,
+        note_id: &str,
+        generation: Option<u32>,
+        version: u32,
+    ) -> Result<NoteVersionBody, InboxServiceError> {
+        self.store.with_item_lock(id, || {
+            let history = self.store.read_note_history(id)?;
+            let generation = resolve_generation(&history, id, note_id, generation)?;
+            let meta = history
+                .committed
+                .iter()
+                .rev()
+                .find(|m| {
+                    !m.is_marker()
+                        && m.note_id == note_id
+                        && m.generation == generation
+                        && m.version == version
+                })
+                .ok_or_else(|| InboxServiceError::VersionNotFound {
+                    note_id: note_id.to_string(),
+                    version,
+                })?;
+            let body = match meta.withheld {
+                true => None,
+                false => self.store.note_version_body(id, &meta.event_id)?,
+            };
+            let mut views = note_history::views(&[meta]);
+            Ok(NoteVersionBody {
+                view: views.remove(0),
+                status: match meta.withheld {
+                    true => VersionStatus::Withheld,
+                    false => VersionStatus::Kept,
+                },
+                note_id: note_id.to_string(),
+                note_type: meta.note_type.clone(),
+                title: meta.title.clone(),
+                body,
+            })
+        })
+    }
+
+    /// The item's deleted notes: each generation that ended in a committed
+    /// `deleted` version.
+    pub fn deleted_notes(&self, id: &str) -> Result<Vec<DeletedNote>, InboxServiceError> {
+        Ok(note_history::deleted_notes(
+            &self.store.note_history(id)?.committed,
+        ))
+    }
+
+    /// Steps 0–3 for a diagram body and the Q7 scan for the title and any
+    /// text body. Unconfirmed hits refuse the write; confirmed ones are
+    /// returned. Runs before the item lock is taken.
+    fn screen(
+        &self,
+        note_type: &str,
+        title: Option<&str>,
+        body: Option<String>,
+        confirmed: bool,
+        note_id: Option<&str>,
+    ) -> Result<Screened, InboxServiceError> {
+        let mut findings = Vec::new();
+        let body = match body {
+            Some(xml) if is_diagram(note_type) => {
+                let validated =
+                    validate_diagram(&xml, confirmed).map_err(|r| rejected(r, note_id))?;
+                findings.extend(validated.findings.into_iter().map(|f| ("body", f)));
+                Some(validated.xml)
+            }
+            Some(text) => {
+                findings.extend(scanned("body", &text, confirmed, note_id)?);
+                Some(text)
+            }
+            None => None,
+        };
+        if let Some(title) = title {
+            findings.extend(scanned("title", title, confirmed, note_id)?);
+        }
+        Ok(Screened { body, findings })
+    }
+
+    /// Step 4 for the dry-run (FR-05): admit `xml` as a diagram in place of
+    /// note `replaces` (keeping its title), or added last with the widest
+    /// valid title ([`widest_title`]), so a passing dry-run means the save
+    /// passes whatever title it carries (TS-74). The same rule as a save,
+    /// Q3 included, against the current notes; nothing is stored.
+    pub fn dry_run_admission(
+        &self,
+        id: &str,
+        xml: &str,
+        replaces: Option<&str>,
+    ) -> Result<(), InboxServiceError> {
+        let Some(ctx) = self.brief_context() else {
+            return Ok(());
+        };
+        let body = normalize_newlines(xml);
+        self.store.with_item_lock(id, || {
+            let draft = self.parsed(id)?;
+            let before = current_notes(&draft);
+            let mut after = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
+            match replaces {
+                Some(nid) => {
+                    let note = after.iter_mut().find(|n| n.id == nid).ok_or_else(|| {
+                        InboxStoreError::NoteNotFound {
+                            id: id.to_string(),
+                            note_id: nid.to_string(),
+                        }
+                    })?;
+                    note.note_type = crate::domain::note_codec::DIAGRAM_NOTE_TYPE.to_string();
+                    note.body = body;
+                }
+                None => after.push(InboxNote {
+                    id: new_note_id(&after),
+                    note_type: crate::domain::note_codec::DIAGRAM_NOTE_TYPE.to_string(),
+                    title: widest_title(),
+                    body,
+                }),
+            }
+            Ok(admit(ctx.as_ref(), id, &before, &after)?)
+        })
+    }
+
+    /// Run `write` admitted (FR-09). Under the item's note gate, step 4 runs
+    /// inside the item lock against the notes `plan` makes of the current
+    /// draft; `write` then commits through the store, still under the gate,
+    /// so no other note write lands in between. A `plan` of `None` means
+    /// the store will refuse the write (a stale hash, an unknown note), so
+    /// there is nothing to admit. Without a context every write is admitted.
+    fn admitted<T>(
+        &self,
+        id: &str,
+        plan: impl FnOnce(&InboxDraft) -> Option<Vec<InboxNote>>,
+        write: impl FnOnce() -> Result<T, InboxServiceError>,
+    ) -> Result<T, InboxServiceError> {
+        let Some(ctx) = self.brief_context() else {
+            return write();
+        };
+        let gate = self.note_gate(id);
+        let _held = self.enter_gate(&gate);
+        self.store
+            .with_item_lock(id, || -> Result<(), InboxServiceError> {
+                let draft = self.parsed(id)?;
+                if let Some(after) = plan(&draft) {
+                    self.admission_hooks
+                        .admissions
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    admit(ctx.as_ref(), id, &current_notes(&draft), &after)?;
+                }
+                Ok(())
+            })?;
+        AdmissionHooks::fire(&self.admission_hooks.on_admitted);
+        write()
+    }
+
+    fn note_gate(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut gates = self.note_gates.lock().unwrap_or_else(|e| e.into_inner());
+        gates.entry(id.to_string()).or_default().clone()
+    }
+
+    fn enter_gate<'g>(&self, gate: &'g Mutex<()>) -> MutexGuard<'g, ()> {
+        match gate.try_lock() {
+            Ok(held) => held,
+            Err(TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(TryLockError::WouldBlock) => {
+                AdmissionHooks::fire(&self.admission_hooks.on_gate_wait);
+                gate.lock().unwrap_or_else(|e| e.into_inner())
+            }
+        }
+    }
+
+    /// The body cap for `note_type`: `MAX_DIAGRAM_BYTES` for a diagram, the
+    /// configured note limit (16 KiB by default) for everything else.
+    fn cap_body(&self, note_type: &str, len: usize) -> Result<(), InboxServiceError> {
+        let limit = if is_diagram(note_type) {
+            MAX_DIAGRAM_BYTES
+        } else {
+            self.limits.max_body_bytes
+        };
+        self.cap("body", len, limit)
     }
 
     /// Reorder the notes (see [`InboxStore::reorder_notes`]), audited.
@@ -2542,6 +3127,199 @@ fn comment_deliveries(
 
 /// A request title from the first non-blank line of its body, cut to 80
 /// characters on a char boundary.
+/// Runs the shared validator: refusing on a scan hit unless confirmed.
+fn validate_diagram(xml: &str, confirmed: bool) -> Result<Validated, Rejection> {
+    let mode = if confirmed {
+        ScanMode::Report
+    } else {
+        ScanMode::Refuse
+    };
+    BpmnValidator::shared()?.validate(xml, mode)
+}
+
+/// A validator refusal as the service's error.
+fn rejected(rejection: Rejection, note_id: Option<&str>) -> InboxServiceError {
+    let note_id = note_id.map(str::to_string);
+    match rejection {
+        Rejection::SensitiveContent(findings) => InboxServiceError::Sensitive {
+            field: "body",
+            note_id,
+            findings,
+        },
+        rejection => InboxServiceError::Rejected { note_id, rejection },
+    }
+}
+
+/// The scan hits in `text`, refused unless the operator confirmed them.
+fn scanned(
+    field: &'static str,
+    text: &str,
+    confirmed: bool,
+    note_id: Option<&str>,
+) -> Result<Vec<(&'static str, ScanFinding)>, InboxServiceError> {
+    let hits = scan_findings(text);
+    if !confirmed && !hits.is_empty() {
+        return Err(InboxServiceError::Sensitive {
+            field,
+            note_id: note_id.map(str::to_string),
+            findings: hits,
+        });
+    }
+    Ok(hits.into_iter().map(|f| (field, f)).collect())
+}
+
+/// The confirmed scan categories of one note, deduplicated, for its version.
+fn confirmed_categories(
+    note_id: &str,
+    findings: &[(&'static str, ScanFinding)],
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    let categories = categories_of(findings);
+    if categories.is_empty() {
+        return Default::default();
+    }
+    std::collections::BTreeMap::from([(note_id.to_string(), categories)])
+}
+
+/// The scan categories of `findings`, sorted and deduplicated. Never text.
+fn categories_of(findings: &[(&'static str, ScanFinding)]) -> Vec<String> {
+    let mut categories: Vec<String> = findings
+        .iter()
+        .map(|(_, f)| f.category.as_str().to_string())
+        .collect();
+    categories.sort();
+    categories.dedup();
+    categories
+}
+
+/// True when superseded text hits the scan and must be withheld from history.
+fn hits_scan(text: &str) -> bool {
+    !scan_findings(text).is_empty()
+}
+
+/// The history context of an operator note write.
+fn note_ctx(
+    actor: &NoteActor,
+    confirmed: std::collections::BTreeMap<String, Vec<String>>,
+) -> NoteWriteCtx<'static> {
+    NoteWriteCtx {
+        author: EventAuthor {
+            kind: AuthorKind::Operator,
+            caller: actor.caller.clone(),
+        },
+        withhold: &hits_scan,
+        confirmed,
+        confirmed_add: Vec::new(),
+    }
+}
+
+/// The generation a version read is about: the requested one, else the
+/// live one, else the latest one of a deleted note.
+fn resolve_generation(
+    history: &NoteHistory,
+    id: &str,
+    note_id: &str,
+    requested: Option<u32>,
+) -> Result<u32, InboxServiceError> {
+    if let Some(g) = requested {
+        return Ok(g);
+    }
+    if history.notes.iter().any(|n| n.id == note_id) {
+        return Ok(note_history::generation_of(&history.generations, note_id));
+    }
+    history
+        .committed
+        .iter()
+        .filter(|m| !m.is_marker() && m.note_id == note_id)
+        .map(|m| m.generation)
+        .max()
+        .ok_or_else(|| {
+            InboxStoreError::NoteNotFound {
+                id: id.to_string(),
+                note_id: note_id.to_string(),
+            }
+            .into()
+        })
+}
+
+/// The notes every solution role reads now.
+fn current_notes(draft: &InboxDraft) -> Vec<InboxNote> {
+    parse_notes(&draft.body, draft.frontmatter.schema_version)
+}
+
+/// A title as the store keeps it, or `None` if the store will refuse it.
+fn stored_title(title: &str) -> Option<String> {
+    let title = title.trim().replace(['\n', '\r'], " ");
+    let len = title.chars().count();
+    (1..=MAX_TITLE_CHARS).contains(&len).then_some(title)
+}
+
+/// The notes an add of `candidate` leaves, as the store will write them (a
+/// new id is always eight characters, so the brief's length is exact).
+fn plan_add(
+    draft: &InboxDraft,
+    expected_list_hash: &str,
+    candidate: InboxNote,
+    after_id: Option<&str>,
+) -> Option<Vec<InboxNote>> {
+    let mut notes = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
+    if list_hash(&notes) != expected_list_hash {
+        return None;
+    }
+    let at = match after_id {
+        None => notes.len(),
+        Some(after) => notes.iter().position(|n| n.id == after)? + 1,
+    };
+    if !is_valid_type(&candidate.note_type) {
+        return None;
+    }
+    let note = InboxNote {
+        id: new_note_id(&notes),
+        title: stored_title(&candidate.title)?,
+        body: candidate.body.replace("\r\n", "\n"),
+        ..candidate
+    };
+    notes.insert(at, note);
+    Some(notes)
+}
+
+/// The notes an edit of `note_id` leaves, as the store will write them.
+fn plan_update(
+    draft: &InboxDraft,
+    note_id: &str,
+    expected_hash: &str,
+    patch: &NotePatch,
+) -> Option<Vec<InboxNote>> {
+    let mut notes = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
+    let note = notes.iter_mut().find(|n| n.id == note_id)?;
+    if note.hash() != expected_hash {
+        return None;
+    }
+    if let Some(t) = &patch.note_type {
+        if !is_valid_type(t) {
+            return None;
+        }
+        note.note_type = t.clone();
+    }
+    if let Some(t) = &patch.title {
+        note.title = stored_title(t)?;
+    }
+    if let Some(b) = &patch.body {
+        note.body = b.replace("\r\n", "\n");
+    }
+    Some(notes)
+}
+
+/// The notes a whole-body save leaves, unless its hash is stale.
+fn plan_save(draft: &InboxDraft, expected_hash: &str, text: &str) -> Option<Vec<InboxNote>> {
+    let current = crate::domain::model::FileRevision::of_body(&draft.body).body_hash;
+    (current == expected_hash).then(|| {
+        parse_notes(
+            &render_notes(&parse_notes(text, NOTES_SCHEMA_VERSION)),
+            NOTES_SCHEMA_VERSION,
+        )
+    })
+}
+
 fn title_from(body: &str) -> String {
     let line = body
         .lines()
@@ -5938,6 +6716,1226 @@ mod resolution_tests {
         assert_eq!(
             f.svc.request(&id, &rid).unwrap().status,
             RequestStatus::Dismissed
+        );
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    //! Note history and the write transaction (track
+    //! `bpmn_diagram_notes_20261210`, phase 5): durable `note_version`
+    //! events, commit chains, generations, withheld bodies and no-ops.
+    //! TS-16, TS-16b, TS-16c, TS-17, TS-18, TS-18a, TS-18b, TS-22, TS-65,
+    //! TS-72, TS-73, TS-77, TS-78 to TS-81 at the service level; the routes
+    //! are tested in `inbox_routes::diagram_tests`.
+
+    use super::*;
+    use crate::adapters::inbox_store::{Fault, NotePatch};
+    use crate::domain::note_codec::{InboxNote, list_hash, render_notes};
+    use crate::domain::note_history::{NOTE_VERSION_TYPE, NoteVersionKind};
+    use sha2::{Digest, Sha256};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Barrier, Mutex};
+
+    const MINIMAL: &str = include_str!("../../tests/fixtures/bpmn/minimal.bpmn");
+
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+
+    #[derive(Default)]
+    struct Captured(Mutex<Vec<AuditRecord>>);
+
+    impl AuditSink for Captured {
+        fn record(&self, r: &AuditRecord) {
+            self.0.lock().unwrap().push(r.clone());
+        }
+    }
+
+    struct Fx {
+        svc: InboxService,
+        base: PathBuf,
+        audit: Arc<Captured>,
+    }
+
+    fn open(base: &Path) -> Fx {
+        let audit = Arc::new(Captured::default());
+        let svc = InboxService::new(
+            InboxStore::with_dir(base.join("inbox")),
+            ProjectsRegistry::with_file(base.join("projects.json")),
+        )
+        .with_audit_sink(audit.clone());
+        Fx {
+            svc,
+            base: base.to_path_buf(),
+            audit,
+        }
+    }
+
+    fn fixture() -> Fx {
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!(
+            "sebenza-inbox-history-{}-{}",
+            std::process::id(),
+            n
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("temp base");
+        open(&base)
+    }
+
+    /// The same store opened by a fresh service: a daemon restart.
+    fn restart(f: &Fx) -> Fx {
+        open(&f.base)
+    }
+
+    fn draft_path(f: &Fx, id: &str) -> PathBuf {
+        f.base.join("inbox").join(format!("{id}.md"))
+    }
+
+    fn log_path(f: &Fx, id: &str) -> PathBuf {
+        f.base.join("inbox").join(format!("{id}.events.jsonl"))
+    }
+
+    fn raw(p: &Path) -> Vec<u8> {
+        std::fs::read(p).unwrap_or_default()
+    }
+
+    fn version_lines(f: &Fx, id: &str) -> Vec<serde_json::Value> {
+        String::from_utf8_lossy(&raw(&log_path(f, id)))
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|v| v["type"] == NOTE_VERSION_TYPE)
+            .collect()
+    }
+
+    fn operator() -> NoteActor {
+        NoteActor {
+            caller: None,
+            confirmed: false,
+        }
+    }
+
+    fn note(f: &Fx, id: &str, nid: &str) -> InboxNote {
+        f.svc
+            .notes(id)
+            .unwrap()
+            .0
+            .into_iter()
+            .find(|n| n.id == nid)
+            .unwrap_or_else(|| panic!("no note {nid}"))
+    }
+
+    fn add(f: &Fx, id: &str, note_type: &str, title: &str, body: &str) -> InboxNote {
+        let (_, lh) = f.svc.notes(id).unwrap();
+        f.svc
+            .add_note(id, &None, &lh, note_type, title, body, None)
+            .expect("add")
+            .0
+    }
+
+    fn replace_as(
+        f: &Fx,
+        id: &str,
+        nid: &str,
+        body: &str,
+        actor: &NoteActor,
+    ) -> Result<NoteWritten, InboxServiceError> {
+        let current = note(f, id, nid);
+        f.svc.update_note_as(
+            id,
+            actor,
+            nid,
+            &current.hash(),
+            NotePatch {
+                body: Some(body.to_string()),
+                ..Default::default()
+            },
+        )
+    }
+
+    fn replace(f: &Fx, id: &str, nid: &str, body: &str) -> Result<NoteWritten, InboxServiceError> {
+        replace_as(f, id, nid, body, &operator())
+    }
+
+    fn delete(f: &Fx, id: &str, nid: &str) -> Result<Vec<InboxNote>, InboxServiceError> {
+        let (_, lh) = f.svc.notes(id).unwrap();
+        f.svc.delete_note(id, &None, nid, &lh)
+    }
+
+    fn versions(f: &Fx, id: &str, nid: &str) -> Vec<(u32, NoteVersionKind)> {
+        f.svc
+            .note_versions(id, nid, None)
+            .expect("versions")
+            .versions
+            .iter()
+            .map(|v| (v.version, v.kind))
+            .collect()
+    }
+
+    fn body_hash_of(f: &Fx, id: &str) -> String {
+        match f.svc.get(id).unwrap().0 {
+            InboxDraftView::Parsed(d) => {
+                crate::domain::model::FileRevision::of_body(&d.body).body_hash
+            }
+            InboxDraftView::Raw { .. } => panic!("parsed"),
+        }
+    }
+
+    fn draft_body(f: &Fx, id: &str) -> String {
+        match f.svc.get(id).unwrap().0 {
+            InboxDraftView::Parsed(d) => d.body,
+            InboxDraftView::Raw { .. } => panic!("parsed"),
+        }
+    }
+
+    fn sha256_of(n: &InboxNote) -> String {
+        let mut h = Sha256::new();
+        h.update(n.note_type.as_bytes());
+        h.update(b"\n");
+        h.update(n.title.as_bytes());
+        h.update(b"\n");
+        h.update(n.body.as_bytes());
+        hex::encode(h.finalize())
+    }
+
+    fn fake_ssn() -> String {
+        format!("{}-{}-{}", "000", "00", "0000")
+    }
+
+    fn fake_token() -> String {
+        format!("ghp_{}", "TEST".repeat(10))
+    }
+
+    /// Writes `extra` into the draft without the pipeline: the test hook
+    /// for a note stored before the scan existed.
+    fn seed_legacy(f: &Fx, id: &str, extra: &[InboxNote]) {
+        let mut notes = f.svc.notes(id).unwrap().0;
+        notes.extend_from_slice(extra);
+        f.svc
+            .store()
+            .force_write_body(id, &render_notes(&notes))
+            .expect("seed");
+    }
+
+    fn legacy(nid: &str, body: &str) -> InboxNote {
+        InboxNote {
+            id: nid.to_string(),
+            note_type: "general".to_string(),
+            title: "Legacy".to_string(),
+            body: body.to_string(),
+        }
+    }
+
+    // TS-16: a failed note_version append aborts the write; the draft is
+    // byte-equal and no event is written.
+    #[test]
+    fn ts16_a_failed_append_aborts_the_write() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "one");
+        let (draft, log) = (raw(&draft_path(&f, &id)), raw(&log_path(&f, &id)));
+        f.svc.store().test_hooks().fail_next(Fault::AppendFails);
+        assert!(replace(&f, &id, &n.id, "two").is_err());
+        f.svc.store().test_hooks().fail_next(Fault::AppendFails);
+        assert!(delete(&f, &id, &n.id).is_err());
+        assert_eq!(raw(&draft_path(&f, &id)), draft, "draft byte-equal");
+        assert_eq!(raw(&log_path(&f, &id)), log, "no event");
+        assert_eq!(note(&f, &id, &n.id).body, "one");
+    }
+
+    // TS-16b: a draft write that fails after the append leaves only an
+    // uncommitted entry: never listed or fetchable, also after a restart;
+    // the retry commits as the next version, and a committed delete is
+    // listed. Covers replace, delete, delete of the last note `n1`, and a
+    // 2-note save_body (whole and partly appended).
+    #[test]
+    fn ts16b_uncommitted_entries_are_never_listed() {
+        #[derive(Clone, Copy, Debug)]
+        enum Op {
+            Replace,
+            Delete,
+            DeleteLast,
+            SaveBody(Fault),
+        }
+        for op in [
+            Op::Replace,
+            Op::Delete,
+            Op::DeleteLast,
+            Op::SaveBody(Fault::DraftWriteFails),
+            Op::SaveBody(Fault::PartialAppend),
+        ] {
+            let f = fixture();
+            let id = f.svc.create("Idea").unwrap().id;
+            let a = add(&f, &id, "general", "A", "alpha");
+            let b = add(&f, &id, "general", "B", "beta");
+            if let Op::DeleteLast = op {
+                delete(&f, &id, &a.id).unwrap();
+                delete(&f, &id, &b.id).unwrap();
+            }
+            let run = |f: &Fx| -> Result<(), InboxServiceError> {
+                match op {
+                    Op::Replace => replace(f, &id, &a.id, "alpha 2").map(|_| ()),
+                    Op::Delete => delete(f, &id, &a.id).map(|_| ()),
+                    Op::DeleteLast => delete(f, &id, "n1").map(|_| ()),
+                    Op::SaveBody(_) => {
+                        let mut notes = f.svc.notes(&id).unwrap().0;
+                        for n in notes.iter_mut().filter(|n| n.id != "n1") {
+                            n.body.push_str(" 2");
+                        }
+                        let hash = body_hash_of(f, &id);
+                        f.svc
+                            .save_body_as(&id, &operator(), &hash, &render_notes(&notes))
+                            .map(|_| ())
+                    }
+                }
+            };
+            // The recreated `n1` starts generation 2, so its first one is
+            // named explicitly.
+            let (target, generation) = match op {
+                Op::DeleteLast => ("n1".to_string(), Some(1)),
+                _ => (a.id.clone(), None),
+            };
+            let listed = |f: &Fx| -> Vec<(u32, NoteVersionKind)> {
+                f.svc
+                    .note_versions(&id, &target, generation)
+                    .map(|l| l.versions.iter().map(|v| (v.version, v.kind)).collect())
+                    .unwrap_or_default()
+            };
+            let before_versions = listed(&f);
+            let before_deleted = f.svc.deleted_notes(&id).unwrap();
+            let draft = raw(&draft_path(&f, &id));
+            let fault = match op {
+                Op::SaveBody(fault) => fault,
+                _ => Fault::DraftWriteFails,
+            };
+            let attempts = version_lines(&f, &id).len();
+            f.svc.store().test_hooks().fail_next(fault);
+            assert!(run(&f).is_err(), "{op:?}");
+            assert_eq!(raw(&draft_path(&f, &id)), draft, "{op:?}: draft unchanged");
+            assert!(
+                version_lines(&f, &id).len() > attempts,
+                "{op:?}: the attempt reached the log"
+            );
+
+            let f = restart(&f);
+            assert_eq!(listed(&f), before_versions, "{op:?}");
+            let next = before_versions.len() as u32 + 1;
+            assert!(
+                matches!(
+                    f.svc.note_version(&id, &target, generation, next),
+                    Err(InboxServiceError::VersionNotFound { .. })
+                ),
+                "{op:?}: the uncommitted entry is not fetchable"
+            );
+            assert_eq!(f.svc.deleted_notes(&id).unwrap(), before_deleted, "{op:?}");
+
+            run(&f).unwrap();
+            let after = listed(&f);
+            assert_eq!(after.len() as u32, next, "{op:?}: {after:?}");
+            assert_eq!(after.last().unwrap().0, next, "{op:?}: the next version");
+            if matches!(op, Op::Delete | Op::DeleteLast) {
+                let deleted = f.svc.deleted_notes(&id).unwrap();
+                assert!(
+                    deleted.iter().any(|d| d.note_id == target),
+                    "{op:?}: a committed delete is listed: {deleted:?}"
+                );
+            }
+            if let Op::SaveBody(_) = op {
+                assert_eq!(versions(&f, &id, &b.id).len(), 1, "{op:?}: both notes");
+            }
+        }
+    }
+
+    // TS-16c: a torn final line gets a newline before the next append; the
+    // torn line is skipped, the new event parses and numbering continues.
+    #[test]
+    fn ts16c_a_torn_tail_is_terminated_before_the_next_append() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "one");
+        replace(&f, &id, &n.id, "two").unwrap();
+        let torn = r#"{"schema_version":1,"type":"note_version","note_id":"#;
+        {
+            use std::io::Write;
+            let mut log = std::fs::OpenOptions::new()
+                .append(true)
+                .open(log_path(&f, &id))
+                .unwrap();
+            log.write_all(torn.as_bytes()).unwrap();
+        }
+        replace(&f, &id, &n.id, "three").unwrap();
+        let text = String::from_utf8(raw(&log_path(&f, &id))).unwrap();
+        assert!(text.contains(&format!("{torn}\n")), "newline added first");
+        let last = text.lines().last().unwrap();
+        let v: serde_json::Value = serde_json::from_str(last).expect("new event parses");
+        assert_eq!(v["type"], NOTE_VERSION_TYPE);
+        assert_eq!(
+            versions(&f, &id, &n.id),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Replaced)
+            ]
+        );
+        assert_eq!(
+            f.svc
+                .note_version(&id, &n.id, None, 2)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some("two")
+        );
+    }
+
+    // TS-17: a diagram and a text note, each replaced twice by different
+    // callers: versions 1 and 2 hold the prior bodies and the actor; the
+    // SHA-1 is the audit's hash_before and the SHA-256 is over the same
+    // bytes.
+    #[test]
+    fn ts17_versions_hold_prior_bodies_and_the_actor() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let renamed = |s: &str| MINIMAL.replacen("Review request", s, 1);
+        for (note_type, first, second, third) in [
+            (
+                "diagram",
+                MINIMAL.to_string(),
+                renamed("Check"),
+                renamed("Approve"),
+            ),
+            (
+                "general",
+                "one".to_string(),
+                "two".to_string(),
+                "three".to_string(),
+            ),
+        ] {
+            let n = add(&f, &id, note_type, "Flow", &first);
+            let mut prior = vec![note(&f, &id, &n.id)];
+            for (caller, body) in [("ui", &second), ("cli", &third)] {
+                let actor = NoteActor {
+                    caller: Some(caller.to_string()),
+                    confirmed: false,
+                };
+                replace_as(&f, &id, &n.id, body, &actor).expect("replace");
+                prior.push(note(&f, &id, &n.id));
+            }
+            let listed = f.svc.note_versions(&id, &n.id, None).unwrap().versions;
+            assert_eq!(listed.len(), 2, "{note_type}");
+            let audits: Vec<AuditRecord> = f
+                .audit
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| {
+                    r.action == "inbox.note.updated" && r.note_id.as_deref() == Some(n.id.as_str())
+                })
+                .cloned()
+                .collect();
+            for (i, caller) in ["ui", "cli"].iter().enumerate() {
+                let v = &listed[i];
+                assert_eq!(v.version, i as u32 + 1);
+                assert_eq!(v.kind, NoteVersionKind::Replaced);
+                assert_eq!(v.caller.as_deref(), Some(*caller));
+                assert_eq!(v.author, AuthorKind::Operator);
+                assert_eq!(v.note_hash, prior[i].hash());
+                assert_eq!(
+                    v.note_hash.as_str(),
+                    audits[i].hash_before.as_deref().unwrap()
+                );
+                assert_eq!(v.sha256, sha256_of(&prior[i]));
+                assert_eq!(v.bytes, prior[i].body.len());
+                let fetched = f.svc.note_version(&id, &n.id, None, v.version).unwrap();
+                assert_eq!(fetched.body.as_deref(), Some(prior[i].body.as_str()));
+                assert_eq!(fetched.note_type, note_type);
+            }
+        }
+    }
+
+    // TS-18a: a replace refused by a stale hash, by validation or by the
+    // scan writes no event.
+    #[test]
+    fn ts18a_a_refused_replace_writes_no_event() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let d = add(&f, &id, "diagram", "Flow", MINIMAL);
+        let t = add(&f, &id, "general", "T", "text");
+        let log = raw(&log_path(&f, &id));
+        let stale = f.svc.update_note_as(
+            &id,
+            &operator(),
+            &t.id,
+            "0000000000000000000000000000000000000000",
+            NotePatch {
+                body: Some("new".into()),
+                ..Default::default()
+            },
+        );
+        assert!(matches!(
+            stale,
+            Err(InboxServiceError::Store(
+                InboxStoreError::NoteConflict { .. }
+            ))
+        ));
+        let invalid = replace(&f, &id, &d.id, "<bpmn:definitions");
+        assert!(
+            matches!(invalid, Err(InboxServiceError::Rejected { .. })),
+            "{invalid:?}"
+        );
+        let sensitive = replace(&f, &id, &t.id, &format!("patient {}", fake_ssn()));
+        assert!(
+            matches!(sensitive, Err(InboxServiceError::Sensitive { .. })),
+            "{sensitive:?}"
+        );
+        let retyped = f.svc.update_note_as(
+            &id,
+            &operator(),
+            &t.id,
+            &t.hash(),
+            NotePatch {
+                note_type: Some("diagram".into()),
+                ..Default::default()
+            },
+        );
+        assert!(
+            matches!(retyped, Err(InboxServiceError::Rejected { .. })),
+            "{retyped:?}"
+        );
+        assert_eq!(raw(&log_path(&f, &id)), log, "events.jsonl byte-equal");
+    }
+
+    // TS-18: versions 1..3: the list gives metadata only, a fetch gives one
+    // body, an unknown version is not found, and the latest is unchanged.
+    #[test]
+    fn ts18_the_list_is_metadata_and_a_fetch_is_one_body() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "v0");
+        for b in ["v1", "v2", "v3"] {
+            replace(&f, &id, &n.id, b).unwrap();
+        }
+        let latest = note(&f, &id, &n.id);
+        let listed = f.svc.note_versions(&id, &n.id, None).unwrap();
+        assert_eq!(
+            listed
+                .versions
+                .iter()
+                .map(|v| v.version)
+                .collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        let wire = serde_json::to_value(&listed.versions).unwrap();
+        assert!(!wire.to_string().contains("\"body\""), "{wire}");
+        assert_eq!(
+            f.svc
+                .note_version(&id, &n.id, None, 2)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some("v1")
+        );
+        assert!(matches!(
+            f.svc.note_version(&id, &n.id, None, 9),
+            Err(InboxServiceError::VersionNotFound { .. })
+        ));
+        assert!(matches!(
+            f.svc.note_versions(&id, "zz99", None),
+            Err(InboxServiceError::Store(
+                InboxStoreError::NoteNotFound { .. }
+            ))
+        ));
+        assert_eq!(note(&f, &id, &n.id), latest, "reads change nothing");
+    }
+
+    // TS-18b: deleting a note with 2 versions writes a final `deleted`
+    // version; versions stay listed and fetchable and the note is in the
+    // deleted list until the item is deleted, which removes the log.
+    #[test]
+    fn ts18b_a_deleted_note_keeps_its_history_until_the_item_goes() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "Gone", "v0");
+        replace(&f, &id, &n.id, "v1").unwrap();
+        replace(&f, &id, &n.id, "v2").unwrap();
+        delete(&f, &id, &n.id).unwrap();
+        assert_eq!(
+            versions(&f, &id, &n.id),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Replaced),
+                (3, NoteVersionKind::Deleted)
+            ]
+        );
+        assert_eq!(
+            f.svc
+                .note_version(&id, &n.id, None, 3)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some("v2"),
+            "delete records the final body"
+        );
+        let deleted = f.svc.deleted_notes(&id).unwrap();
+        assert_eq!(deleted.len(), 1, "{deleted:?}");
+        assert_eq!(deleted[0].note_id, n.id);
+        assert_eq!(deleted[0].generation, 1);
+        assert_eq!(deleted[0].title, "Gone");
+        assert!(
+            !draft_body(&f, &id).contains("v2"),
+            "the draft holds latest notes only"
+        );
+
+        f.svc.delete(&id, true).unwrap();
+        assert!(!log_path(&f, &id).exists(), "events.jsonl removed");
+        assert!(f.svc.note_versions(&id, &n.id, None).is_err());
+        assert!(f.svc.deleted_notes(&id).is_err());
+    }
+
+    // TS-22: re-saving identical bytes is a no-op: no event, no draft write.
+    #[test]
+    fn ts22_an_identical_resave_is_a_noop() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "diagram", "Flow", MINIMAL);
+        let t = add(&f, &id, "general", "T", "text  \n");
+        let (draft, log) = (raw(&draft_path(&f, &id)), raw(&log_path(&f, &id)));
+        let writes = f.svc.store().test_hooks().draft_writes();
+        let crlf = MINIMAL.replace('\n', "\r\n");
+        let same = replace(&f, &id, &n.id, &crlf).expect("same bytes after LF");
+        assert_eq!(same.note, n);
+        replace(&f, &id, &t.id, "text  \n").unwrap();
+        f.svc
+            .update_note_as(
+                &id,
+                &operator(),
+                &t.id,
+                &t.hash(),
+                NotePatch {
+                    note_type: Some("general".into()),
+                    title: Some("T".into()),
+                    body: None,
+                },
+            )
+            .unwrap();
+        f.svc
+            .save_body_as(
+                &id,
+                &operator(),
+                &body_hash_of(&f, &id),
+                &draft_body(&f, &id),
+            )
+            .unwrap();
+        assert_eq!(raw(&draft_path(&f, &id)), draft, "no draft write");
+        assert_eq!(raw(&log_path(&f, &id)), log, "no event");
+        assert_eq!(f.svc.store().test_hooks().draft_writes(), writes);
+    }
+
+    // TS-65: a whole-body save that changes a text note and a diagram runs
+    // the pipeline on each changed note and versions each change in one
+    // draft write; an invalid diagram refuses the whole save; an unchanged
+    // legacy note that would hit the scan does not block.
+    #[test]
+    fn ts65_a_whole_body_save_versions_each_changed_note() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let t = add(&f, &id, "general", "T", "text");
+        let d = add(&f, &id, "diagram", "Flow", MINIMAL);
+        seed_legacy(&f, &id, &[legacy("ll11", &format!("old {}", fake_ssn()))]);
+        let edit = |text: &str, xml: &str| {
+            let mut notes = f.svc.notes(&id).unwrap().0;
+            for n in notes.iter_mut() {
+                if n.id == t.id {
+                    n.body = text.to_string();
+                }
+                if n.id == d.id {
+                    n.body = xml.to_string();
+                }
+            }
+            render_notes(&notes)
+        };
+
+        let (draft, log) = (raw(&draft_path(&f, &id)), raw(&log_path(&f, &id)));
+        let bad = edit(
+            "text 2",
+            &MINIMAL.replacen("</bpmn:process>", "<bpmn:frobnicate/></bpmn:process>", 1),
+        );
+        let refused = f
+            .svc
+            .save_body_as(&id, &operator(), &body_hash_of(&f, &id), &bad);
+        match refused {
+            Err(InboxServiceError::Rejected { note_id, .. }) => {
+                assert_eq!(note_id.as_deref(), Some(d.id.as_str()))
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            raw(&draft_path(&f, &id)),
+            draft,
+            "draft byte-equal on refusal"
+        );
+        assert_eq!(raw(&log_path(&f, &id)), log);
+
+        let writes = f.svc.store().test_hooks().draft_writes();
+        let good = edit("text 2", &MINIMAL.replacen("Review request", "Check", 1));
+        f.svc
+            .save_body_as(&id, &operator(), &body_hash_of(&f, &id), &good)
+            .expect("the legacy note does not block");
+        assert_eq!(
+            f.svc.store().test_hooks().draft_writes(),
+            writes + 1,
+            "one draft write"
+        );
+        let lines = version_lines(&f, &id);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[0]["write_id"], lines[1]["write_id"], "one write");
+        let ids: Vec<&str> = lines.iter().filter_map(|l| l["note_id"].as_str()).collect();
+        assert!(
+            ids.contains(&t.id.as_str()) && ids.contains(&d.id.as_str()),
+            "{ids:?}"
+        );
+        assert_eq!(
+            versions(&f, &id, "ll11"),
+            [],
+            "the unchanged note has no version"
+        );
+    }
+
+    // TS-72: legacy notes holding a secret are replaced and deleted without
+    // copying the secret into history (`withheld`); an operator-confirmed
+    // write records `sensitive_confirmed` and the category on its event.
+    #[test]
+    fn ts72_withheld_and_confirmed_versions() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let secret = fake_token();
+        seed_legacy(
+            &f,
+            &id,
+            &[
+                legacy("ll11", &format!("key {secret}")),
+                legacy("ll22", &format!("also {secret}")),
+            ],
+        );
+        let seeded = note(&f, &id, "ll11");
+        replace(&f, &id, "ll11", "clean").expect("cleanup is never blocked");
+        delete(&f, &id, "ll22").expect("cleanup is never blocked");
+        for nid in ["ll11", "ll22"] {
+            let listed = f.svc.note_versions(&id, nid, None).unwrap().versions;
+            assert_eq!(listed.len(), 1, "{nid}");
+            assert!(listed[0].withheld, "{nid}: the list shows the marker");
+            let fetched = f.svc.note_version(&id, nid, None, 1).unwrap();
+            assert_eq!(fetched.body, None, "{nid}: no body");
+            assert!(!fetched.view.note_hash.is_empty() && !fetched.view.sha256.is_empty());
+        }
+        assert_eq!(
+            f.svc
+                .note_version(&id, "ll11", None, 1)
+                .unwrap()
+                .view
+                .note_hash,
+            seeded.hash()
+        );
+        let text = String::from_utf8_lossy(&raw(&log_path(&f, &id))).to_string();
+        assert!(
+            !text.contains(&secret),
+            "raw events.jsonl lacks the legacy secret"
+        );
+        assert!(version_lines(&f, &id).iter().all(|l| l["withheld"] == true));
+
+        let c = add(&f, &id, "general", "C", "clean before");
+        let ssn = fake_ssn();
+        let confirmed = NoteActor {
+            caller: None,
+            confirmed: true,
+        };
+        let written = replace_as(&f, &id, &c.id, &format!("patient {ssn}"), &confirmed).unwrap();
+        assert!(!written.findings.is_empty());
+        let lines = version_lines(&f, &id);
+        let event = lines.last().unwrap();
+        assert_eq!(event["note_id"], c.id.as_str());
+        assert_eq!(event["sensitive_confirmed"], true, "{event}");
+        assert_eq!(
+            event["sensitive_categories"],
+            serde_json::json!(["likely_phi"]),
+            "{event}"
+        );
+        assert!(!event.to_string().contains(&ssn), "never the matched text");
+        // The confirmed body stays in history when it is superseded (Q7).
+        replace(&f, &id, &c.id, "clean after").unwrap();
+        let v2 = f.svc.note_version(&id, &c.id, None, 2).unwrap();
+        assert!(!v2.view.withheld);
+        assert_eq!(v2.body, Some(format!("patient {ssn}")));
+    }
+
+    fn confirming() -> NoteActor {
+        NoteActor {
+            caller: None,
+            confirmed: true,
+        }
+    }
+
+    /// A version read as the routes serialise it.
+    fn as_json<T: serde::Serialize>(v: &T) -> serde_json::Value {
+        serde_json::to_value(v).expect("serialises")
+    }
+
+    // TS-78: a confirmed add writes a version marker (note id, sha256 of
+    // the confirmed content, category, actor, time; no body) in the same
+    // commit as the draft. It is not a version and folds skip it. When the
+    // note is replaced, its body is kept with identical bytes.
+    #[test]
+    fn ts78_a_confirmed_add_keeps_its_body_when_replaced() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let events_before = f.svc.store().read_events(&id).unwrap();
+        let ssn = fake_ssn();
+        let body = format!("patient {ssn}\n\n  indented   line\ttab");
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        let written = f
+            .svc
+            .add_note_as(&id, &confirming(), &lh, "general", "Intake", &body, None)
+            .expect("the operator confirms the add");
+        assert!(!written.findings.is_empty(), "the add hit the scan");
+        let added = written.note;
+        assert_eq!(added.body, body, "stored as sent");
+
+        let lines = version_lines(&f, &id);
+        assert_eq!(lines.len(), 1, "one marker: {lines:?}");
+        let marker = &lines[0];
+        assert_eq!(marker["kind"], "confirmed", "{marker}");
+        assert_eq!(marker["note_id"], added.id.as_str(), "{marker}");
+        assert_eq!(marker["sha256"], sha256_of(&added), "{marker}");
+        assert_eq!(marker["confirmed_sha256"], sha256_of(&added), "{marker}");
+        assert_eq!(
+            marker["sensitive_categories"],
+            serde_json::json!(["likely_phi"]),
+            "{marker}"
+        );
+        assert_eq!(marker["author"], "operator", "{marker}");
+        assert!(marker["ts"].is_string(), "{marker}");
+        assert!(marker.get("body").is_none(), "no body: {marker}");
+        assert!(!marker.to_string().contains(&ssn), "never the text");
+        let write_id = marker["write_id"].as_str().expect("a write id");
+        let draft = String::from_utf8_lossy(&raw(&draft_path(&f, &id))).to_string();
+        assert!(
+            draft.contains(write_id),
+            "the marker is committed with the draft"
+        );
+        assert_eq!(
+            versions(&f, &id, &added.id),
+            [],
+            "a marker is not a version"
+        );
+        assert_eq!(
+            f.svc.store().read_events(&id).unwrap(),
+            events_before,
+            "folds skip the marker (TS-38)"
+        );
+
+        replace(&f, &id, &added.id, "clean").expect("replace");
+        assert_eq!(
+            versions(&f, &id, &added.id),
+            [(1, NoteVersionKind::Replaced)],
+            "numbering starts at 1"
+        );
+        let f = restart(&f);
+        let v1 = f.svc.note_version(&id, &added.id, None, 1).unwrap();
+        assert!(!v1.view.withheld, "the confirmed body is kept");
+        assert_eq!(
+            v1.body.as_deref().map(str::as_bytes),
+            Some(body.as_bytes()),
+            "identical bytes"
+        );
+        assert_eq!(v1.view.sha256, sha256_of(&added));
+        assert_eq!(v1.view.note_hash, added.hash());
+    }
+
+    // TS-78 (commit chain, TS-16b): a marker appended by an add whose draft
+    // write failed is not committed, so it confirms nothing.
+    #[test]
+    fn ts78_an_uncommitted_confirmation_marker_does_not_count() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let body = format!("patient {}", fake_ssn());
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        f.svc.store().test_hooks().fail_next(Fault::DraftWriteFails);
+        assert!(
+            f.svc
+                .add_note_as(&id, &confirming(), &lh, "general", "Intake", &body, None)
+                .is_err()
+        );
+        let lines = version_lines(&f, &id);
+        assert_eq!(lines.len(), 1, "the marker reached the log: {lines:?}");
+        let nid = lines[0]["note_id"].as_str().unwrap().to_string();
+
+        // The same content arrives without the pipeline under that id.
+        let f = restart(&f);
+        seed_legacy(
+            &f,
+            &id,
+            &[InboxNote {
+                id: nid.clone(),
+                note_type: "general".to_string(),
+                title: "Intake".to_string(),
+                body: body.clone(),
+            }],
+        );
+        replace(&f, &id, &nid, "clean").expect("cleanup is never blocked");
+        assert_eq!(versions(&f, &id, &nid), [(1, NoteVersionKind::Replaced)]);
+        let v1 = f.svc.note_version(&id, &nid, None, 1).unwrap();
+        assert!(v1.view.withheld, "an uncommitted marker confirms nothing");
+        assert_eq!(v1.body, None);
+    }
+
+    // TS-78 (whole-body save): a note a confirmed save adds gets its marker
+    // under the save's one write id, and is kept when replaced.
+    #[test]
+    fn ts78_a_note_added_by_a_confirmed_save_is_kept_when_replaced() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let mut notes = f.svc.notes(&id).unwrap().0;
+        let added = InboxNote {
+            id: "nn22".to_string(),
+            note_type: "general".to_string(),
+            title: "Intake".to_string(),
+            body: format!("patient {}", fake_ssn()),
+        };
+        notes.push(added.clone());
+        let hash = body_hash_of(&f, &id);
+        f.svc
+            .save_body_as(&id, &confirming(), &hash, &render_notes(&notes))
+            .expect("the operator confirms the save");
+        let lines = version_lines(&f, &id);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0]["kind"], "confirmed");
+        assert_eq!(lines[0]["confirmed_sha256"], sha256_of(&added));
+        replace(&f, &id, "nn22", "clean").unwrap();
+        let v1 = f.svc.note_version(&id, "nn22", None, 1).unwrap();
+        assert_eq!(v1.body.as_deref(), Some(added.body.as_str()));
+    }
+
+    // TS-79: a confirmed replace records the sha256 of the content the
+    // operator confirmed; when later replaces supersede it, that body stays
+    // retrievable.
+    #[test]
+    fn ts79_a_confirmed_replace_keeps_its_body_through_later_replaces() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let c = add(&f, &id, "general", "C", "clean before");
+        let ssn = fake_ssn();
+        replace_as(&f, &id, &c.id, &format!("patient {ssn}"), &confirming()).unwrap();
+        let confirmed = note(&f, &id, &c.id);
+        let event = version_lines(&f, &id).pop().unwrap();
+        assert_eq!(
+            event["confirmed_sha256"],
+            sha256_of(&confirmed),
+            "the confirmed content's sha256: {event}"
+        );
+        replace(&f, &id, &c.id, "clean after").unwrap();
+        replace(&f, &id, &c.id, "clean again").unwrap();
+        assert_eq!(
+            versions(&f, &id, &c.id),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Replaced),
+                (3, NoteVersionKind::Replaced)
+            ]
+        );
+        let v2 = f.svc.note_version(&id, &c.id, None, 2).unwrap();
+        assert!(!v2.view.withheld);
+        assert_eq!(v2.body.as_deref(), Some(confirmed.body.as_str()));
+        assert_eq!(v2.view.sha256, sha256_of(&confirmed));
+        assert_eq!(as_json(&v2)["status"], "kept", "{}", as_json(&v2));
+    }
+
+    // TS-80: a body that hits the scan and was never confirmed is withheld
+    // when replaced: its event keeps the number, note id, hashes, actor,
+    // time and a reason, but no body. The list marks it, the fetch says
+    // so, and the numbers stay contiguous.
+    #[test]
+    fn ts80_an_unconfirmed_hit_is_withheld_and_numbering_stays_contiguous() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "N", "one");
+        replace(&f, &id, &n.id, "two").unwrap();
+        // The secret arrives without the pipeline (an external editor).
+        let secret = fake_token();
+        let mut notes = f.svc.notes(&id).unwrap().0;
+        for m in notes.iter_mut().filter(|m| m.id == n.id) {
+            m.body = format!("key {secret}");
+        }
+        f.svc
+            .store()
+            .force_write_body(&id, &render_notes(&notes))
+            .unwrap();
+        let unconfirmed = note(&f, &id, &n.id);
+        replace(&f, &id, &n.id, "three").expect("cleanup is never blocked");
+        replace(&f, &id, &n.id, "four").unwrap();
+
+        assert_eq!(
+            versions(&f, &id, &n.id),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Replaced),
+                (3, NoteVersionKind::Replaced),
+                (4, NoteVersionKind::Replaced)
+            ],
+            "contiguous"
+        );
+        let listed = f.svc.note_versions(&id, &n.id, None).unwrap().versions;
+        let flags: Vec<bool> = listed.iter().map(|v| v.withheld).collect();
+        assert_eq!(flags, [false, false, true, false]);
+        let rows = as_json(&listed);
+        assert_eq!(rows[2]["withheld_reason"], "sensitive_content", "{rows}");
+        assert!(rows[3]["withheld_reason"].is_null(), "{rows}");
+
+        let v3 = f.svc.note_version(&id, &n.id, None, 3).unwrap();
+        assert_eq!(v3.body, None, "no body");
+        assert_eq!(v3.view.sha256, sha256_of(&unconfirmed));
+        assert_eq!(v3.view.note_hash, unconfirmed.hash());
+        let fetched = as_json(&v3);
+        assert_eq!(fetched["status"], "withheld", "{fetched}");
+        assert_eq!(fetched["withheld_reason"], "sensitive_content", "{fetched}");
+        let v4 = f.svc.note_version(&id, &n.id, None, 4).unwrap();
+        assert_eq!(v4.body.as_deref(), Some("three"));
+        assert_eq!(as_json(&v4)["status"], "kept");
+
+        let event = version_lines(&f, &id)
+            .into_iter()
+            .find(|l| l["note_id"] == n.id.as_str() && l["version"] == 3)
+            .expect("the withheld version's event");
+        assert_eq!(event["withheld"], true, "{event}");
+        assert_eq!(event["withheld_reason"], "sensitive_content", "{event}");
+        assert_eq!(event["sha256"], sha256_of(&unconfirmed), "{event}");
+        assert!(event["ts"].is_string() && event["author"] == "operator");
+        assert!(event.get("body").is_none(), "{event}");
+        let text = String::from_utf8_lossy(&raw(&log_path(&f, &id))).to_string();
+        assert!(!text.contains(&secret), "raw log lacks the secret");
+    }
+
+    // TS-81: a confirmation covers only the bytes saved under it. Different
+    // sensitive bytes on the same note, or the same bytes on another note,
+    // are withheld; the confirmed content itself is kept.
+    #[test]
+    fn ts81_a_confirmation_that_does_not_match_the_saved_body_has_no_effect() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let c = add(&f, &id, "general", "C", "clean");
+        let ssn = fake_ssn();
+        replace_as(&f, &id, &c.id, &format!("patient {ssn}"), &confirming()).unwrap();
+        let confirmed = note(&f, &id, &c.id);
+        // Other sensitive bytes on the same note, and the confirmed bytes
+        // on another note, arrive without the pipeline.
+        let mut notes = f.svc.notes(&id).unwrap().0;
+        for m in notes.iter_mut().filter(|m| m.id == c.id) {
+            m.body = format!("patient {ssn} and more");
+        }
+        notes.push(InboxNote {
+            id: "ll33".to_string(),
+            ..confirmed.clone()
+        });
+        f.svc
+            .store()
+            .force_write_body(&id, &render_notes(&notes))
+            .unwrap();
+        replace(&f, &id, &c.id, "clean again").expect("cleanup is never blocked");
+        replace(&f, &id, "ll33", "clean too").expect("cleanup is never blocked");
+
+        let v2 = f.svc.note_version(&id, &c.id, None, 2).unwrap();
+        assert_eq!(
+            v2.body.as_deref(),
+            Some(confirmed.body.as_str()),
+            "the confirmed bytes are kept"
+        );
+        let v3 = f.svc.note_version(&id, &c.id, None, 3).unwrap();
+        assert!(v3.view.withheld, "other bytes are not covered");
+        assert_eq!(v3.body, None);
+        let other = f.svc.note_version(&id, "ll33", None, 1).unwrap();
+        assert!(other.view.withheld, "another note is not covered");
+        assert_eq!(other.body, None);
+    }
+
+    // TS-73: deleting the last default note `n1` ends its generation and the
+    // recreated `n1` starts the next; legacy ids `deleted` and `diagram`
+    // version like any other note.
+    #[test]
+    fn ts73_generations_keep_reused_ids_apart() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        f.svc
+            .update_note_as(
+                &id,
+                &operator(),
+                "n1",
+                &note(&f, &id, "n1").hash(),
+                NotePatch {
+                    body: Some("first".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let _ = lh;
+        delete(&f, &id, "n1").unwrap();
+        assert_eq!(note(&f, &id, "n1").body, "", "n1 is recreated");
+        replace(&f, &id, "n1", "second").unwrap();
+        let current = f.svc.note_versions(&id, "n1", None).unwrap();
+        assert_eq!(current.generation, 2);
+        assert_eq!(
+            current
+                .versions
+                .iter()
+                .map(|v| (v.version, v.kind))
+                .collect::<Vec<_>>(),
+            [(1, NoteVersionKind::Replaced)]
+        );
+        assert_eq!(
+            f.svc
+                .note_version(&id, "n1", None, 1)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some(""),
+            "generation 2 starts from the recreated empty note"
+        );
+        let first_gen = f.svc.note_versions(&id, "n1", Some(1)).unwrap();
+        assert_eq!(
+            first_gen
+                .versions
+                .iter()
+                .map(|v| (v.version, v.kind))
+                .collect::<Vec<_>>(),
+            [
+                (1, NoteVersionKind::Replaced),
+                (2, NoteVersionKind::Deleted)
+            ]
+        );
+        assert_eq!(
+            f.svc
+                .note_version(&id, "n1", Some(1), 2)
+                .unwrap()
+                .body
+                .as_deref(),
+            Some("first")
+        );
+        delete(&f, &id, "n1").unwrap();
+        let deleted: Vec<(String, u32)> = f
+            .svc
+            .deleted_notes(&id)
+            .unwrap()
+            .into_iter()
+            .map(|d| (d.note_id, d.generation))
+            .collect();
+        assert_eq!(deleted, [("n1".to_string(), 1), ("n1".to_string(), 2)]);
+
+        seed_legacy(&f, &id, &[legacy("deleted", "d0"), legacy("diagram", "g0")]);
+        for nid in ["deleted", "diagram"] {
+            replace(&f, &id, nid, &format!("{nid} 1")).unwrap();
+            assert_eq!(
+                versions(&f, &id, nid),
+                [(1, NoteVersionKind::Replaced)],
+                "{nid}"
+            );
+        }
+        assert_eq!(
+            f.svc.deleted_notes(&id).unwrap().len(),
+            2,
+            "legacy ids are not deletions"
+        );
+    }
+
+    // TS-77: a version list read during a concurrent replace waits for the
+    // write and sees one consistent state; a same-content write is a no-op.
+    #[test]
+    fn ts77_a_read_during_a_replace_sees_one_state() {
+        let f = Arc::new(fixture());
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "one");
+        let inside = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let (i2, r2) = (inside.clone(), release.clone());
+        f.svc.store().test_hooks().on_commit(move || {
+            i2.wait();
+            r2.wait();
+        });
+        let writer = {
+            let (f, id, nid) = (f.clone(), id.clone(), n.id.clone());
+            std::thread::spawn(move || replace(&f, &id, &nid, "two").map(|_| ()))
+        };
+        inside.wait();
+        let reader = {
+            let (f, id, nid) = (f.clone(), id.clone(), n.id.clone());
+            std::thread::spawn(move || f.svc.note_versions(&id, &nid, None))
+        };
+        release.wait();
+        writer.join().unwrap().unwrap();
+        let seen = reader.join().unwrap().unwrap();
+        assert_eq!(seen.versions.len(), 1, "the read waited for the commit");
+        assert_eq!(
+            seen.current_hash.as_deref(),
+            Some(note(&f, &id, &n.id).hash().as_str())
+        );
+        assert_eq!(seen.versions[0].note_hash, n.hash());
+
+        let log = raw(&log_path(&f, &id));
+        replace(&f, &id, &n.id, "two").unwrap();
+        assert_eq!(
+            raw(&log_path(&f, &id)),
+            log,
+            "a same-content write adds no event"
+        );
+    }
+
+    // The list hash is unchanged by reads (guards the read path's lock).
+    #[test]
+    fn version_reads_do_not_write() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let n = add(&f, &id, "general", "T", "one");
+        replace(&f, &id, &n.id, "two").unwrap();
+        let (draft, log) = (raw(&draft_path(&f, &id)), raw(&log_path(&f, &id)));
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        let _ = f.svc.note_versions(&id, &n.id, None).unwrap();
+        let _ = f.svc.note_version(&id, &n.id, None, 1).unwrap();
+        let _ = f.svc.deleted_notes(&id).unwrap();
+        assert_eq!(raw(&draft_path(&f, &id)), draft);
+        assert_eq!(raw(&log_path(&f, &id)), log);
+        assert_eq!(f.svc.notes(&id).unwrap().1, lh);
+        let _ = list_hash;
+    }
+
+    // phase-4 carry-over: a diagram over 16 KiB and up to MAX_DIAGRAM_BYTES
+    // is stored; text notes keep the 16 KiB cap.
+    #[test]
+    fn the_body_cap_is_type_aware() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let open = "<bpmn:documentation>";
+        let big = MINIMAL.replacen(
+            "<bpmn:startEvent id=\"Start_1\" name=\"Request received\">",
+            &format!(
+                "<bpmn:startEvent id=\"Start_1\" name=\"Request received\">{open}{}</bpmn:documentation>",
+                "x".repeat(40 * 1024)
+            ),
+            1,
+        );
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        f.svc
+            .add_note(&id, &None, &lh, "diagram", "Big", &big, None)
+            .expect("a 40 KiB diagram is stored");
+        let (_, lh) = f.svc.notes(&id).unwrap();
+        let text = f.svc.add_note(
+            &id,
+            &None,
+            &lh,
+            "general",
+            "Big",
+            &"x".repeat(17 * 1024),
+            None,
+        );
+        assert!(
+            matches!(text, Err(InboxServiceError::TooLarge { .. })),
+            "{text:?}"
         );
     }
 }

@@ -4,6 +4,7 @@ pub mod agents_ui;
 pub mod archive_service;
 pub mod auto_name_service;
 pub mod auto_pull_service;
+pub mod brief;
 pub mod claude_conversation_service;
 pub mod codex_conversation_service;
 pub mod config_view;
@@ -29,3 +30,8 @@ pub mod snapshot;
 pub mod tab_logic;
 pub mod task_graph;
 pub mod worktree_service;
+
+#[cfg(test)]
+mod admission_tests;
+#[cfg(test)]
+mod brief_tests;

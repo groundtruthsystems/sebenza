@@ -650,6 +650,10 @@ pub fn failure_for(err: &RoleJobError, job: Option<&SolutionJob>) -> JobFailure 
         RoleJobError::PromptTooLarge => format!(
             "The {who}'s prompt is over the {MAX_PROMPT_BYTES}-byte limit, so it was not sent."
         ),
+        RoleJobError::StaleReply(why) => {
+            format!("The {who}'s reply was not used, because {why}.")
+        }
+        RoleJobError::BudgetExceeded(e) => format!("The {who} was not run: {e}."),
     };
     JobFailure {
         code: err.code().to_string(),
@@ -712,6 +716,13 @@ fn hint_for(err: &RoleJobError, detail: Option<&RunDetail>, agent: &str) -> Opti
         RoleJobError::PromptTooLarge => Some(
             "Shorten the notes or documents the prompt carries, then retry.".into(),
         ),
+        RoleJobError::StaleReply(_) => Some(
+            "The solution changed while the agent worked. Run the step again on the current documents.".into(),
+        ),
+        RoleJobError::BudgetExceeded(e) => Some(format!(
+            "Shorten or remove notes or documents, or raise the {}'s context_window in the factory settings, then retry.",
+            e.role
+        )),
         RoleJobError::AgentFailed(_) => match detail {
             Some(d) if d.signal == Some(9) && !d.timed_out => Some(
                 "The CLI was killed from outside the daemon, often because the machine ran out of memory. Retry.".into(),

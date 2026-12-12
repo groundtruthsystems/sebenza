@@ -1,12 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Btn from "./Btn";
+import DeletedNotes from "./diagram/bpmn/DeletedNotes";
+import FailureNotice from "./diagram/bpmn/FailureNotice";
+import LazyBpmnEditor from "./diagram/bpmn/LazyBpmnEditor";
+import LazyBpmnViewer from "./diagram/bpmn/LazyBpmnViewer";
+import NoteVersions from "./diagram/bpmn/NoteVersions";
+import { useNoteWrite } from "./diagram/bpmn/noteWrites";
+import SensitiveConfirm from "./diagram/bpmn/SensitiveConfirm";
 import MarkdownEditor from "./MarkdownEditor";
 import PhiNotice from "./PhiNotice";
 import {
   addInboxNote,
   deleteInboxNote,
   reorderInboxNotes,
-  updateInboxNote,
   type InboxNote,
   type NoteWriteOutcome,
 } from "./api";
@@ -19,6 +25,9 @@ export const NOTE_TYPES: { type: string; label: string }[] = [
   { type: "context", label: "Context" },
   { type: "constraints", label: "Constraints" },
 ];
+
+/** The note type whose body is BPMN 2.0 XML. */
+export const DIAGRAM_NOTE_TYPE = "diagram";
 
 const labelFor = (type: string) => NOTE_TYPES.find((t) => t.type === type)?.label ?? type;
 
@@ -65,6 +74,7 @@ export function NoteAdder({
   const [title, setTitle] = useState("Acceptance Criteria");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [drawing, setDrawing] = useState(false);
 
   const add = async () => {
     if (!title.trim()) return;
@@ -87,72 +97,193 @@ export function NoteAdder({
   };
 
   return (
-    <form
-      className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-edge bg-sidebar text-xs"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void add();
-      }}
-    >
-      <select
-        aria-label="New note type"
-        className="h-7 rounded-md border border-edge bg-surface px-2"
-        value={type}
-        onChange={(e) => {
-          const next = e.currentTarget.value;
-          // Keep the title in step while it is still the previous default.
-          if (!title.trim() || title === labelFor(type)) setTitle(labelFor(next));
-          setType(next);
+    <>
+      <form
+        className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-edge bg-sidebar text-xs"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add();
         }}
-        disabled={busy}
       >
-        {NOTE_TYPES.map((t) => (
-          <option key={t.type} value={t.type}>
-            {t.label}
-          </option>
-        ))}
-      </select>
-      <input
-        aria-label="New note title"
-        className="h-7 flex-1 min-w-32 rounded-md border border-edge bg-surface px-2"
-        value={title}
-        maxLength={120}
-        onChange={(e) => setTitle(e.currentTarget.value)}
-        disabled={busy}
-      />
-      <Btn type="submit" small variant="accent-outline" disabled={busy || !title.trim()}>
-        Add note
-      </Btn>
-      <PhiNotice className="basis-full" />
-      {error && (
-        <p className="m-0 basis-full text-danger" role="alert">
-          {error}
-        </p>
+        <select
+          aria-label="New note type"
+          className="h-7 rounded-md border border-edge bg-surface px-2"
+          value={type}
+          onChange={(e) => {
+            const next = e.currentTarget.value;
+            // Keep the title in step while it is still the previous default.
+            if (!title.trim() || title === labelFor(type)) setTitle(labelFor(next));
+            setType(next);
+          }}
+          disabled={busy}
+        >
+          {NOTE_TYPES.map((t) => (
+            <option key={t.type} value={t.type}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+        <input
+          aria-label="New note title"
+          className="h-7 flex-1 min-w-32 rounded-md border border-edge bg-surface px-2"
+          value={title}
+          maxLength={120}
+          onChange={(e) => setTitle(e.currentTarget.value)}
+          disabled={busy}
+        />
+        <Btn type="submit" small variant="accent-outline" disabled={busy || !title.trim()}>
+          Add note
+        </Btn>
+        <Btn type="button" small disabled={busy || drawing} onClick={() => setDrawing(true)}>
+          New diagram
+        </Btn>
+        <PhiNotice className="basis-full" />
+        {error && (
+          <p className="m-0 basis-full text-danger" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+      {drawing && (
+        <LazyBpmnEditor
+          draftId={draftId}
+          listHash={listHash}
+          beforeSave={beforeAdd}
+          onclose={() => setDrawing(false)}
+          onsaved={(notes, lh) => {
+            setDrawing(false);
+            onchange(notes, lh);
+          }}
+        />
       )}
-    </form>
+    </>
+  );
+}
+
+interface ListControlProps {
+  first: boolean;
+  last: boolean;
+  busy: boolean;
+  onmove: (delta: -1 | 1) => void;
+  ondelete: () => void;
+}
+
+/** Move and delete a note as a whole. Deleting asks first. */
+function NoteListControls({
+  first,
+  last,
+  busy,
+  onmove,
+  ondelete,
+  children,
+}: ListControlProps & { children?: ReactNode }) {
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <Btn small disabled={first || busy} onClick={() => onmove(-1)} aria-label="Move note up">
+        ↑
+      </Btn>
+      <Btn small disabled={last || busy} onClick={() => onmove(1)} aria-label="Move note down">
+        ↓
+      </Btn>
+      {children}
+      {!confirming ? (
+        <Btn small variant="danger-outline" disabled={busy} onClick={() => setConfirming(true)}>
+          Delete note
+        </Btn>
+      ) : (
+        <>
+          <Btn
+            small
+            variant="danger-outline"
+            disabled={busy}
+            onClick={() => {
+              setConfirming(false);
+              ondelete();
+            }}
+          >
+            Confirm delete
+          </Btn>
+          <Btn small onClick={() => setConfirming(false)}>
+            Cancel
+          </Btn>
+        </>
+      )}
+    </>
+  );
+}
+
+const CoordinatorBadge = () => (
+  <span
+    className="px-1 rounded border border-accent text-accent"
+    title="Written by the solution coordinator and not edited since. Edit it to make it yours."
+  >
+    coordinator
+  </span>
+);
+
+const VersionsToggle = ({ open, ontoggle }: { open: boolean; ontoggle: () => void }) => (
+  <Btn small aria-expanded={open} onClick={ontoggle}>
+    Versions
+  </Btn>
+);
+
+/** A `diagram` note (UC-06): its body is BPMN XML, drawn by the lazy
+ *  read-only viewer and never offered as editable text. "Edit" swaps the
+ *  viewer for the editor, whose save replaces this note (UC-02). */
+function DiagramNoteCard({
+  draftId,
+  note,
+  listHash,
+  onsaved,
+  coordinator,
+  ...controls
+}: ListControlProps & { draftId: string; note: InboxNote; listHash: string; onsaved: Changed; coordinator: boolean }) {
+  const [versions, setVersions] = useState(false);
+  const [editing, setEditing] = useState(false);
+  return (
+    <section aria-label={`Note: ${note.title}`} className="border-b border-edge px-4 py-3 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {coordinator && <CoordinatorBadge />}
+        <span className="px-1 rounded border border-edge text-muted">Diagram</span>
+        <h3 className="m-0 flex-1 min-w-32 text-xs font-semibold">{note.title}</h3>
+        <NoteListControls {...controls}>
+          <Btn small disabled={editing} onClick={() => setEditing(true)}>
+            Edit
+          </Btn>
+          <VersionsToggle open={versions} ontoggle={() => setVersions(!versions)} />
+        </NoteListControls>
+      </div>
+      {editing ? (
+        <LazyBpmnEditor
+          draftId={draftId}
+          note={note}
+          listHash={listHash}
+          onclose={() => setEditing(false)}
+          onsaved={(notes, lh) => {
+            setEditing(false);
+            onsaved(notes, lh);
+          }}
+        />
+      ) : (
+        <LazyBpmnViewer xml={note.body} label={note.title} expandable />
+      )}
+      {versions && <NoteVersions draftId={draftId} note={note} onclose={() => setVersions(false)} />}
+    </section>
   );
 }
 
 function NoteCard({
   draftId,
   note,
-  first,
-  last,
-  busy,
   onsaved,
-  onmove,
-  ondelete,
   onhelp,
   coordinator = false,
-}: {
+  ...controls
+}: ListControlProps & {
   draftId: string;
   note: InboxNote;
-  first: boolean;
-  last: boolean;
-  busy: boolean;
   onsaved: Changed;
-  onmove: (delta: -1 | 1) => void;
-  ondelete: () => void;
   onhelp?: (note: InboxNote) => void;
   /** Last written by the solution coordinator, and unchanged since. */
   coordinator?: boolean;
@@ -161,9 +292,8 @@ function NoteCard({
   const [type, setType] = useState(note.type);
   const [body, setBody] = useState(note.body);
   const [conflict, setConflict] = useState<InboxNote | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState("");
+  const [versions, setVersions] = useState(false);
+  const writer = useNoteWrite();
 
   // A new version from the server (after any write) resets the editor.
   useEffect(() => {
@@ -175,28 +305,26 @@ function NoteCard({
 
   const dirty = title !== note.title || type !== note.type || body !== note.body;
 
-  const save = async (againstHash: string) => {
-    setSaving(true);
-    setError("");
-    try {
-      const out: NoteWriteOutcome = await updateInboxNote(
-        draftId,
-        note.id,
-        { type, title, body },
-        againstHash,
-      );
-      if (out.kind === "conflict") {
-        setConflict(out.current);
-        return;
-      }
-      setConflict(null);
-      onsaved(out.notes, out.listHash);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
+  const settle = (out: NoteWriteOutcome | null) => {
+    if (!out) return;
+    if (out.kind === "conflict") {
+      setConflict(out.current);
+      return;
     }
+    setConflict(null);
+    onsaved(out.notes, out.listHash);
   };
+
+  const save = async (againstHash: string) =>
+    settle(
+      await writer.send({
+        kind: "update",
+        draftId,
+        noteId: note.id,
+        patch: { type, title, body },
+        expectedHash: againstHash,
+      }),
+    );
 
   return (
     <section
@@ -204,14 +332,7 @@ function NoteCard({
       className="border-b border-edge px-4 py-3 flex flex-col gap-2"
     >
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        {coordinator && (
-          <span
-            className="px-1 rounded border border-accent text-accent"
-            title="Written by the solution coordinator and not edited since. Edit it to make it yours."
-          >
-            coordinator
-          </span>
-        )}
+        {coordinator && <CoordinatorBadge />}
         <select
           aria-label="Note type"
           className="h-7 rounded-md border border-edge bg-surface px-2"
@@ -233,39 +354,14 @@ function NoteCard({
           maxLength={120}
           onChange={(e) => setTitle(e.currentTarget.value)}
         />
-        <Btn small disabled={first || busy} onClick={() => onmove(-1)} aria-label="Move note up">
-          ↑
-        </Btn>
-        <Btn small disabled={last || busy} onClick={() => onmove(1)} aria-label="Move note down">
-          ↓
-        </Btn>
-        {onhelp && (
-          <Btn small onClick={() => onhelp(note)}>
-            Improve with agent
-          </Btn>
-        )}
-        {!confirming ? (
-          <Btn small variant="danger-outline" disabled={busy} onClick={() => setConfirming(true)}>
-            Delete note
-          </Btn>
-        ) : (
-          <>
-            <Btn
-              small
-              variant="danger-outline"
-              disabled={busy}
-              onClick={() => {
-                setConfirming(false);
-                ondelete();
-              }}
-            >
-              Confirm delete
+        <NoteListControls {...controls}>
+          <VersionsToggle open={versions} ontoggle={() => setVersions(!versions)} />
+          {onhelp && (
+            <Btn small onClick={() => onhelp(note)}>
+              Improve with agent
             </Btn>
-            <Btn small onClick={() => setConfirming(false)}>
-              Cancel
-            </Btn>
-          </>
-        )}
+          )}
+        </NoteListControls>
       </div>
       <MarkdownEditor
         value={body}
@@ -290,7 +386,7 @@ function NoteCard({
           >
             Load theirs
           </Btn>
-          <Btn small variant="accent-outline" disabled={saving} onClick={() => void save(conflict.hash)}>
+          <Btn small variant="accent-outline" disabled={writer.busy} onClick={() => void save(conflict.hash)}>
             Keep mine
           </Btn>
         </div>
@@ -299,14 +395,25 @@ function NoteCard({
         <Btn
           small
           variant="accent-outline"
-          disabled={!dirty || saving || !title.trim()}
+          disabled={!dirty || writer.busy || !title.trim()}
           onClick={() => void save(note.hash)}
         >
           Save note
         </Btn>
         {dirty && <span className="text-muted">Unsaved changes</span>}
-        {error && <span className="text-danger">{error}</span>}
       </div>
+      {writer.pending ? (
+        <SensitiveConfirm
+          pending={writer.pending}
+          failure={writer.failure}
+          busy={writer.busy}
+          onconfirm={() => void writer.confirm().then(settle)}
+          oncancel={writer.cancel}
+        />
+      ) : (
+        <FailureNotice failure={writer.failure} />
+      )}
+      {versions && <NoteVersions draftId={draftId} note={note} onclose={() => setVersions(false)} />}
     </section>
   );
 }
@@ -337,6 +444,7 @@ export default function NotesPanel({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [deleted, setDeleted] = useState(false);
 
   const structural = async (write: () => Promise<NoteWriteOutcome>) => {
     setBusy(true);
@@ -367,26 +475,48 @@ export default function NotesPanel({
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
       <NoteAdder draftId={draftId} listHash={listHash} onchange={onchange} onstale={onstale} />
+      <div className="flex justify-end px-4 py-1 border-b border-edge text-xs">
+        <Btn small aria-expanded={deleted} onClick={() => setDeleted(!deleted)}>
+          Deleted notes
+        </Btn>
+      </div>
+      {deleted && <DeletedNotes draftId={draftId} onclose={() => setDeleted(false)} />}
       {error && (
         <p className="m-0 px-4 py-1 text-xs text-danger" role="status">
           {error}
         </p>
       )}
-      {notes.map((n, i) => (
-        <NoteCard
-          key={n.id}
-          draftId={draftId}
-          note={n}
-          first={i === 0}
-          last={i === notes.length - 1}
-          busy={busy}
-          onsaved={(next, lh) => (next.length ? onchange(next, lh) : onstale?.())}
-          onmove={(d) => move(i, d)}
-          ondelete={() => void structural(() => deleteInboxNote(draftId, n.id, listHash))}
-          onhelp={onhelp}
-          coordinator={coordinatorNotes?.[n.id] === n.hash}
-        />
-      ))}
+      {notes.map((n, i) => {
+        const controls: ListControlProps = {
+          first: i === 0,
+          last: i === notes.length - 1,
+          busy,
+          onmove: (d) => move(i, d),
+          ondelete: () => void structural(() => deleteInboxNote(draftId, n.id, listHash)),
+        };
+        const coordinator = coordinatorNotes?.[n.id] === n.hash;
+        return n.type === DIAGRAM_NOTE_TYPE ? (
+          <DiagramNoteCard
+            key={n.id}
+            draftId={draftId}
+            note={n}
+            listHash={listHash}
+            onsaved={onchange}
+            coordinator={coordinator}
+            {...controls}
+          />
+        ) : (
+          <NoteCard
+            key={n.id}
+            draftId={draftId}
+            note={n}
+            {...controls}
+            onsaved={(next, lh) => (next.length ? onchange(next, lh) : onstale?.())}
+            onhelp={onhelp}
+            coordinator={coordinator}
+          />
+        );
+      })}
     </div>
   );
 }

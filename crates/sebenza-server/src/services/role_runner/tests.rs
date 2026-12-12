@@ -61,6 +61,7 @@ fn job(
         acknowledged_unverified: false,
         cwd: None,
         code: Vec::new(),
+        budget: None,
     }
 }
 
@@ -553,4 +554,52 @@ fn recorded_vendor_fixtures_parse() {
         &mut failed,
     );
     assert_eq!(failed.error.as_deref(), Some("quota"));
+}
+
+// TS-76 end to end: once any item has note history, a role on a CLI not
+// proven to be kept out of the store is refused at dispatch, unless the
+// operator set that role's accept_unverified_history; claude always runs.
+#[tokio::test]
+async fn ts76_the_history_gate_runs_at_dispatch_for_both_flag_values() {
+    let b = base("ts76");
+    let inbox = b.join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    let config = b.join("sebenza.yaml");
+    let r = runner(&b, 2).with_isolation_paths(config.clone(), inbox.clone());
+    let coord = |agent: &str| job(&b, "01TS76", Role::Coordinator, agent, COORD_REPLY, "ok");
+
+    std::fs::write(&config, "factory: {}\n").unwrap();
+    r.run(coord("codex"))
+        .await
+        .expect("no history yet: codex runs");
+
+    std::fs::write(
+        inbox.join("01TS76.events.jsonl"),
+        "{\"type\":\"note_version\",\"noteId\":\"n1\"}\n",
+    )
+    .unwrap();
+    let err = r.run(coord("codex")).await.unwrap_err();
+    assert_eq!(err.code(), "cli_unverified", "{err}");
+    // grok also needs the existing unverified-agent acknowledgement; the
+    // history gate still refuses it.
+    let mut grok = coord("grok");
+    grok.acknowledged_unverified = true;
+    assert_eq!(r.run(grok).await.unwrap_err().code(), "cli_unverified");
+    r.run(coord("claude")).await.expect("claude is isolated");
+
+    std::fs::write(
+        &config,
+        "factory:\n  solution:\n    coordinator: { agent: codex, accept_unverified_history: true }\n",
+    )
+    .unwrap();
+    r.run(coord("codex"))
+        .await
+        .expect("accepted for the coordinator: codex runs");
+
+    std::fs::write(&config, "factory:\n  solution: [not, a, map]\n").unwrap();
+    assert_eq!(
+        r.run(coord("codex")).await.unwrap_err().code(),
+        "cli_unverified",
+        "an unreadable config is the conservative default"
+    );
 }

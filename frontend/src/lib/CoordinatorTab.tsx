@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
+import LazyBpmnViewer from "./diagram/bpmn/LazyBpmnViewer";
 import { renderCommentMarkdown } from "./inboxMarkdown";
 import { stepLabel } from "./SolutionActivity";
-import NotesPanel from "./NotesPanel";
+import NotesPanel, { DIAGRAM_NOTE_TYPE } from "./NotesPanel";
 import type { InboxNote } from "./api";
 import { ApiRefusal, solutionApi, type SolutionApi, type TranscriptEntry } from "./solutionApi";
 
 const POLL_MS = 1500;
+
+type NoteProposal = NonNullable<TranscriptEntry["noteProposals"]>[number];
+
+/** A proposed note's body: a `diagram` proposal's BPMN XML goes to the
+ *  read-only viewer, any other body shows as plain text, never markdown. */
+function ProposalBody({ proposal }: { proposal: NoteProposal }) {
+  if (proposal.type === DIAGRAM_NOTE_TYPE) return <LazyBpmnViewer xml={proposal.body} label={proposal.title} />;
+  return <pre className="whitespace-pre-wrap m-0 text-[11px]">{proposal.body}</pre>;
+}
 
 /**
  * The Coordinator tab of a solution item: the notes on the left (badged
@@ -126,7 +136,7 @@ export default function CoordinatorTab({
                     <div className="text-[10px] text-muted">
                       Proposed {p.type} note: {p.title}
                     </div>
-                    <pre className="whitespace-pre-wrap m-0 text-[11px]">{p.body}</pre>
+                    <ProposalBody proposal={p} />
                     <button
                       type="button"
                       className="mt-1 px-2 py-0.5 rounded border border-edge hover:border-accent"

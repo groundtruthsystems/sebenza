@@ -146,6 +146,8 @@ pub enum Enforcement {
     Unverified,
 }
 
+pub mod store_isolation;
+
 pub mod conformance {
     //! The code table that enables each CLI for role jobs. A row changes only
     //! when its opt-in conformance test (`role_runner::conformance_tests`)
@@ -218,6 +220,12 @@ pub enum RoleRefusal {
     NotInstalled(String),
     #[error("the {0} role has no prompt in this track")]
     NoPrompt(&'static str),
+    /// Note history exists and this CLI is not proven unable to read the
+    /// inbox store (T-NEW-10).
+    #[error(
+        "{0} is not verified to be kept out of the inbox store, and note history exists; set accept_unverified_history for this role to allow it"
+    )]
+    CliUnverified(String),
 }
 
 /// Whether `agent` may play `role`, and how far it is trusted.
@@ -346,6 +354,9 @@ pub struct RoleJob {
     /// `projects/<slug>/`. Empty for roles that see no code. Ignored with
     /// `cwd`.
     pub code: Vec<code_view::CodeSource>,
+    /// The role's budget, re-checked against the whole request before it
+    /// is sent (FR-09). `None` for roles without one.
+    pub budget: Option<common::services::brief::BriefRole>,
 }
 
 /// How a role job failed. None of these consume a review round.
@@ -361,19 +372,48 @@ pub enum RoleJobError {
     InvalidOutput(OutputError),
     #[error("the prompt is over the {MAX_PROMPT_BYTES}-byte limit")]
     PromptTooLarge,
+    /// The reply no longer matches its dispatch (replayed, or the phase or
+    /// documents moved on while the job ran), so it changed nothing.
+    #[error("the reply was not used: {0}")]
+    StaleReply(String),
+    /// The request is over the role's budget, so it was not sent (FR-09).
+    #[error(transparent)]
+    BudgetExceeded(common::services::brief::BudgetExceeded),
+}
+
+impl From<common::adapters::inbox_store::InboxStoreError> for RoleJobError {
+    fn from(e: common::adapters::inbox_store::InboxStoreError) -> Self {
+        RoleJobError::AgentFailed(e.to_string())
+    }
 }
 
 impl RoleJobError {
     /// A stable code for job status (`failed: timeout`, ...).
     pub fn code(&self) -> &'static str {
         match self {
+            RoleJobError::Refused(RoleRefusal::CliUnverified(_)) => "cli_unverified",
             RoleJobError::Refused(_) => "refused",
             RoleJobError::Timeout(..) => "timeout",
             RoleJobError::AgentFailed(_) => "agent_failed",
             RoleJobError::InvalidOutput(_) => "invalid_output",
             RoleJobError::PromptTooLarge => "too_large",
+            RoleJobError::StaleReply(_) => "stale_reply",
+            RoleJobError::BudgetExceeded(e) => e.code(),
         }
     }
+}
+
+/// The dispatch re-check (FR-09): the system prompt, the prompt and the
+/// code view (every source included) must fit the role's budget.
+pub fn check_budget(job: &RoleJob) -> Result<(), RoleJobError> {
+    let Some(budget) = &job.budget else {
+        return Ok(());
+    };
+    let system = job.role.instructions().unwrap_or_default();
+    let tokens = budget.count(system)
+        + budget.count(&job.prompt)
+        + code_view::fence_estimate(&job.code) as u64;
+    budget.check(tokens).map_err(RoleJobError::BudgetExceeded)
 }
 
 /// The argv-and-env launch for a job, built without running it.
@@ -509,10 +549,27 @@ pub struct RoleRunner {
     path: Option<std::ffi::OsString>,
     /// Held while the shared project-snapshot cache is refreshed.
     code_cache: tokio::sync::Mutex<()>,
+    /// Where the history gate reads the role settings and looks for note
+    /// history. `None` turns the gate off.
+    isolation: Option<store_isolation::GatePaths>,
 }
 
 /// Largest per-turn prompt a job accepts (FT-13).
 pub const MAX_PROMPT_BYTES: usize = 128 * 1024;
+
+/// Largest single argument Linux passes to a program (`MAX_ARG_STRLEN`,
+/// 32 pages, less its NUL). codex and grok take the prompt as one argument.
+pub const MAX_ARG_BYTES: usize = 128 * 1024 - 1;
+
+/// The most bytes `role`'s job prompt may take so any agent can be sent it:
+/// [`MAX_PROMPT_BYTES`], and the argument codex or grok receives it in,
+/// which also carries the code view (`code_view` bytes) and, for codex, the
+/// fenced system prompt. Admission holds every write to this, whichever
+/// agent the role runs on later.
+pub fn prompt_byte_limit(role: Role, code_view: usize) -> usize {
+    let system = crate::services::agent_stream::codex_prompt(role.instructions(), "").len();
+    MAX_PROMPT_BYTES.min(MAX_ARG_BYTES.saturating_sub(code_view + system))
+}
 
 pub const CHAT_TIMEOUT: Duration = Duration::from_secs(180);
 pub const BATCH_TIMEOUT: Duration = Duration::from_secs(600);
@@ -537,7 +594,14 @@ impl RoleRunner {
             known_secrets: Mutex::new(Vec::new()),
             path: None,
             code_cache: tokio::sync::Mutex::new(()),
+            isolation: store_isolation::GatePaths::default_for_build(),
         }
+    }
+
+    /// Run the history gate against this configuration file and inbox.
+    pub fn with_isolation_paths(mut self, config: PathBuf, inbox: PathBuf) -> Self {
+        self.isolation = Some(store_isolation::GatePaths { config, inbox });
+        self
     }
 
     pub fn with_search_path(mut self, path: &str) -> Self {
@@ -601,7 +665,11 @@ impl RoleRunner {
         if job.prompt.len() > MAX_PROMPT_BYTES {
             return Err(RoleJobError::PromptTooLarge);
         }
+        check_budget(&job)?;
         role_allowed(&job.profile.agent, job.role, job.acknowledged_unverified)?;
+        if let Some(paths) = &self.isolation {
+            paths.check(job.role, &job.profile.agent)?;
+        }
         job.role
             .prompt()
             .ok_or(RoleRefusal::NoPrompt(job.role.as_str()))?;

@@ -1732,6 +1732,8 @@ export const AddInboxNoteRequestSchema = z.object({
   body: z.string(),
   afterId: z.string().optional(),
   expectedListHash: z.string(),
+  /** Save despite a sensitive-content hit; needs the operator token (Q7). */
+  confirmSensitive: z.boolean().optional(),
 });
 
 export const UpdateInboxNoteRequestSchema = z.object({
@@ -1739,7 +1741,73 @@ export const UpdateInboxNoteRequestSchema = z.object({
   title: z.string().optional(),
   body: z.string().optional(),
   expectedHash: z.string(),
+  /** Save despite a sensitive-content hit; needs the operator token (Q7). */
+  confirmSensitive: z.boolean().optional(),
 });
+
+/** A refused note write or dry-run: `code` names the one reason.
+ *  `schema_invalid` carries `reasons`; `sensitive_content` carries the first
+ *  hit's `category` and `location` and every hit's kind, never the text. */
+export const NoteRefusalSchema = ErrorResponseSchema.extend({
+  code: z.string().optional(),
+  reasons: z.array(z.string()).optional(),
+  category: z.string().optional(),
+  location: z.string().optional(),
+  findings: z
+    .array(z.object({ category: z.string(), kind: z.string(), location: z.string() }))
+    .optional(),
+  /** The note a whole-body save was refused on. */
+  noteId: z.string().optional(),
+});
+
+/** `POST /api/inbox/:id/notes/diagram/validate`: exactly these fields; the
+ *  daemon refuses any other. */
+export const ValidateDiagramRequestSchema = z
+  .object({
+    xml: z.string(),
+    replaces_note_id: z.string().optional(),
+  })
+  .strict();
+
+/** One committed version of a note, metadata only (snake_case, as the
+ *  history routes emit it). */
+export const NoteVersionSchema = z.object({
+  version: z.number(),
+  generation: z.number(),
+  /** SHA-1 over type, title and body: the note's hash before the write. */
+  note_hash: z.string(),
+  sha256: z.string(),
+  /** When the superseding write happened. */
+  at: z.string(),
+  author: z.enum(["operator", "worktree_agent", "system_agent"]),
+  /** Self-declared, never trusted. */
+  caller: z.string().nullable(),
+  bytes: z.number(),
+  kind: z.enum(["replaced", "deleted"]),
+  duplicate: z.boolean(),
+  /** The body hit the sensitive-content scan and was not kept. */
+  withheld: z.boolean(),
+});
+
+export const NoteVersionsSchema = z.array(NoteVersionSchema);
+
+/** One earlier body with its metadata; `body` is null when withheld. */
+export const NoteVersionBodySchema = NoteVersionSchema.extend({
+  note_id: z.string(),
+  note_type: z.string(),
+  title: z.string(),
+  body: z.string().nullable(),
+});
+
+/** A note generation that ended in a delete. Read-only: no restore in v1. */
+export const DeletedNoteSchema = z.object({
+  note_id: z.string(),
+  generation: z.number(),
+  title: z.string(),
+  deleted_at: z.string(),
+});
+
+export const DeletedNotesSchema = z.array(DeletedNoteSchema);
 
 export const ReorderInboxNotesRequestSchema = z.object({
   order: z.array(z.string()),
