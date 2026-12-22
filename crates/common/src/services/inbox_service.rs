@@ -2593,6 +2593,7 @@ impl InboxService {
                             | InboxEventKind::RequestOpened { .. }
                             | InboxEventKind::Proposal { .. }
                             | InboxEventKind::Advice { .. }
+                            | InboxEventKind::SolutionClosed { .. }
                     )
             })
             .ok_or_else(|| InboxServiceError::UnknownEvent(event_id.to_string()))?;
@@ -2778,6 +2779,15 @@ impl InboxService {
     ) -> Result<usize, InboxServiceError> {
         let mut made = 0;
         for id in self.store.ids()? {
+            // A closed solution's agents are not reached; its notices wait
+            // for a reopen (TS-58).
+            if self
+                .store
+                .read_events(&id)
+                .is_ok_and(|e| crate::domain::inbox_events::is_closed(&e))
+            {
+                continue;
+            }
             let _notices = self.notices.lock().unwrap_or_else(|e| e.into_inner());
             let Ok(requests) = self.list_requests(&id) else {
                 continue;
@@ -6399,6 +6409,44 @@ mod resolution_tests {
             }
         )));
         assert!(wrong_state(svc.retry_notice(&id, &rid, OP)), "sent: 409");
+    }
+
+    // TS-48 + TS-58: a notice queued before a solution closes waits while it
+    // is closed, sends nothing, and goes out once it is reopened.
+    #[test]
+    fn ts48_ts58_a_closed_item_holds_its_notices_until_reopened() {
+        use crate::domain::solution::CredentialClass;
+        let f = fixture();
+        let (id, rid) = with_request(&f, "b");
+        f.svc.dismiss_request(&id, &rid, OP).unwrap();
+        let sent = f.pane.sent().len();
+        f.store
+            .append_event(
+                &id,
+                EventAuthor::operator(),
+                None,
+                InboxEventKind::SolutionClosed {
+                    credential: CredentialClass::OperatorSession,
+                    note: None,
+                    warnings: vec![],
+                },
+            )
+            .unwrap();
+        assert_eq!(f.svc.dispatch_due_notices(far_future()).unwrap(), 0);
+        assert_eq!(f.pane.sent().len(), sent, "nothing pasted while closed");
+        assert_eq!(f.svc.pending_notice_count(), 1, "still queued");
+        f.store
+            .append_event(
+                &id,
+                EventAuthor::operator(),
+                None,
+                InboxEventKind::SolutionReopened {
+                    credential: CredentialClass::OperatorSession,
+                },
+            )
+            .unwrap();
+        assert_eq!(f.svc.dispatch_due_notices(far_future()).unwrap(), 1);
+        assert!(f.pane.sent().last().unwrap().1.contains(&format!("{rid}:dismissal")));
     }
 
     // TS-33: notice outcomes never change request status.

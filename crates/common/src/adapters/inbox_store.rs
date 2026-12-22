@@ -1040,6 +1040,9 @@ impl InboxStore {
                 Err(e) => return Err(e.into()),
             }
         }
+        for chat in self.chat_files(Some(id))? {
+            fs::remove_file(chat)?;
+        }
         match fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1307,7 +1310,8 @@ impl InboxStore {
 
     /// `<id>.chat.<slug>.jsonl`: one handover's chat thread (track
     /// sebenza_polishing). Kept outside the solution documents, so it is never
-    /// part of an approval hash or the review record, and never deleted.
+    /// part of an approval hash or the review record; it goes only with the
+    /// item (S-06).
     fn chat_path(&self, id: &str, slug: &str) -> Result<PathBuf, InboxStoreError> {
         let ok = !slug.is_empty()
             && slug.len() <= 64
@@ -1570,8 +1574,36 @@ impl InboxStore {
                 removed.push(ent.path());
             }
         }
+        for chat in self.chat_files(None)? {
+            let owner = chat_owner(&chat).unwrap_or_default();
+            if !self.dir.join(format!("{owner}.md")).exists() {
+                fs::remove_file(&chat)?;
+                removed.push(chat);
+            }
+        }
         Ok(removed)
     }
+
+    /// Every `<id>.chat.<slug>.jsonl`, for one item or all of them.
+    fn chat_files(&self, item: Option<&str>) -> Result<Vec<PathBuf>, InboxStoreError> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        Ok(entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| chat_owner(p).is_some_and(|o| item.is_none_or(|i| i == o)))
+            .collect())
+    }
+}
+
+/// The item a chat thread file belongs to: `<ulid>.chat.<slug>.jsonl`.
+fn chat_owner(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let (id, rest) = name.split_once(".chat.")?;
+    (is_ulid(id) && rest.ends_with(".jsonl")).then(|| id.to_string())
 }
 
 /// A solution document name: `<name>.md` or `handover/<slug>.md`, lowercase
@@ -2411,6 +2443,8 @@ mod tests {
         assert_eq!(s.read_events(&d.id).unwrap().len(), 51);
     }
 
+    // TS-66 + TS-47 (store half): every append variant and item-locked write
+    // refuses a closed item; the allow-listed kinds and reopen still land.
     #[test]
     fn closed_items_refuse_every_write_path_but_the_allow_list() {
         use crate::domain::solution::CredentialClass;
@@ -2480,6 +2514,48 @@ mod tests {
         .unwrap();
         s.append_event(&d.id, EventAuthor::operator(), None, comment("e"))
             .unwrap();
+    }
+
+    // TS-66 (race): writers racing a close agree with it. Each append either
+    // lands before the closure line or is refused; none follows it.
+    #[test]
+    fn ts66_appends_racing_a_close_never_land_after_it() {
+        use crate::domain::solution::CredentialClass;
+        use std::sync::{Arc, Barrier};
+        let s = Arc::new(store());
+        let d = s.create("T").unwrap();
+        let start = Arc::new(Barrier::new(9));
+        let writers: Vec<_> = (0..8)
+            .map(|n| {
+                let (s, id, start) = (s.clone(), d.id.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    (0..20)
+                        .map(|i| {
+                            s.append_event(&id, EventAuthor::operator(), None, comment(&format!("{n}-{i}")))
+                                .is_ok()
+                        })
+                        .filter(|ok| *ok)
+                        .count()
+                })
+            })
+            .collect();
+        start.wait();
+        let closed = InboxEventKind::SolutionClosed {
+            credential: CredentialClass::OperatorSession,
+            note: None,
+            warnings: vec![],
+        };
+        s.append_event(&d.id, EventAuthor::operator(), None, closed)
+            .unwrap();
+        let landed: usize = writers.into_iter().map(|w| w.join().unwrap()).sum();
+        let events = s.read_events(&d.id).unwrap();
+        let at = events
+            .iter()
+            .position(|e| matches!(e.kind, InboxEventKind::SolutionClosed { .. }))
+            .unwrap();
+        assert_eq!(at, landed, "every accepted append precedes the close");
+        assert_eq!(events.len(), landed + 1, "nothing follows it");
     }
 
     #[test]
@@ -2829,6 +2905,27 @@ mod tests {
         assert_eq!(removed.len(), 2);
         assert!(s.dir().join(format!("{}.events.jsonl", keep.id)).is_file());
         assert_eq!(s.list().unwrap().len(), 1);
+    }
+
+    // TS-04: a handover chat thread leaves with its item, and the sweep
+    // clears one whose item is gone.
+    #[test]
+    fn ts04_chat_threads_leave_with_their_item() {
+        let s = store();
+        let d = s.create("Solution").unwrap();
+        let chat = s.dir().join(format!("{}.chat.acme.jsonl", d.id));
+        fs::write(&chat, "{}\n").unwrap();
+        s.delete(&d.id).unwrap();
+        assert!(!chat.exists(), "deleted with the item");
+
+        let orphan = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        let stray = s.dir().join(format!("{orphan}.chat.portal-ui.jsonl"));
+        fs::write(&stray, "{}\n").unwrap();
+        let keep = s.create("K").unwrap();
+        let kept = s.dir().join(format!("{}.chat.acme.jsonl", keep.id));
+        fs::write(&kept, "{}\n").unwrap();
+        assert_eq!(s.sweep_orphans().unwrap(), vec![stray.clone()]);
+        assert!(!stray.exists() && kept.is_file());
     }
 }
 
