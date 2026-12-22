@@ -1081,11 +1081,20 @@ export async function requestInboxDraftHelp(
 }
 
 /** Tombstone a comment, request, proposal or advice body; reads mask it. */
-export async function redactInboxComment(id: string, eventId: string) {
+/** Redact a comment. On a closed solution only the operator may
+ *  (`options.operator`); with no operator session this throws
+ *  {@link OperatorRequired} rather than sending the control token. */
+export async function redactInboxComment(
+  id: string,
+  eventId: string,
+  options?: { operator?: boolean },
+) {
+  const headers = options?.operator ? await operatorHeaders() : inboxAuthHeaders();
+  if (options?.operator && !headers.authorization) throw new OperatorRequired();
   return hubApi.redactInboxComment({
     params: { id, eventId },
     body: {},
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: headers,
   });
 }
 

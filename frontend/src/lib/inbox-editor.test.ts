@@ -22,6 +22,17 @@ describe("saveDraftBody", () => {
     expect(out).toEqual({ kind: "saved", bodyHash: "hash-2" });
   });
 
+  // TS-49: a closed solution refuses with 409 solution_closed; that is not
+  // a conflict to merge, and nothing is reloaded over the operator's text.
+  it("reports a closed solution, not a conflict", async () => {
+    const err = Object.assign(new Error("This solution is closed."), { status: 409, code: "solution_closed" });
+    const reload = vi.fn();
+    const out = await saveDraftBody({ save: vi.fn().mockRejectedValue(err), reload }, loaded, "edited");
+    expect(out).toEqual({ kind: "closed", message: "This solution is closed." });
+    expect(reload).not.toHaveBeenCalled();
+    expect(isConflict(err)).toBe(false);
+  });
+
   it("reports a conflict with the other writer's text instead of overwriting", async () => {
     const save = vi.fn().mockRejectedValue({ status: 409 });
     const reload = vi

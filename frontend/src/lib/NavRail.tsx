@@ -34,13 +34,21 @@ function useActiveSolutions(): SolutionSummary[] {
       }
     };
     void read();
-    const timer = setInterval(() => void read(), SOLUTIONS_POLL_MS);
+    // A hidden or backgrounded tab sends nothing; it catches up on return.
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void read();
+    }, SOLUTIONS_POLL_MS);
     const onChange = () => void read();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void read();
+    };
     window.addEventListener("sebenza:solutions-changed", onChange);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
       clearInterval(timer);
       window.removeEventListener("sebenza:solutions-changed", onChange);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
   return list;

@@ -220,6 +220,7 @@ export default function InboxComments({
   onpost,
   onredact,
   onredeliver,
+  readOnly = false,
 }: {
   groups: InboxCommentGroups;
   /** Worktrees the composer may post to, beyond those with comments. */
@@ -233,6 +234,8 @@ export default function InboxComments({
   onredact: (eventId: string) => Promise<void>;
   /** Retry a worktree comment whose paste into the agent pane failed. */
   onredeliver: (eventId: string) => Promise<void>;
+  /** A closed solution: threads read, redaction stays; nothing is posted. */
+  readOnly?: boolean;
 }) {
   const [text, setText] = useState("");
   const [target, setTarget] = useState("");
@@ -286,6 +289,7 @@ export default function InboxComments({
           />
         ))}
       </div>
+      {!readOnly && (
       <form
         className="border-t border-edge p-3 flex flex-col gap-2"
         onSubmit={(e) => {
@@ -346,6 +350,7 @@ export default function InboxComments({
           </Btn>
         </div>
       </form>
+      )}
     </div>
   );
 }

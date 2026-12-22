@@ -17,6 +17,9 @@ import GraphTab from "./GraphTab";
 import InboxActivity from "./InboxActivity";
 import WorktreePane from "./WorktreePane";
 import SolutionCloseDialog from "./SolutionCloseDialog";
+import OperatorSignInDialog from "./OperatorSignInDialog";
+import { operatorToken } from "./operator";
+import { ROUTE_EVENT } from "./fullscreenRoute";
 import { createProjectClient } from "./projectClient";
 import { fetchInboxDraft, fetchProjects } from "./api";
 import {
@@ -73,7 +76,12 @@ export default function SolutionsPage() {
   useEffect(() => {
     const onPop = () => setRoute(parseSolutionRoute(window.location));
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    // Full screen moves the URL in-app; leaving it must land back here.
+    window.addEventListener(ROUTE_EVENT, onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener(ROUTE_EVENT, onPop);
+    };
   }, []);
   const navigate = useCallback((href: string) => {
     window.history.pushState(null, "", href);
@@ -127,6 +135,8 @@ function SolutionWorkspace({
   const [error, setError] = useState("");
   const [closing, setClosing] = useState(false);
   const [reopening, setReopening] = useState(false);
+  /** The operator action waiting on a sign-in, if any. */
+  const [signIn, setSignIn] = useState<"close" | "reopen" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -151,6 +161,17 @@ function SolutionWorkspace({
   const closed = view.closure !== null;
   const selected = worktree ? view.entries.find((e) => entryKey(e) === worktree) ?? null : null;
   const byProject = groupByProject(view.entries);
+
+  /** Close and reopen need the operator: with no session, sign in first, so
+   *  nothing is sent (not even the closure check) until there is one. */
+  async function asOperator(action: "close" | "reopen") {
+    if (!(await operatorToken())) {
+      setSignIn(action);
+      return;
+    }
+    if (action === "close") setClosing(true);
+    else await reopen();
+  }
 
   async function reopen() {
     setReopening(true);
@@ -179,12 +200,12 @@ function SolutionWorkspace({
             <span className="text-xs text-muted" data-testid="closed-badge">
               Closed {formatDate(view.closure!.at)}
             </span>
-            <Btn type="button" disabled={reopening} onClick={() => void reopen()}>
+            <Btn type="button" disabled={reopening} onClick={() => void asOperator("reopen")}>
               {reopening ? "Reopening…" : "Reopen"}
             </Btn>
           </>
         ) : (
-          <Btn type="button" variant="cta" onClick={() => setClosing(true)}>
+          <Btn type="button" variant="cta" onClick={() => void asOperator("close")}>
             Close as complete
           </Btn>
         )}
@@ -240,6 +261,17 @@ function SolutionWorkspace({
           )}
         </section>
       </div>
+      {signIn && (
+        <OperatorSignInDialog
+          onclose={() => setSignIn(null)}
+          onsignedin={async () => {
+            const action = signIn;
+            setSignIn(null);
+            if (action === "close") setClosing(true);
+            else await reopen();
+          }}
+        />
+      )}
       {closing && (
         <SolutionCloseDialog
           id={id}
@@ -282,11 +314,17 @@ function PageView({
         </div>
       );
     case "coordinator":
-      return <CoordinatorPage id={id} />;
+      return <CoordinatorPage id={id} closed={closed} />;
     case "requests":
       return (
         <div className="flex-1 overflow-y-auto">
-          <InboxActivity draftId={id} worktrees={worktrees} lastJob={null} onchanged={() => {}} />
+          <InboxActivity
+            draftId={id}
+            worktrees={worktrees}
+            lastJob={null}
+            onchanged={() => {}}
+            readOnly={closed}
+          />
         </div>
       );
     case "graph":
@@ -299,7 +337,7 @@ function PageView({
 }
 
 /** The coordinator page needs the item's notes, which the workspace view omits. */
-function CoordinatorPage({ id }: { id: string }) {
+function CoordinatorPage({ id, closed }: { id: string; closed: boolean }) {
   const [notes, setNotes] = useState<{ notes: InboxNote[]; listHash: string } | null>(null);
   const [coordinatorNotes, setCoordinatorNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
@@ -326,6 +364,7 @@ function CoordinatorPage({ id }: { id: string }) {
       coordinatorNotes={coordinatorNotes}
       onNotesChanged={(n, h) => setNotes({ notes: n, listHash: h })}
       onStale={() => void reload()}
+      readOnly={closed}
     />
   );
 }

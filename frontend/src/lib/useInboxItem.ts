@@ -11,6 +11,9 @@ import { createDebouncer, saveDraftBody, type DraftLike } from "./inbox-editor";
 
 export const AUTOSAVE_MS = 800;
 
+export const CLOSED_STATUS =
+  "This solution was closed as complete; your text was not saved. Reopen it to keep editing.";
+
 export interface DraftConflict {
   theirs: string;
   theirHash: string;
@@ -42,6 +45,8 @@ export function useDraftEditor({
 }) {
   const [body, setBody] = useState("");
   const [conflict, setConflict] = useState<DraftConflict | null>(null);
+  /** A save found the item closed: the typing is kept, nothing more is sent. */
+  const [closed, setClosed] = useState(false);
   const loadedRef = useRef<DraftLike>({ body: "", bodyHash: "" });
   const debouncer = useMemo(() => createDebouncer(AUTOSAVE_MS), []);
 
@@ -49,6 +54,7 @@ export function useDraftEditor({
 
   /** Show `d` as loaded: the body and the token its next save checks. */
   const load = useCallback((d: DraftLike) => {
+    setClosed(false);
     setBody(d.body);
     loadedRef.current = { body: d.body, bodyHash: d.bodyHash };
   }, []);
@@ -69,6 +75,10 @@ export function useDraftEditor({
           setConflict({ theirs: outcome.theirs, theirHash: outcome.theirHash });
           setStatus("This draft changed on disk.");
           break;
+        case "closed":
+          setClosed(true);
+          setStatus(CLOSED_STATUS);
+          break;
         case "error":
           setStatus(outcome.message);
           break;
@@ -79,6 +89,7 @@ export function useDraftEditor({
 
   const onBodyChange = (next: string) => {
     setBody(next);
+    if (closed) return;
     setStatus("");
     debouncer.schedule(() => void persist(next));
   };
@@ -103,6 +114,7 @@ export function useDraftEditor({
   return {
     body,
     setBody,
+    closed,
     conflict,
     setConflict,
     loadedRef,

@@ -41,7 +41,8 @@ import Toggle from "./Toggle";
 import ConvertDraftDialog, { type ConvertTarget } from "./ConvertDraftDialog";
 import { fetchProjects } from "./api";
 import { saveDraftBody, type DraftLike } from "./inbox-editor";
-import { draftSaveDeps, useDraftEditor, useInboxAgentJobs } from "./useInboxItem";
+import { CLOSED_STATUS, draftSaveDeps, useDraftEditor, useInboxAgentJobs } from "./useInboxItem";
+import { ApiResponseError } from "./api-contract/client";
 import type { ProjectSummary } from "./types";
 import PriorityControl, { PriorityBadge } from "./InboxPriority";
 import {
@@ -148,6 +149,7 @@ export default function InboxView() {
   const [advisories, setAdvisories] = useState<string[]>([]);
   const [showNewDialog, setShowNewDialog] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [dropRefused, setDropRefused] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [creating, setCreating] = useState(false);
@@ -274,6 +276,7 @@ export default function InboxView() {
 
   const open = useCallback(async (id: string) => {
     debouncer.cancel();
+    setDropRefused(false);
     setConflict(null);
     setMerge(null);
     setHelpProposal(null);
@@ -349,6 +352,10 @@ export default function InboxView() {
 
   const activeTab: PageTab = tabsFor(draft).includes(pageTab) ? pageTab : tabsFor(draft)[0];
 
+  // Closed per the list, or found closed by a save from this (stale) tab.
+  const itemClosed =
+    !!draft && (editor.closed || !!drafts.find((d) => d.id === draft.id)?.closedAt);
+
   // The coordinator badge needs the solution fold; notes never fetch it.
   useEffect(() => {
     if (draft?.kind !== "solution") {
@@ -415,6 +422,9 @@ export default function InboxView() {
         void refresh();
         break;
       }
+      case "closed":
+        setStatus(CLOSED_STATUS);
+        break;
       case "conflict":
         setMerge({
           theirs: outcome.theirs,
@@ -575,12 +585,15 @@ export default function InboxView() {
 
   const onDrop = async () => {
     if (!draft) return;
+    setDropRefused(false);
     try {
       await patchInboxDraft(draft.id, { status: "Dropped" });
       await refresh();
       await open(draft.id);
     } catch (err) {
-      setStatus((err as Error).message);
+      // An accepted solution is closed, never dropped: point at Close.
+      if (err instanceof ApiResponseError && err.code === "use_close") setDropRefused(true);
+      else setStatus((err as Error).message);
     }
   };
 
@@ -821,37 +834,41 @@ export default function InboxView() {
               >
                 Full screen
               </Btn>
-              <Btn
-                variant={showHelp ? "accent-outline" : "default"}
-                onClick={() => setShowHelp((v) => !v)}
-                aria-pressed={showHelp}
-              >
-                Draft help
-              </Btn>
-              <PriorityControl
-                priority={draft.priority ?? "P2"}
-                source={draft.prioritySource ?? "agent"}
-                onchange={(p) => void onPriority(p)}
-              />
-              <Btn
-                variant="accent-outline"
-                onClick={() => {
-                  setConvertError("");
-                  setShowConvert(true);
-                }}
-              >
-                Convert
-              </Btn>
-              <Btn onClick={() => void onDrop()}>Drop</Btn>
-              <Btn
-                variant="danger-outline"
-                onClick={() => {
-                  setDeleteError("");
-                  setConfirmDelete(true);
-                }}
-              >
-                Delete
-              </Btn>
+              {!itemClosed && (
+                <>
+                  <Btn
+                    variant={showHelp ? "accent-outline" : "default"}
+                    onClick={() => setShowHelp((v) => !v)}
+                    aria-pressed={showHelp}
+                  >
+                    Draft help
+                  </Btn>
+                  <PriorityControl
+                    priority={draft.priority ?? "P2"}
+                    source={draft.prioritySource ?? "agent"}
+                    onchange={(p) => void onPriority(p)}
+                  />
+                  <Btn
+                    variant="accent-outline"
+                    onClick={() => {
+                      setConvertError("");
+                      setShowConvert(true);
+                    }}
+                  >
+                    Convert
+                  </Btn>
+                  <Btn onClick={() => void onDrop()}>Drop</Btn>
+                  <Btn
+                    variant="danger-outline"
+                    onClick={() => {
+                      setDeleteError("");
+                      setConfirmDelete(true);
+                    }}
+                  >
+                    Delete
+                  </Btn>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -903,6 +920,28 @@ export default function InboxView() {
           </div>
         )}
 
+        {draft && !draft.raw && itemClosed && (
+          <div
+            role="note"
+            aria-label="Closed solution"
+            className="px-4 py-2 text-xs border-b border-edge bg-sidebar text-muted"
+          >
+            Closed as complete: this solution is archived and read-only.{" "}
+            <a className="text-accent" href={`/inbox/solutions/${encodeURIComponent(draft.id)}`}>
+              Open its workspace
+            </a>{" "}
+            to read it or reopen it.
+          </div>
+        )}
+        {draft && dropRefused && (
+          <div role="alert" className="px-4 py-2 text-xs border-b border-warning bg-warning/10">
+            An accepted solution is not dropped: close it as complete instead.{" "}
+            <a className="text-accent" href={`/inbox/solutions/${encodeURIComponent(draft.id)}`}>
+              Open its workspace to close it
+            </a>
+          </div>
+        )}
+
         {draft && !draft.raw && (
           <>
             {conflict && (
@@ -947,6 +986,7 @@ export default function InboxView() {
                   <GraphTab draftId={draft.id} />
                 ) : activeTab === "coordinator" ? (
                   <CoordinatorTab
+                    readOnly={itemClosed}
                     key={draft.id}
                     draftId={draft.id}
                     notes={draft.notes ?? []}
@@ -956,7 +996,7 @@ export default function InboxView() {
                     onStale={() => void reloadDraft()}
                   />
                 ) : activeTab === "design" ? (
-                  <DesignTab key={draft.id} draftId={draft.id} />
+                  <DesignTab key={draft.id} draftId={draft.id} readOnly={itemClosed} />
                 ) : (
                   <>
                 <PhiNotice className="px-4 py-1 border-b border-edge bg-sidebar" />
@@ -986,8 +1026,10 @@ export default function InboxView() {
                     oncancel={() => setMerge(null)}
                   />
                 )}
+                <fieldset disabled={itemClosed} className="contents">
                 {isDefaultOnly(draft.notes ?? []) ? (
                   <>
+                    {!itemClosed && (
                     <NoteAdder
                       draftId={draft.id}
                       listHash={draft.listHash ?? ""}
@@ -1000,6 +1042,7 @@ export default function InboxView() {
                         if (body !== loadedRef.current.body) await persist(body);
                       }}
                     />
+                    )}
                     <MarkdownEditor
                       value={body}
                       onChange={onBodyChange}
@@ -1021,6 +1064,7 @@ export default function InboxView() {
                     }}
                   />
                 )}
+                </fieldset>
                   </>
                 )}
               </div>
@@ -1029,6 +1073,7 @@ export default function InboxView() {
                 worktrees={worktreesOf(draft)}
                 lastJob={lastJob}
                 onchanged={onActivityChanged}
+                readOnly={itemClosed}
               />
             </div>
           </>

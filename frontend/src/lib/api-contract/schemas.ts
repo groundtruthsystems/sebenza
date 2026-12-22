@@ -8,6 +8,8 @@ const BooleanLikeSchema = z.union([
 
 export const ErrorResponseSchema = z.object({
   error: z.string(),
+  /** Set on refusals a caller branches on (`busy`, `solution_closed`, …). */
+  code: z.string().optional(),
 });
 
 export const OkResponseSchema = z.object({

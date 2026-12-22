@@ -491,6 +491,29 @@ describe("inbox priority, comments and requests", () => {
     expect(JSON.parse(confirm?.body ?? "")).toEqual({ contentHash: "abc" });
   });
 
+  // TS-50: on a closed solution the UI redacts with the operator token; an
+  // open item keeps the control token, and no session means no request.
+  it("redacts with the operator token when asked, never the control token", async () => {
+    const seen = recordFetch({ token: "op_1", expiresAt: 4_000_000_000, eventId: "e2", targetEventId: "e1" });
+    window.__SEBENZA_CONTROL_TOKEN__ = "tok";
+    const api = await loadApiAt("/inbox");
+    const { clearOperatorToken, OperatorRequired } = await import("./operator");
+    clearOperatorToken();
+
+    await api.redactInboxComment(draft.id, "e1", { operator: true });
+    const redact = seen.filter((s) => s.url.includes("/redact"));
+    expect(redact.at(-1)?.auth).toBe("Bearer op_1");
+
+    await api.redactInboxComment(draft.id, "e1");
+    expect(seen.filter((s) => s.url.includes("/redact")).at(-1)?.auth).toBe("Bearer tok");
+
+    clearOperatorToken();
+    recordFetch({ code: "same_origin_required", error: "no" }, 403);
+    await expect(api.redactInboxComment(draft.id, "e1", { operator: true })).rejects.toBeInstanceOf(
+      OperatorRequired,
+    );
+  });
+
   it("does not post a solution-problem confirm when the dashboard has no operator session", async () => {
     const api = await loadApiAt("/inbox");
     const { clearOperatorToken, OperatorRequired } = await import("./operator");

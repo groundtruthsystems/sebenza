@@ -36,7 +36,7 @@ export interface FullscreenTarget {
 
 type OriginProvider = () => Omit<FullscreenOrigin, "route">;
 
-const ROUTE_EVENT = "sebenza:route";
+export const ROUTE_EVENT = "sebenza:route";
 const NO_ORIGIN: OriginProvider = () => ({ selection: null, scroll: 0 });
 
 let originProvider: OriginProvider = NO_ORIGIN;
@@ -59,14 +59,24 @@ export function parseInboxRoute(search: string): InboxRoute {
   };
 }
 
+/** A solution workspace keeps its own path under full screen, so Close,
+ *  Back and a reload all come back to the workspace, not the inbox list. */
+function workspaceHome(): { path: string; page: string | null } | null {
+  const { pathname, search } = window.location;
+  if (!/^\/inbox\/solutions\/[^/]+\/?$/.test(pathname)) return null;
+  return { path: pathname, page: new URLSearchParams(search).get("page") };
+}
+
 /** The full-screen URL for an item, one of its documents, a handover, or one request card. */
 export function fullscreenUrl(item: string, target: FullscreenTarget = {}): string {
+  const home = workspaceHome();
   const q = new URLSearchParams({ item });
+  if (home?.page) q.set("page", home.page);
   if (target.handover) q.set("handover", target.handover);
   if (target.request) q.set("request", target.request);
   q.set("view", "full");
   if (target.doc) q.set("doc", target.doc);
-  return `/inbox?${q.toString()}`;
+  return `${home?.path ?? "/inbox"}?${q.toString()}`;
 }
 
 /** Register what the inbox would need to restore: its selection and list
@@ -109,7 +119,14 @@ export function closeFullscreen(item: string): void {
     window.history.back();
     return;
   }
-  window.history.replaceState(null, "", `/inbox?item=${encodeURIComponent(item)}`);
+  const home = workspaceHome();
+  window.history.replaceState(
+    null,
+    "",
+    home
+      ? `${home.path}${home.page ? `?page=${encodeURIComponent(home.page)}` : ""}`
+      : `/inbox?item=${encodeURIComponent(item)}`,
+  );
   notify();
 }
 

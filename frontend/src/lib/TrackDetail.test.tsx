@@ -6,7 +6,9 @@ import type { Track, TrackFileFetcher, TrackFileSaver } from "./types";
 
 // Mermaid pulls a large async graph that has no place in an editing test.
 vi.mock("./inboxMarkdown", () => ({
-  renderDraftMarkdown: (s: string) => Promise.resolve(`<p>${s}</p>`),
+  // One paragraph per blank-line block, as the real renderer gives.
+  renderDraftMarkdown: (s: string) =>
+    Promise.resolve(s.split("\n\n").map((p) => `<p>${p}</p>`).join("")),
 }));
 
 const originalDialogShowModal = HTMLDialogElement.prototype.showModal;

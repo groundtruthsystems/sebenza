@@ -31,6 +31,7 @@ const STEP_LABELS: Record<string, string> = {
   report: "Coordinator report",
   coordinator: "Coordinator",
   handover: "Handover drafting",
+  convert: "Worktree conversion",
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -39,6 +40,7 @@ const ACTION_LABELS: Record<string, string> = {
   new_cycle: "New review cycle",
   coordinator: "Coordinator reply",
   draft_handovers: "Handover drafting",
+  convert: "Worktree conversion",
 };
 
 export const stepLabel = (step: string) => STEP_LABELS[step] ?? step;
