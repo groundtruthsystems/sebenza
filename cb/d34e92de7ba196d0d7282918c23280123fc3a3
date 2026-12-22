@@ -1,0 +1,5 @@
+Sebenza phase checkpoint: WorktreePane and project client extraction (phase-5), track solution_workspaces_20261222, 2026-12-22T22:09:05Z
+Automated: cargo test --workspace; cd frontend && npm run check && CI=true npx vitest run (82 files, 856 tests) && npm run build -- all passed on 1d0434c.
+Scenarios: TS-20, TS-21, TS-22, TS-23, TS-25.
+Manual: verification steps presented in chat (workspace terminals TS-61, rail TS-62, close/reopen in UI and CLI, macOS TS-63, release note TS-64).
+Operator confirmation: "yes" in chat on 2026-12-22.
