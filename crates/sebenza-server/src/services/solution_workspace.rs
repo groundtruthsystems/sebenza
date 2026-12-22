@@ -11,8 +11,9 @@ use common::domain::solution::{HandoverStatus, SolutionState};
 use common::services::inbox_convert::ORIGIN_REL_PATH;
 use common::services::inbox_service::awaits_operator;
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// What the workspace shows for one member (application-architecture.md).
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -59,6 +60,14 @@ pub struct SolutionWorkspaces {
     projects: Arc<ProjectManager>,
 }
 
+/// Projects whose reconcile this projection started and that has not
+/// returned. Their runtime lock may be held by a hung git call, so they read
+/// as `unavailable` rather than block the request (TS-34, TS-65).
+fn in_flight() -> &'static Mutex<HashSet<String>> {
+    static IN_FLIGHT: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    IN_FLIGHT.get_or_init(Default::default)
+}
+
 impl SolutionWorkspaces {
     pub fn new(solution: Arc<SolutionService>, projects: Arc<ProjectManager>) -> Self {
         Self { solution, projects }
@@ -86,32 +95,28 @@ impl SolutionWorkspaces {
     /// not listed yet; the next poll then shows its worktrees.
     fn warm_up(&self, members: &[Member]) {
         for app in self.member_apps(members) {
-            if app.runtime.lock().unwrap().list_worktrees().is_empty() {
-                std::thread::spawn(move || {
-                    app.reconciliation.reconcile(&app.path, &app.runtime, false);
-                });
+            let empty = app
+                .runtime
+                .try_lock()
+                .is_ok_and(|rt| rt.list_worktrees().is_empty());
+            if empty {
+                reconcile_in_background(app);
             }
         }
     }
 
     /// Reconcile every member project in parallel (throttled), waiting at
-    /// most `bound`; a project still running then reads as it last was.
+    /// most `bound`; a project still running then reads as `unavailable`.
     fn reconcile_within(&self, members: &[Member], bound: std::time::Duration) {
         let apps = self.member_apps(members);
-        let (tx, rx) = std::sync::mpsc::channel();
         for app in &apps {
-            let (app, tx) = (app.clone(), tx.clone());
-            std::thread::spawn(move || {
-                app.reconciliation.reconcile(&app.path, &app.runtime, false);
-                let _ = tx.send(());
-            });
+            reconcile_in_background(app.clone());
         }
         let deadline = std::time::Instant::now() + bound;
-        for _ in &apps {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
-            if rx.recv_timeout(left).is_err() {
-                break;
-            }
+        while std::time::Instant::now() < deadline
+            && apps.iter().any(|a| is_in_flight(&a.path))
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 
@@ -141,10 +146,12 @@ impl SolutionWorkspaces {
                 let creating = converting
                     .as_ref()
                     .is_some_and(|t| t.project == m.project && t.branch == m.branch);
+                let loading = app.as_ref().is_some_and(|a| is_in_flight(&a.path));
                 entry_for(
                     id,
                     m,
                     app.as_deref(),
+                    loading,
                     creating,
                     &self.solution.project_name(&m.project),
                 )
@@ -208,6 +215,22 @@ impl SolutionWorkspaces {
     }
 }
 
+/// Start one reconcile of `app` unless one this projection started is
+/// still running.
+fn reconcile_in_background(app: Arc<ProjectApp>) {
+    if !in_flight().lock().unwrap().insert(app.path.clone()) {
+        return;
+    }
+    std::thread::spawn(move || {
+        app.reconciliation.reconcile(&app.path, &app.runtime, false);
+        in_flight().lock().unwrap().remove(&app.path);
+    });
+}
+
+fn is_in_flight(path: &str) -> bool {
+    in_flight().lock().unwrap().contains(path)
+}
+
 fn warning(code: &'static str, at: Option<(&String, &String)>, detail: &str) -> ClosureWarning {
     ClosureWarning {
         code,
@@ -247,11 +270,13 @@ fn agent_is_working(status: &str) -> bool {
 }
 
 /// One member's entry. Precedence: live > creating > failed > pending;
-/// missing and unavailable apply only to created members.
+/// missing and unavailable apply only to created members, and a project
+/// still `loading` is unavailable.
 pub fn entry_for(
     item: &str,
     m: &Member,
     app: Option<&ProjectApp>,
+    loading: bool,
     creating: bool,
     project_name: &str,
 ) -> WorkspaceEntry {
@@ -270,7 +295,9 @@ pub fn entry_for(
         open_prs: 0,
     };
     if m.conversion.as_deref() == Some("created") {
-        let worktrees = app.map(|a| a.runtime.lock().unwrap().list_worktrees());
+        let worktrees = app
+            .filter(|_| !loading)
+            .map(|a| a.runtime.lock().unwrap().list_worktrees());
         e.state = match worktrees {
             None => EntryState::Unavailable,
             // Not reconciled since the daemon started: loading, not missing.
@@ -360,15 +387,16 @@ mod tests {
             &member(None, Some(HandoverStatus::Drafted)),
             None,
             false,
+            false,
             "alpha",
         );
         assert_eq!(e.state, EntryState::Pending);
-        let e = entry_for("I", &member(Some("failed"), None), None, true, "alpha");
+        let e = entry_for("I", &member(Some("failed"), None), None, false, true, "alpha");
         assert_eq!(e.state, EntryState::Creating, "a retry wins over failed");
-        let e = entry_for("I", &member(Some("failed"), None), None, false, "alpha");
+        let e = entry_for("I", &member(Some("failed"), None), None, false, false, "alpha");
         assert_eq!(e.state, EntryState::Failed);
         assert_eq!(e.error.as_deref(), Some("git failed"));
-        let e = entry_for("I", &member(Some("created"), None), None, false, "alpha");
+        let e = entry_for("I", &member(Some("created"), None), None, false, false, "alpha");
         assert_eq!(e.state, EntryState::Unavailable, "unregistered project");
         assert!(e.prefix.is_none());
     }

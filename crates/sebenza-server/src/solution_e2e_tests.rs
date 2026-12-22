@@ -2523,7 +2523,7 @@ async fn solution_workspace_lists_closes_freezes_and_reopens() {
     assert!(workspace(&d, &it.id).await["closure"].is_null());
 }
 
-// TS-42 + TS-67: close and handover approval share the item's job slot.
+// TS-42 + TS-43 + TS-67: close and handover approval share the item's job slot.
 #[tokio::test]
 async fn close_and_conversion_share_the_job_slot() {
     let d = daemon().await;
@@ -2574,6 +2574,26 @@ async fn close_and_conversion_share_the_job_slot() {
         .await;
     assert_eq!(code, 409);
     drop(hold);
+
+    // An approval that fails ends its conversion job: the slot is free.
+    let (code, _) = it
+        .post(
+            &d,
+            "handover/acme-billing/approve",
+            serde_json::json!({"instructionHash": "stale"}),
+        )
+        .await;
+    assert!(code >= 400);
+    assert!(!d.state.solution.jobs().is_running(&it.id));
+    // A running conversion holds close off just as the other jobs do.
+    d.state
+        .solution
+        .jobs()
+        .begin_with(&it.id, "convert", "convert", None)
+        .unwrap();
+    let (code, v2) = it.post(&d, "solution/close", serde_json::json!({})).await;
+    assert_eq!((code, v2["code"].as_str()), (409, Some("busy")), "{v2}");
+    d.state.solution.jobs().end(&it.id, None);
     assert_eq!(
         it.post(&d, "solution/close", serde_json::json!({})).await.0,
         200

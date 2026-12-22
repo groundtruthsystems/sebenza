@@ -962,6 +962,24 @@ mod tests {
         assert_eq!(s.list(ITEM).len(), KEEP_JOBS);
     }
 
+    // TS-70 (store half): finished and interrupted conversions are ordinary
+    // job records: labelled, and pruned with the rest.
+    #[test]
+    fn convert_jobs_are_labelled_and_pruned_like_the_rest() {
+        let (s, dir) = store("convert-prune");
+        s.begin_with(ITEM, "convert", "convert", None).unwrap();
+        let s = SolutionJobStore::new(&dir);
+        s.recover();
+        for _ in 0..KEEP_JOBS {
+            s.begin_with(ITEM, "convert", "convert", None).unwrap();
+            s.end(ITEM, None);
+        }
+        let jobs = s.list(ITEM);
+        assert_eq!(jobs.len(), KEEP_JOBS);
+        assert!(jobs.iter().all(|j| j.action == "convert"));
+        assert_eq!(step_label("convert"), "worktree conversion");
+    }
+
     // UC-04b: a close's reservation and a running job exclude each other,
     // and the reservation never becomes the item's latest job.
     #[test]

@@ -346,6 +346,36 @@ pub(crate) fn check(headers: &HeaderMap, method: &str) -> Result<(), ApiError> {
     }
 }
 
+/// The gate for the writes a closed solution still allows (delete,
+/// redaction): the operator alone may make them, since the control token is
+/// also held by the solution's own agents (S-03). On an open item either
+/// token will do, so the dashboard can send the operator's throughout.
+pub(crate) fn check_item_write(
+    state: &AppState,
+    headers: &HeaderMap,
+    method: &str,
+    route: &'static str,
+    id: &str,
+) -> Result<(), ApiError> {
+    let closed = state
+        .inbox
+        .store()
+        .read_events(id)
+        .is_ok_and(|e| crate::domain::inbox_events::is_closed(&e));
+    if closed {
+        crate::operator_routes::require_operator(state, headers, route, Some(id)).map(|_| ())
+    } else {
+        check(headers, method).or_else(|err| {
+            let token = headers
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .unwrap_or_default();
+            state.operator.classify(token).map(|_| ()).ok_or(err)
+        })
+    }
+}
+
 /// Refuse a `Host` that is not this loopback daemon (T-10). The origin check
 /// trusts `Host` to say what "same origin" means, so on its own it waves
 /// through a DNS-rebinding page whose `Origin` and `Host` agree.
@@ -1042,7 +1072,7 @@ pub async fn delete_draft(
     Query(params): Query<DeleteParams>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    check(&headers, "DELETE")?;
+    check_item_write(&state, &headers, "DELETE", "inbox.delete", &id)?;
     inbox(&state).delete(&id, params.confirmed.unwrap_or(false))?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -2168,7 +2198,7 @@ pub async fn redact_comment(
     Path((id, event_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    check(&headers, "POST")?;
+    check_item_write(&state, &headers, "POST", "inbox.comment.redact", &id)?;
     let caller = caller_marker(&headers);
     let svc = inbox(&state);
     let target = event_id.clone();

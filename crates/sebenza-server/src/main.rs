@@ -2,6 +2,8 @@
 
 mod adapters;
 #[cfg(test)]
+mod closure_e2e_tests;
+#[cfg(test)]
 mod e2e_tests;
 mod inbox_routes;
 mod inbox_runner;

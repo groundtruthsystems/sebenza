@@ -139,7 +139,11 @@ impl SolutionService {
         confirm_warnings: bool,
         credential: CredentialClass,
     ) -> Result<serde_json::Value, SolutionError> {
-        self.require_solution(id)?;
+        let d = self.require_solution(id)?;
+        // A dropped item is out of the lists; closing must not bring it back.
+        if d.frontmatter.status == DraftStatus::Dropped {
+            return Err(SolutionError::NotAccepted(id.to_string()));
+        }
         let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
         if note.as_ref().is_some_and(|n| n.len() > MAX_TURN_BYTES) {
             return Err(SolutionError::TooLarge);
