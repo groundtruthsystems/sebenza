@@ -19,9 +19,11 @@
   `./tracks/<track_id>/<file>` — never `.ai/sebenza/tracks/...`, which readers resolve to a doubled
   `.ai/sebenza/.ai/sebenza/...` and fail to open. See
   [`directory-structure.md`](./directory-structure.md#track-document-paths-in-tracksjson).
-- **User confirmation.** Before writing files or making changes, confirm with the user. The one
-  exception is path reconciliation (see the handshake check below): it is housekeeping — write it, then
-  report it.
+- **User confirmation.** Before writing files or making changes, confirm with the user. Two
+  exceptions: path reconciliation (see the handshake check below) is housekeeping — write it, then
+  report it; and the design documents, the test plan, `spec.md` and the plan are written as one set
+  and reviewed once, together, after they all exist. Do not confirm each of those files before the
+  others exist, and do not review the spec or the plan before the design documents.
 - **Strategic transparency.** Before creating or modifying key infrastructure (tracks, plans,
   registry), briefly explain *why* it matters — act as a mentor, not just an executor.
 - **Agnostic language.** Do NOT tell users to run slash commands like `/sebenza:xxx`. Instead tell
@@ -39,7 +41,8 @@ docs, or the code — draft it into the document yourself and mark what you infe
 `_(assumption)_`, rather than eliciting it from the user question by question. The user corrects a
 concrete draft far faster than they invent one. Ask before drafting only when there is genuinely too
 little to draft from; otherwise unresolved points go in the document's open questions and the review
-request.
+request. The design documents, the test plan, `spec.md` and the plan are one review: write that
+set, then ask once. Do not stop after the spec or the plan on its own.
 
 When gathering information or asking the user to decide:
 

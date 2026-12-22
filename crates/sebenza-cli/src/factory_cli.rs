@@ -68,7 +68,7 @@ pub fn usage() -> &'static str {
     "  sebenza-cli inbox new <title> --kind solution    Create a solution item
   sebenza-cli inbox solution show <id>             Phase, round n of 3, problems, documents
   sebenza-cli inbox solution start <id>            Start design (operator)
-  sebenza-cli inbox solution review <id> [--new-cycle]   Next review round (operator)
+  sebenza-cli inbox solution review <id> [--new-cycle]   Start another automatic review round (operator)
   sebenza-cli inbox solution jobs <id>             Recent design/review jobs: steps, runs, failures
   sebenza-cli inbox solution doc <id> <name>       Print a solution document
   sebenza-cli inbox solution resolve <id> <problem> [note]   Resolve a problem by hand (operator)

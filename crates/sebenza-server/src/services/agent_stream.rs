@@ -744,6 +744,10 @@ pub fn codex_args(input: &StartRunInput) -> Vec<String> {
             .iter()
             .map(|s| s.to_string()),
     );
+    // Read-only role jobs must not stop for a human "yes". The sandbox stays
+    // read-only; this only skips Codex's approval prompt.
+    args.push("-c".into());
+    args.push("approval_policy=\"never\"".into());
     if let Some(model) = &input.model {
         args.push("--model".into());
         args.push(model.clone());

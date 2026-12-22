@@ -341,8 +341,11 @@ fn grok_invocation(inv: &AgentInvocation, prompt_suffix: &str) -> String {
 /// ignores `pin_session_id` (it assigns its own session id).
 fn codex_invocation(inv: &AgentInvocation, prompt_suffix: &str) -> String {
     let hooks = " --enable hooks";
+    // `-a never` auto-accepts Codex so a review round does not wait for a
+    // human yes. The sandbox still applies. `--yolo` stays the profile's
+    // stronger bypass when the operator asked for it.
     let yolo = format!(
-        "{}{}",
+        "{}{} -a never",
         if inv.yolo { " --yolo" } else { "" },
         model_arg(inv, "-m")
     );
@@ -583,31 +586,31 @@ mod tests {
             "fork",
             "GROK_CLAUDE_HOOKS_ENABLED=0 grok --resume 'fid' --fork-session --session-id 'pin'",
         ),
-        (BuiltinAgentId::Codex, "fresh", "codex --enable hooks"),
+        (BuiltinAgentId::Codex, "fresh", "codex --enable hooks -a never"),
         (
             BuiltinAgentId::Codex,
             "fresh+yolo",
-            "codex --enable hooks --yolo",
+            "codex --enable hooks --yolo -a never",
         ),
         (
             BuiltinAgentId::Codex,
             "fresh+sys+prompt",
-            "codex --enable hooks -c 'developer_instructions=be x' -- 'do y'",
+            "codex --enable hooks -a never -c 'developer_instructions=be x' -- 'do y'",
         ),
         (
             BuiltinAgentId::Codex,
             "resume+last",
-            "codex --enable hooks resume --last",
+            "codex --enable hooks -a never resume --last",
         ),
         (
             BuiltinAgentId::Codex,
             "resume+id",
-            "codex --enable hooks resume 'sid'",
+            "codex --enable hooks -a never resume 'sid'",
         ),
         (
             BuiltinAgentId::Codex,
             "fork",
-            "codex --enable hooks fork 'fid'",
+            "codex --enable hooks -a never fork 'fid'",
         ),
         (BuiltinAgentId::Opencode, "fresh", "opencode"),
         (BuiltinAgentId::Opencode, "fresh+yolo", "opencode --auto"),
@@ -756,7 +759,7 @@ mod tests {
         let mut i = inv(&a);
         i.launch_mode = AgentLaunchMode::Resume;
         let cmd = agent_invocation(&i);
-        assert_eq!(cmd, "codex --enable hooks resume --last");
+        assert_eq!(cmd, "codex --enable hooks -a never resume --last");
     }
 
     #[test]

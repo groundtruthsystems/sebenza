@@ -2,7 +2,7 @@
 name: sebenza-plan
 description: Plans a track - refines a feature's design.md, its architecture documents and test-plan.md into a spec.md and a phased plan.json whose tasks provision every test scenario, or creates a bug/chore/refactor track from scratch. Registers it in tracks.json. Use when the user wants to plan a feature, write a spec, plan work, create a new track, or plan a bug fix. For features, an approved design.md must exist first.
 metadata:
-  version: "2.2"
+  version: "2.3"
 ---
 
 # Sebenza Plan Skill
@@ -24,6 +24,13 @@ interaction protocol, sequential questioning), [`../../shared/framework.md`](../
 **Keep `spec.md` short.** It is a working document, not an essay: ~900 words, requirements as
 numbered testable one-liners. Detail that will not fit is a requirement you have not yet decided —
 put it in the spec's open questions, not in another paragraph.
+
+**Do not review the plan or `spec.md` before the design.** For a feature, `design.md`, the five
+architecture documents and `test-plan.md` are written first. You do not present `spec.md` for
+review, and you do not present the plan for review, until that design exists. The user then reviews
+the design, the spec and the plan together, once. If you were invoked on a feature whose design is
+missing or still has `_pending_` sections, hand off to the architect and stop. Do not draft a spec
+to review in the meantime.
 
 ## 1. Setup check
 
@@ -82,16 +89,11 @@ from §4a.
 
 `spec.md` is the source of truth for the track: it fixes the *what* and *how* before code.
 
-1. **Questioning phase** — only for what cannot be drafted. Draft first, then ask
-   ([`conventions.md`](../../shared/conventions.md#interaction-protocol)): anything you can infer from
-   the design, notes or code goes into the draft marked `_(assumption)_` instead of becoming a
-   question. Ask what remains one question at a time:
-   - **Feature:** only the design's open questions that block a requirement — often none, at most
-     3–4 light questions.
-   - **MVP/Bootstrap:** 3–4 on initial architecture, core features, success criteria.
-   - **Bug/Chore/Refactor:** 2–3 on reproduction steps, scope, success criteria.
-
-   End with *"Is this sufficient to draft the spec, or shall I ask more?"* and loop until confirmed.
+1. **Draft first.** Anything you can infer from the design, notes or code goes into the draft marked
+   `_(assumption)_`. Do not stop to ask whether this is sufficient to draft the spec. A question that
+   truly blocks a requirement goes in `## Open Questions`, not into a chat loop before the file
+   exists. Ask the user only at the single review in step 4, together with the plan and, for a
+   feature, the design.
 2. **Draft `spec.md`** to this structure, within the budgets in
    [`document-budgets.md`](../../shared/document-budgets.md):
 
@@ -114,10 +116,16 @@ from §4a.
    acceptance criterion citing no scenario is one nothing will prove; if no scenario fits it, the test
    plan has a gap to fix before the plan is built.
 
-3. **Trim before presenting.** Measure it (`sed '/^```/,/^```/d' spec.md | wc -w`); if it is over
-   budget, cut — do not summarize and keep both. Then run an **Approve / Revise** loop on the file:
-   in chat give the path, a ≤ 5-line summary and the assumptions to check, and ask the user to
-   review `spec.md` in their editor — never paste the spec into chat.
+3. **Trim, then continue to the plan.** Measure it (`sed '/^```/,/^```/d' spec.md | wc -w`); if it
+   is over budget, cut — do not summarize and keep both. Do not run an Approve / Revise loop on
+   `spec.md` alone, and do not ask the user to review it before the plan (and, for a feature, the
+   design) is written.
+4. **One review, with the plan.** After §5 has written `plan.json`, ask once. In chat give the
+   paths, a ≤ 5-line summary and the assumptions to check. For a feature, the review covers
+   `design.md`, the architecture documents, `test-plan.md`, `spec.md` and `plan.json` together.
+   For a bug, chore, or refactor, it covers `test-plan.md`, `spec.md` and `plan.json` together.
+   Never paste the spec into chat. The user approves that set or asks for changes. Do not offer a
+   separate review of the spec, or of the test plan, that happens first.
 
 ## 4a. Test plan for tracks that skipped design
 
@@ -126,11 +134,12 @@ stands. For a **bug, chore, or refactor** there is none, and every track provisi
 write a short one now.
 
 1. Invoke `test-architect` (see [`../../agents/test-architect.md`](../../agents/test-architect.md)) in
-   **"Design Contribution" mode**, giving it the confirmed `spec.md`, the Product Definition, the Tech
+   **"Design Contribution" mode**, giving it the drafted `spec.md`, the Product Definition, the Tech
    Stack, and the Workflow. Traceability is keyed on the spec's `AC-nn` instead of a design's `UC-nn`,
    since that is what this track has. Give it every `acceptance_criteria` note too.
 2. Write the result to `.ai/sebenza/tracks/<track_id>/test-plan.md` using the same skeleton the
-   architect uses (`sebenza-architect` §6), and confirm it with the user in a few lines plus the path.
+   architect uses (`sebenza-architect` §6). Do not stop to confirm it. Continue to §5. The user
+   reviews this test plan once, with `spec.md` and `plan.json`, at §4 step 4.
 3. Keep it proportionate. A one-line bug fix earns a regression scenario proving the bug is gone and
    the scenarios for whatever it might have broken — not a test strategy for the whole subsystem.
 
@@ -141,7 +150,7 @@ Then cite those `TS-nn` from the spec's acceptance criteria, exactly as a featur
 The plan is the execution roadmap: the spec broken into phases and tasks under the project
 **Workflow**.
 
-1. Read the confirmed `spec.md`, the `test-plan.md`, and the Workflow (via `index.md`). The structure
+1. Read the drafted `spec.md`, the `test-plan.md`, and the Workflow (via `index.md`). The structure
    MUST follow the Workflow's methodology — for TDD, a "Write tests" task precedes "Implement". If the
    Workflow defines a phase verification/checkpoint, append a final checkpoint task to every phase.
 2. **Provision the test plan.** These are requirements, not suggestions:
@@ -203,9 +212,10 @@ The plan is the execution roadmap: the spec broken into phases and tasks under t
    - Exit 1 (a self reference, a cycle, or a reference to a task that does not exist) is a defect:
      fix it before presenting.
    - Report warnings (an unresolved cross-track reference) in one line each.
-8. Present the plan for review and run an **Approve / Revise** loop. Include one line of coverage
-   evidence — scenarios provisioned out of scenarios defined — and one line from the validator, so
-   the user can see the checks were run rather than claimed.
+8. The plan is reviewed once, together with `spec.md` and, for a feature, the design documents
+   (§4 step 4). Include one line of coverage evidence — scenarios provisioned out of scenarios
+   defined — and one line from the validator, so the user can see the checks were run rather than
+   claimed. Do not run a separate Approve / Revise loop on the plan before that.
 
 ## 6. Write the artifacts & register
 

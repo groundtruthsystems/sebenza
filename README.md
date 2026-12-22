@@ -486,13 +486,17 @@ takes a brief through design and review before any worktree exists. It opens on 
 - **Coordinator** — chat with a coordinator agent (Claude, Codex or Grok) that proposes
   notes, constraints and acceptance criteria. Nothing changes until you apply a proposal;
   applied notes carry a `coordinator` badge until you edit them.
-- **Design** — *Start design* runs a system analyst, then a solutions architect, then an
-  independent solution reviewer. Review is capped at **3 rounds** per cycle, shown as
-  "Round n of 3"; a fourth is refused. If round 3 ends without agreement, each open problem
-  becomes its own inbox request. You resolve it through the coordinator or by editing the
-  design and pressing *Resolve*. You then **approve the design**, review each affected
-  project's handover instruction, and **approve** (one worktree, with the approved text as
-  `.ai/sebenza/solution-handover.md`) or **defer** each project. Any later edit voids an approval.
+- **Design** — *Start design* runs a system analyst, then a solutions architect and an
+  independent solution reviewer. Those two keep going for at most **3 rounds**, shown as
+  "Round n of 3", and stop as soon as they agree. You do not advance each round. When the
+  run stops you read the whole design and either **approve** it or **start a new round**
+  (another automatic run of at most 3). A fourth round inside one run is refused. If round 3
+  ends without agreement, each open problem becomes its own inbox request. You resolve it
+  through the coordinator or by editing the design and pressing *Resolve*. Codex is
+  auto-accepted for these rounds, so a review does not stop to ask you to allow it. You then
+  review each affected project's handover instruction, and **approve** (one worktree, with
+  the approved text as `.ai/sebenza/solution-handover.md`) or **defer** each project. Any
+  later edit voids an approval.
 - **Graph** — the item's worktrees, tracks and tasks, as before.
 
 The reviewer must be independent of the designer: a different agent, or the same agent with

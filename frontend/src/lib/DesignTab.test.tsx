@@ -24,8 +24,23 @@ describe("DesignTab", () => {
     expect(await screen.findByText("Round 1 of 3")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "requirements.md" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "solution-design.md" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Next review round" }));
+    expect(screen.queryByRole("button", { name: "Next review round" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Start a new round" }));
     expect(api.review).toHaveBeenCalledWith("01ID");
+  });
+
+  it("starts another automatic cycle from an agreed design", async () => {
+    const agreed = view(
+      { documents: { "solution-design.md": "h2" } },
+      { phase: "agreed", round: 1 },
+    );
+    const api = fakeApi({ view: vi.fn().mockResolvedValue(agreed) });
+    render(<DesignTab draftId="01ID" api={api} pollMs={60_000} />);
+    const button = await screen.findByRole("button", { name: "Start a new round" });
+    expect(screen.queryByRole("button", { name: "Next review round" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve design" })).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(api.review).toHaveBeenCalledWith("01ID", true);
   });
 
   // TS-49: a document carrying script and hostile mermaid executes nothing.

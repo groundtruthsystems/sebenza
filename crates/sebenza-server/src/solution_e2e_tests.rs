@@ -486,8 +486,9 @@ async fn the_coordinator_and_analyst_read_the_registered_projects() {
     }
 }
 
-// architect then round 1; an unregistered project becomes a problem; "round
-// 1 of 3" shows; a revision precedes round 2; the per-item reviewer wins.
+// Start design runs the reviewer on its own. Agreement stops at round 1.
+// An unregistered project keeps the loop going through round 3, then a new
+// round (a new cycle) can agree. The per-item reviewer wins.
 #[tokio::test]
 async fn ts09_ts10_ts12_ts17_design_review_and_revision() {
     let d = daemon().await;
@@ -502,6 +503,7 @@ async fn ts09_ts10_ts12_ts17_design_review_and_revision() {
             // The reviewer agrees, but the unregistered project still blocks.
             ("solution-reviewer-1", reviewer("agreed", &[])),
             ("solution-reviewer-2", reviewer("agreed", &[])),
+            ("solution-reviewer-3", reviewer("agreed", &[])),
             ("solution-coordinator", COORD.into()),
         ],
         "reply",
@@ -523,21 +525,28 @@ async fn ts09_ts10_ts12_ts17_design_review_and_revision() {
         .await;
     assert_eq!(code, 202, "{v}");
     let v = it.settle(&d).await;
+    // Analyst once, then architect and reviewer for all three rounds. The
+    // operator did not post a review between them.
     assert_eq!(
-        it.order()[..3],
+        it.order()[..7],
         [
             "system-analyst",
             "solutions-architect",
-            "solution-reviewer 1"
+            "solution-reviewer 1",
+            "solutions-architect",
+            "solution-reviewer 2",
+            "solutions-architect",
+            "solution-reviewer 3",
         ]
     );
     let docs = v["documents"].as_object().unwrap();
     assert!(docs.contains_key("requirements.md") && docs.contains_key("solution-design.md"));
-    // TS-10: the unregistered project is a problem; the round asks for changes.
-    assert_eq!(v["state"]["phase"], "revising");
+    // TS-10: the unregistered project is a problem on round 1, and the loop
+    // runs to the cap instead of waiting.
+    assert_eq!(v["state"]["phase"], "escalated");
     assert_eq!(
         (v["state"]["round"].as_u64(), v["roundOf"].as_u64()),
-        (Some(1), Some(3))
+        (Some(3), Some(3))
     );
     let rounds = v["state"]["rounds"].as_array().unwrap();
     assert_eq!(rounds[0]["verdict"], "changes");
@@ -557,24 +566,26 @@ async fn ts09_ts10_ts12_ts17_design_review_and_revision() {
         409
     );
 
-    // TS-12: the next review revises first, then reviews round 2.
+    // A new round, after the architect drops the unregistered project, agrees
+    // on the first review of that cycle and stops.
     std::fs::write(
         it.dir.join("solutions-architect.json"),
         architect(&["acme-billing"]),
     )
     .unwrap();
-    let (code, v) = it.post(&d, "solution/review", serde_json::json!({})).await;
+    let (code, v) = it
+        .post(&d, "solution/review", serde_json::json!({"newCycle": true}))
+        .await;
     assert_eq!(code, 202, "{v}");
     let v = it.settle(&d).await;
-    assert_eq!(
-        it.order()[3..5],
-        [
-            "solutions-architect".to_string(),
-            "solution-reviewer 2".to_string()
-        ]
-    );
     assert_eq!(v["state"]["phase"], "agreed");
-    assert_eq!(v["state"]["round"], 2);
+    assert_eq!(v["state"]["cycle"], 2);
+    assert_eq!(v["state"]["round"], 1);
+    assert_eq!(
+        it.order().iter().filter(|s| s.starts_with("solution-reviewer")).count(),
+        4,
+        "three rounds, then one agreeing round, and no further"
+    );
 }
 
 // TS-13 + TS-14 + TS-44 + TS-20(escalation): three rounds of changes escalate
@@ -597,14 +608,6 @@ async fn ts13_ts14_ts44_three_rounds_then_one_request_per_problem() {
     .await;
     it.post(&d, "solution/start-design", serde_json::json!({}))
         .await;
-    it.settle(&d).await;
-    for _ in 0..2 {
-        let (code, v) = it
-            .post(&d, "solution/review", serde_json::json!({"round": 1}))
-            .await;
-        assert_eq!(code, 202, "{v}");
-        it.settle(&d).await;
-    }
     let v = it.settle(&d).await;
     assert_eq!(v["state"]["phase"], "escalated");
     assert_eq!(v["state"]["round"], 3);
@@ -663,7 +666,11 @@ async fn ts13_ts14_ts44_three_rounds_then_one_request_per_problem() {
     assert_eq!(code, 202, "{v}");
     let v = it.settle(&d).await;
     assert_eq!(v["state"]["cycle"], 2);
-    assert_eq!(v["state"]["round"], 1, "round 1 of the new cycle ran");
+    assert_eq!(
+        v["state"]["round"], 3,
+        "the new cycle ran its three rounds on its own"
+    );
+    assert_eq!(v["state"]["phase"], "escalated");
 }
 
 // TS-15 + TS-16: one problem resolves through a confirmed coordinator
@@ -691,10 +698,6 @@ async fn ts15_ts16_problems_resolve_one_at_a_time() {
     it.post(&d, "solution/start-design", serde_json::json!({}))
         .await;
     it.settle(&d).await;
-    for _ in 0..2 {
-        it.post(&d, "solution/review", serde_json::json!({})).await;
-        it.settle(&d).await;
-    }
     let state = d.state.solution.fold(&it.id).unwrap();
     assert_eq!(state.problems.len(), 3);
     let p1 = state
@@ -852,6 +855,14 @@ async fn ts20_an_agreed_review_reports_and_convert_is_refused() {
         .await;
     let v = it.settle(&d).await;
     assert_eq!(v["state"]["phase"], "agreed");
+    assert_eq!(
+        it.order()
+            .iter()
+            .filter(|s| s.starts_with("solution-reviewer"))
+            .count(),
+        1,
+        "agreement on round 1 stops the loop"
+    );
     let report = it
         .transcript(&d)
         .await

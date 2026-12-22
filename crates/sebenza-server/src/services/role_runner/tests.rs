@@ -164,6 +164,7 @@ fn each_cli_launches_read_only() {
     let a = codex_args(&codex);
     assert_eq!(after(&a, "--sandbox"), "read-only");
     assert!(a.contains(&"--ephemeral".to_string()));
+    assert_eq!(after(&a, "-c"), "approval_policy=\"never\"");
     assert_eq!(after(&a, "-C"), b.to_string_lossy());
     assert!(a.last().unwrap().starts_with("<system_instructions>"));
     assert!(!a.iter().any(|x| x.contains("danger")));

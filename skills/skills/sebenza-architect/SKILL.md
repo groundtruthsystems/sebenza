@@ -2,7 +2,7 @@
 name: sebenza-architect
 description: Designs a feature - defines use cases and use-case/activity/class/component diagrams (Mermaid), then defines AND verifies the business, application, technical, data, and security architecture via specialist architect subagents, and finally turns the use cases and that architecture into a detailed test plan. Fresh-context reviewers challenge the design's size (zoom-out) and check a newcomer can follow it (comprehension). Produces an overview requirements document (design.md), one document per architecture domain (business-architecture.md, application-architecture.md, data-architecture.md, security-architecture.md, technical-architecture.md) and a test-plan.md before planning. Use for the design stage, to produce diagrams, architecture, or a test plan, or when the user says "design a feature". Mandatory first step for features.
 metadata:
-  version: "2.3"
+  version: "2.4"
 ---
 
 # Sebenza Architect Skill
@@ -28,16 +28,20 @@ You also create and register the track; `sebenza-plan` later refines the design 
 findings), and [`../../shared/inbox.md`](../../shared/inbox.md) (raising requests). Workspace root is
 `.ai/sebenza/`; every document above lives in `.ai/sebenza/tracks/<track_id>/`.
 
-Three rules govern everything below:
+Four rules govern everything below:
 
 - **The documents are the review surface.** The track and all seven documents are created
   **first** (§2) and every section is written to disk **as it is drafted** — never assembled in chat
   and saved at the end. The user reviews the files in their editor, where Mermaid renders.
-- **Draft first, in the file — then ask.** You write the first version of every section yourself,
-  use cases and diagrams included, *before* asking the user anything about it. The user reviews and
-  corrects a concrete draft in the file; they are never asked to describe use cases from scratch or
-  to approve a diagram in the terminal. No diagrams in chat — neither Mermaid nor ASCII. See
-  [`diagrams.md`](../../shared/diagrams.md).
+- **One review, of the whole set.** Do not ask the user to review use cases, a diagram, one
+  architecture document, the test plan, `spec.md`, or the plan on its own. Those used to be
+  separate stops, and reviewing the plan and spec before the design was written is not useful.
+  Draft every document, run the automated review rounds (§6a–§7a), draft `spec.md` and `plan.json`
+  (§7b), and only then ask. The first thing the user reviews is all of them together.
+- **Draft first, in the file.** You write the first version of every section yourself, use cases
+  and diagrams included, before asking the user anything about it. They are never asked to describe
+  use cases from scratch or to approve a diagram in the terminal. No diagrams in chat — neither
+  Mermaid nor ASCII. See [`diagrams.md`](../../shared/diagrams.md).
 - **Every document is short.** `design.md` is ~600 words excluding diagrams; each
   `<domain>-architecture.md` is ~400 words excluding diagrams and tables, ≤200 of them narrative;
   `test-plan.md` is ~900 words excluding its tables. The caps and the trim rules are in
@@ -153,17 +157,17 @@ the operator watches that item rather than your terminal ([`inbox.md`](../../sha
 
    `worktree` is a name, never a path. Write `origin` once and never change it; a track without it
    (an ordinary project) stays valid. See [graph fields](../../shared/framework.md#graph-fields).
-6. **Announce the track folder** `.ai/sebenza/tracks/<track_id>/` and its documents, and ask the
-   user to keep them open in their editor: that is where they review each section and where Mermaid
-   renders. Tell them the first draft of `design.md` — actors and use cases — will appear there next,
-   for them to review rather than describe.
+6. **Announce the track folder** `.ai/sebenza/tracks/<track_id>/` in a few lines. Say that the
+   design, the architecture documents, the test plan, `spec.md` and the plan will be written there,
+   and that you will ask for one review of that whole set when it is ready. Do not ask them to
+   review a section as it lands.
 
 ## 3. Use cases (mandatory) & impact diagrams (adaptive)
 
-Draft every section and diagram straight into `design.md`, then ask the user to review it there.
-Do not elicit use cases question by question, and do not sketch anything in chat.
+Draft every section and diagram straight into `design.md` and continue. Do not stop for a review
+of this section. Do not elicit use cases question by question, and do not sketch anything in chat.
 
-1. **Use cases — draft, then review:**
+1. **Use cases — draft, then continue:**
    1. **Derive** the actors and use cases (primary + alternate flows) yourself, from the feature
       description, every inbox note, the Product Definition and Tech Stack, and a read of the code
       the feature touches. Ask a question *before* drafting only if there is genuinely too little to
@@ -175,10 +179,8 @@ Do not elicit use cases question by question, and do not sketch anything in chat
       document).
    3. **Mark what you inferred.** Anything not stated by the user or a note gets `_(assumption)_`;
       anything you could not decide goes in `## Open Questions for Refinement`.
-   4. **Ask for review in the file.** In chat, ≤ 5 lines: the count of actors and use cases, the
-      assumptions most worth checking, and the path — then ask the user to read `## Use Cases` in
-      their editor and reply with changes (or edit the file directly) or approve. Revise the file in
-      place and re-read it if the user edited it; loop until approved.
+   4. **Do not stop for review.** Write the section and continue. Use cases are reviewed with the
+      rest of the design in §7b, not before the architecture exists.
 
    **Acceptance-criteria notes seed use cases.** Every item in an `acceptance_criteria` note (§1)
    must be covered by a use case or an alternate flow; cite the note by its title next to the
@@ -198,17 +200,17 @@ Do not elicit use cases question by question, and do not sketch anything in chat
      services, or boundaries.
 
    For a diagram you decide not to produce, replace its `_pending_` marker with the one-line reason,
-   so the omission is recorded in the document rather than only said out loud. Write them, then ask
-   for review the same way as the use cases — path, ≤ 5 lines, what to check. They can share one
-   review round with the use cases if you draft them together.
+   so the omission is recorded in the document rather than only said out loud. Write the diagrams
+   and continue. Do not ask for a review of a diagram on its own.
 
 ## 4. Architecture definition (subagents contribute)
 
 1. **Scope each domain.** Assess all five: mark each **in scope** (→ delegate) or **out of scope /
    minimal** (→ record a concise reason).
 2. **Delegate contribution, in three waves.** Invoke each in-scope agent via the Task tool in
-   **"Design Contribution" mode**. They are non-interactive; user review happens in step 4. Give each:
-   the feature description; the approved actors, use cases, and diagrams; the Product Definition and
+   **"Design Contribution" mode**. They are non-interactive. The user reviews the whole set in §7b,
+   not after a wave. Give each:
+   the feature description; the drafted actors, use cases, and diagrams; the Product Definition and
    Tech Stack; its domain mandate below; and **its section budget** — ≤200 words of narrative, one
    diagram, ≤5 decisions, ≤5 risks, ≤5 open questions. Later waves build on earlier ones, so run them
    in this order and wait for each wave to be written before starting the next:
@@ -236,10 +238,8 @@ Do not elicit use cases question by question, and do not sketch anything in chat
    `_pending_` markers, and update that domain's row in `design.md`'s `## Architecture` index. For an
    out-of-scope domain, the document holds only the recorded reason. Move the agent's open questions
    into `design.md`'s `## Open Questions for Refinement`. If the returned document is over budget,
-   cut it before writing. Then in chat give a **≤ 5-line summary** (key decisions, risks, open
-   questions) plus the file path, asking the user to review the document — diagram included — in
-   their editor. Run the review loop per domain, revising the file in place — never batch all five
-   into one wall of chat output, and never draw the diagram in chat.
+   cut it before writing. Do not ask the user to review a domain on its own, and do not draw the
+   diagram in chat. Continue to the next wave.
 
 ## 5. Test plan (last design step)
 
@@ -248,7 +248,7 @@ The test plan is derived from the use cases **and** the written architecture, so
 this works?
 
 1. **Delegate contribution.** Invoke `test-architect` via the Task tool in **"Design Contribution"
-   mode**. Give it: the feature description; the approved actors and the `UC-nn` use cases including
+   mode**. Give it: the feature description; the drafted actors and the `UC-nn` use cases including
    their alternate flows; the five **written** architecture documents, their `Risks` in particular,
    and the threat model in `security-architecture.md`; every `acceptance_criteria` inbox note, each of whose
    items must map to at least one scenario; the Product Definition and Tech Stack; the project
@@ -258,10 +258,9 @@ this works?
 2. **Write each section as it lands**, replacing that section's `_pending_` in `test-plan.md`. Scenario
    IDs are `TS-01`, `TS-02`, … and every scenario names what it covers — a `UC-nn`, a risk, or a
    threat. If the returned section is over budget, cut it before writing.
-3. **Ask for review in the file, briefly:** in chat, the scenario count by level, any use case the
-   agent could not cover and why, and the file path — ≤5 lines. The coverage map, if the fan-out is
-   worth drawing, goes in `## Coverage Map` in the file (see [`diagrams.md`](../../shared/diagrams.md)).
-   Run the review loop, revising the file in place.
+3. **Do not stop for review.** The coverage map, if the fan-out is worth drawing, goes in
+   `## Coverage Map` in the file (see [`diagrams.md`](../../shared/diagrams.md)). Continue to §6.
+   The test plan is reviewed with the rest of the design, not before it.
 4. **Fold the agent's open questions** into `design.md`'s `## Open Questions for Refinement`, the same
    as the five domains' — they seed the spec refinement alongside everything else.
 
@@ -328,8 +327,9 @@ An out-of-scope domain's document holds its title and the one-line reason instea
 
 Then do a **completeness and length pass over all seven files**:
 
-1. No `_pending_` marker survives, every diagram is written as Mermaid and has been reviewed by the
-   user in the file, and every omission carries its reason.
+1. No `_pending_` marker survives, every diagram is written as Mermaid, and every omission carries
+   its reason. The user has not reviewed the files yet. That happens once, in §7b, when the whole
+   set exists.
 2. **Every `UC-nn` in `design.md` appears in the `## Traceability` table of `test-plan.md`**, and every
    `TS-nn` in the scenario table traces to something — a use case, a risk, or a threat. A gap either
    way is fixed here, not recorded as an open question.
@@ -338,8 +338,7 @@ Then do a **completeness and length pass over all seven files**:
 4. Anything over budget gets **cut**, not summarized-and-kept. Detail worth keeping moves into a
    diagram, a table, or `## Open Questions for Refinement`.
 
-Fix gaps by writing to the files, then tell the user — in a short summary, not by reproducing them —
-that the design and test plan are complete and ready for review.
+Fix gaps by writing to the files. Do not ask the user to review yet. Continue to §6a.
 
 ## 6a. Zoom-out review (before verification)
 
@@ -352,8 +351,9 @@ cut scope now than after five verifications and a rework loop.
 2. **Resolve** every finding per [`resolving-findings.md`](../../shared/resolving-findings.md). A cut
    that removes a use case, or narrows what an `acceptance_criteria` note asked for, is the user's
    decision: ESCALATE it, never make it silently. After any FIX, re-run §6's completeness pass.
-3. **Report** in ≤ 5 lines: the verdict, findings by class, what was cut or reused (with paths), and
-   every ESCALATE as a question. Then continue to §7.
+3. **Record** the verdict in ≤ 5 lines in chat: findings by class, and what was cut or reused (with
+   paths). Do not stop to ask about an ESCALATE. It travels to the single review in §7b. Continue
+   to §7.
 
 ## 7. Verify (subagents verify)
 
@@ -366,9 +366,9 @@ cut scope now than after five verifications and a rework loop.
    invoke `comprehension-reviewer`, pointing it at the track folder only; it returns a `Paraphrase`
    as well.
 2. **Check the paraphrase against the intent.** Compare the comprehension reviewer's **What this
-   proposes** with what the user asked for. Show it to the user verbatim (it is ≤ 3 sentences) and ask
-   whether it matches. A wrong paraphrase means the documents say something other than what was
-   meant: treat it as a `Blocker` and FIX the documents, not the paraphrase.
+   proposes** with what the user asked for. Do not ask the user yet. A paraphrase that contradicts
+   the request or the notes is a `Blocker`: FIX the documents, not the paraphrase. Keep the
+   paraphrase (it is ≤ 3 sentences) for the single review in §7b.
 3. **Resolve.** Classify every finding per
    [`resolving-findings.md`](../../shared/resolving-findings.md). Must-fix findings — any FAIL, any
    `Blocker` or `Major`, any Critical/High security finding, any uncovered use case — end as FIX,
@@ -385,16 +385,19 @@ cut scope now than after five verifications and a rework loop.
    resolved. Fixes tend to grow a design; this catches growth no finding asked for. Resolve what it
    returns the same way. Once is enough: if it still finds problems after one more FIX, record them as
    residual risk.
-6. **Present** a verdict table — one row per domain, then comprehension, zoom-out, and the test plan
-   last (verdict, findings fixed / contested / escalated / declined, residual risk) — compact enough
-   for a terminal, with every ESCALATE listed above it as a question. Get confirmation; revise and
-   re-verify if asked. Point at the files for the substance of any change.
+6. **Do not ask for confirmation here.** Keep the verdict table — one row per domain, then
+   comprehension, zoom-out, and the test plan last (verdict, findings fixed / contested / escalated /
+   declined, residual risk) — for §7b. Continue to §7a.
 
 ## 7a. Independent design review (software factory)
 
 Once the design is verified, it gets an **independent** review: a different agent, or a more
 capable model, chosen by the operator's configuration, never by you. It runs at most **3 rounds**;
-report it to the user as "round n of 3".
+report it to the user as "round n of 3". You run those rounds yourself. Do not ask the user to
+start the next one, and do not ask them to accept Codex. Codex is auto-accepted for a review
+round. Stop as soon as the reviewer agrees. If round 3 still asks for changes, stop and carry the
+open findings forward. The user sees the result once, in §7b, and from there can approve or start
+a new round.
 
 1. Run `python3 "<sebenza>/scripts/inbox.py" review --level design --track <track_id>`. In a linked
    worktree the daemon runs the configured project reviewer on a read-only snapshot and records the
@@ -415,11 +418,32 @@ report it to the user as "round n of 3".
    `inbox.py review --level design --track <track_id> --local --verdict agreed|changes --findings -`
    (findings JSON on stdin). The round is flagged **not independent**; say so to the user. The same
    cap of 3 applies.
-3. **Ask for approval.** Run `python3 "<sebenza>/scripts/inbox.py" approval --track <track_id> --raise`.
+3. **Do not file approval yet.** Continue to §7b. After the user approves the whole set there, run
+   `python3 "<sebenza>/scripts/inbox.py" approval --track <track_id> --raise`.
    It files one `[<track_id>/approval]` request on the origin item, carrying the design hash and any
    open findings. Implementation does not start until the operator answers it (see
-   `sebenza-implement` §3a). In an unlinked worktree (`"linked": false`), ask the user in chat for an
-   explicit approval instead.
+   `sebenza-implement` §3a). In an unlinked worktree (`"linked": false`), the approval is the answer
+   the user gives in §7b.
+
+## 7b. Spec, plan, and the one review
+
+The first thing the user reviews is the whole design together: `design.md`, the five architecture
+documents, `test-plan.md`, `spec.md` and `plan.json`. Do not ask them to review `spec.md` or the
+plan before those design documents exist, and do not ask them to review any one of the files on
+its own.
+
+1. **Draft `spec.md` and `plan.json`** by the document rules in `sebenza-plan` §4 and §5. Skip every
+   review stop in that skill. Infer the track type. Mark what you inferred as `_(assumption)_`. Do
+   not ask whether the notes are sufficient to draft the spec, and do not run an Approve / Revise
+   loop on `spec.md` before the plan exists.
+2. **Ask once.** In chat, at most 8 lines: the track folder, the file list, the assumptions worth
+   checking, the comprehension paraphrase, and every ESCALATE. Ask the user to read that set in
+   their editor. They approve it, or they start a new round. They do not click through the rounds
+   inside a run.
+3. **On a new round**, go back to §7a and run at most 3 automated review rounds, stopping if the
+   reviewer agrees. Do not ask the user between those rounds, and do not ask them to accept Codex.
+   Then return to step 2 with what changed.
+4. **On approval**, file the approval request as §7a step 3 says. Then §8.
 
 ## 8. Finalize & hand off
 
@@ -428,7 +452,7 @@ report it to the user as "round n of 3".
    `./tracks/<track_id>/test-plan.md` (normalize a legacy value carrying a leading `.ai/sebenza/` or
    missing the `./`). Refresh `updated_at` there and in `metadata.json`, and confirm the per-track
    `index.md` links `design.md`, the five architecture documents, `test-plan.md`, and `metadata.json`.
-2. Tell the user the design, verified architecture, and test plan are saved — with the track folder — that
-   the track is registered, and that the next step is a spec and plan; they can just ask you for it.
-   Mention the scenario count: it is what the plan will have to provision. On agreement, hand off to
-   `sebenza-plan`.
+2. Tell the user the design, the architecture, the test plan, `spec.md` and `plan.json` are saved,
+   with the track folder, and that the track is registered. Mention the scenario count: every `TS-nn`
+   is claimed by a task. Do not ask them to review the spec or the plan again. On approval, they can
+   ask you to start implementing.

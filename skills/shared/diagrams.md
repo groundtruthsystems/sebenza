@@ -14,9 +14,11 @@ asked to approve a diagram in chat.
    from what you already know (the request, inbox notes, the product docs, the code). Do not ask the
    user to describe the diagram, and do not run a sketch → confirm loop in chat.
 2. **Never draw diagrams in chat** — neither ` ```mermaid ` blocks nor ASCII art.
-3. **Point, don't paste.** In chat give the file path and section, a ≤ 5-line summary of what the
-   diagram claims, and the specific things worth checking (assumptions, anything you were unsure of).
-   Then ask the user to review the file and reply with changes or approval.
+3. **Point, don't paste.** When the document set is ready for its one review, give the file path
+   and section, a ≤ 5-line summary of what the diagram claims, and the specific things worth
+   checking (assumptions, anything you were unsure of). Do not ask for that review until the design
+   documents are written together. A diagram is not reviewed on its own, and `spec.md` and the plan
+   are not reviewed before the design.
 4. **Revise in place.** Apply feedback to the file, and say what changed in a line or two.
 5. **Keep diagram and prose in step.** IDs appear in both (`UC-03a` in the heading *and* the node
    label), so they cannot drift apart. If you change one, change the other before moving on.

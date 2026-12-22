@@ -271,12 +271,11 @@ pub(super) fn replies() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
-/// Coordinator turn, start (analyst, architect, round 1 asking for
-/// changes), then review (architect revises, round 2 agrees, report).
+/// Coordinator turn, then start. Start runs the analyst, the architect,
+/// round 1 (changes), the revision, round 2 (agreed) and the report.
 pub(super) async fn full_run(d: &Daemon, it: &Item) {
     it.turn(d).await;
     it.start(d).await;
-    it.review(d).await;
 }
 
 // --- TS-68: role prompts are byte-identical across the move -----------------

@@ -6,10 +6,12 @@
 //!   `NoteUpserted { by: coordinator }` (the badge). Problem resolutions
 //!   become proposals on the problem's request, confirmed through the
 //!   existing (operator-gated) confirm route.
-//! - **Pipeline** — only the operator's *start* runs the analyst, then the
-//!   architect, then review round 1. Later rounds run on the operator's
-//!   *review*: the architect revises against the last findings, then the
-//!   reviewer runs again.
+//! - **Pipeline** — the operator's *start* runs the analyst, then the
+//!   architect and the reviewer, and keeps revising for at most three review
+//!   rounds. It stops early when they agree. The operator does not advance
+//!   each round. *Review* with a new cycle starts another automatic run of
+//!   at most three rounds; without one, it retries a run that stopped on a
+//!   failure or a requested revision.
 //! - **Review gate** — rounds are counted from the log ([`next_round`]); a 4th
 //!   in a cycle is 409 `round_limit`, and a client cannot name a round. The
 //!   reviewer must be independent of the designer (422 `not_independent`).
@@ -904,9 +906,11 @@ impl SolutionService {
         Ok(())
     }
 
-    /// The operator's review (UC-04): the next round of this cycle, or, with
-    /// `new_cycle`, a fresh cycle after escalation. Any client-supplied round
-    /// number is ignored by construction: rounds come from the log.
+    /// The operator's review (UC-04): retry the automatic rounds of this
+    /// cycle (a failed run, or a revision the operator asked for), or, with
+    /// `new_cycle`, a fresh cycle of at most three rounds after review has
+    /// ended. Any client-supplied round number is ignored by construction:
+    /// rounds come from the log.
     pub fn review(
         self: &Arc<Self>,
         id: &str,
@@ -1062,7 +1066,8 @@ impl SolutionService {
         Ok(written)
     }
 
-    /// Analyst (first design only) and architect, then one review round.
+    /// Analyst (first design only), then architect and reviewer for at most
+    /// three rounds. Stops when they agree, or after round 3.
     async fn design_then_review(
         &self,
         id: &str,
@@ -1085,28 +1090,35 @@ impl SolutionService {
             self.write_docs(id, &dispatch, Role::SystemAnalyst, &out)
                 .await?;
         }
-        self.step(id, "architect");
-        let prompt = self.brief(
-            id,
-            Role::SolutionsArchitect,
-            Ask::Architect(findings.as_deref()),
-        )?;
-        let (job, dispatch) = self.dispatch(
-            id,
-            Role::SolutionsArchitect,
-            DispatchMode::Design,
-            designer,
-            prompt,
-        );
-        let out = self.run_role(job).await?;
-        self.write_docs(id, &dispatch, Role::SolutionsArchitect, &out)
-            .await?;
-        self.keep(
-            id,
-            "moving the solution to reviewing",
-            self.phase_to(id, SolutionPhase::Reviewing),
-        );
-        self.review_round(id, reviewer).await
+        let mut findings = findings;
+        loop {
+            self.step(id, "architect");
+            let prompt = self.brief(
+                id,
+                Role::SolutionsArchitect,
+                Ask::Architect(findings.as_deref()),
+            )?;
+            let (job, dispatch) = self.dispatch(
+                id,
+                Role::SolutionsArchitect,
+                DispatchMode::Design,
+                designer.clone(),
+                prompt,
+            );
+            let out = self.run_role(job).await?;
+            self.write_docs(id, &dispatch, Role::SolutionsArchitect, &out)
+                .await?;
+            self.keep(
+                id,
+                "moving the solution to reviewing",
+                self.phase_to(id, SolutionPhase::Reviewing),
+            );
+            if !self.review_round(id, reviewer.clone()).await? {
+                break;
+            }
+            findings = Some(self.last_findings(id));
+        }
+        Ok(())
     }
 
     /// Problems the daemon itself finds: an affected project that is not
@@ -1167,14 +1179,16 @@ impl SolutionService {
         }
     }
 
-    async fn review_round(&self, id: &str, reviewer: AgentProfile) -> Result<(), RoleJobError> {
+    /// One review round. `true` means the same job should revise and review
+    /// again; `false` means the cycle has settled (agreed, or escalated).
+    async fn review_round(&self, id: &str, reviewer: AgentProfile) -> Result<bool, RoleJobError> {
         self.step(id, "reviewer");
         let events = self
             .inbox
             .events(id)
             .map_err(|e| RoleJobError::AgentFailed(e.to_string()))?;
         let Ok(round) = next_round(&events, ReviewLevel::Solution, id) else {
-            return Ok(());
+            return Ok(false);
         };
         // The brief: acceptance criteria the design must cover.
         let findings = self.last_findings(id);
@@ -1276,12 +1290,12 @@ impl SolutionService {
                 self.phase_to(id, SolutionPhase::Agreed),
             );
         } else if round.round < MAX_REVIEW_ROUNDS {
-            self.keep(
-                id,
-                "moving the solution to revising",
-                self.phase_to(id, SolutionPhase::Revising),
-            );
-            return Ok(());
+            // The architect may only write while revising. The job stays
+            // running, so the operator is not asked to start this round.
+            self.phase_to(id, SolutionPhase::Revising).map_err(|e| {
+                RoleJobError::AgentFailed(format!("moving the solution to revising: {e}"))
+            })?;
+            return Ok(true);
         } else {
             // Round 3 without agreement: one request per problem (FR-18).
             for p in &problems {
@@ -1342,7 +1356,7 @@ impl SolutionService {
                 );
             }
         }
-        Ok(())
+        Ok(false)
     }
 
     // --- hand edits ----------------------------------------------------

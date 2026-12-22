@@ -192,14 +192,14 @@ export default function DesignTab({
               Start design
             </button>
           )}
-          {phase === "revising" && !running && (
+          {(phase === "revising" || phase === "reviewing") && !running && (
             <button type="button" disabled={pending} className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.review(draftId))}>
-              Next review round
+              Start a new round
             </button>
           )}
           {(phase === "escalated" || phase === "agreed") && !running && (
             <button type="button" disabled={pending} className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.review(draftId, true))}>
-              New review cycle
+              Start a new round
             </button>
           )}
           {phase === "escalated" && !running && open_problems.length > 0 && (

@@ -35,8 +35,8 @@ const STEP_LABELS: Record<string, string> = {
 
 const ACTION_LABELS: Record<string, string> = {
   start_design: "Design",
-  next_round: "Review round",
-  new_cycle: "New review cycle",
+  next_round: "New round",
+  new_cycle: "New round",
   coordinator: "Coordinator reply",
   draft_handovers: "Handover drafting",
 };

@@ -187,7 +187,7 @@ describe("SolutionActivity", () => {
     const jobs = vi.fn().mockResolvedValue({ jobs: [failed, older] });
     render(<SolutionActivity draftId="01ID" api={fakeApi({ jobs })} initial={failed} />);
     await userEvent.click(screen.getByText("Earlier jobs"));
-    await userEvent.click(await screen.findByRole("button", { name: /Review round/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /New round/ }));
     expect(screen.getByText("The old one failed.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Back to the latest job" }));
     expect(screen.getByText(failed.failure!.summary)).toBeInTheDocument();
