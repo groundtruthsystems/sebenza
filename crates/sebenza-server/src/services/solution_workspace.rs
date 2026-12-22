@@ -67,6 +67,7 @@ impl SolutionWorkspaces {
     /// `GET /api/inbox/{id}/solution/workspace`.
     pub fn workspace(&self, id: &str) -> Result<serde_json::Value, SolutionError> {
         let (d, state, members) = self.solution.workspace_inputs(id)?;
+        self.warm_up(&members);
         let entries = self.entries(id, &members);
         let mut projects: Vec<String> = entries.iter().map(|e| e.project_name.clone()).collect();
         projects.dedup();
@@ -79,6 +80,51 @@ impl SolutionWorkspaces {
             "closure": state.closure,
             "entries": entries,
         }))
+    }
+
+    /// Reconcile, off the request path, every member project the daemon has
+    /// not listed yet; the next poll then shows its worktrees.
+    fn warm_up(&self, members: &[Member]) {
+        for app in self.member_apps(members) {
+            if app.runtime.lock().unwrap().list_worktrees().is_empty() {
+                std::thread::spawn(move || {
+                    app.reconciliation.reconcile(&app.path, &app.runtime, false);
+                });
+            }
+        }
+    }
+
+    /// Reconcile every member project in parallel (throttled), waiting at
+    /// most `bound`; a project still running then reads as it last was.
+    fn reconcile_within(&self, members: &[Member], bound: std::time::Duration) {
+        let apps = self.member_apps(members);
+        let (tx, rx) = std::sync::mpsc::channel();
+        for app in &apps {
+            let (app, tx) = (app.clone(), tx.clone());
+            std::thread::spawn(move || {
+                app.reconciliation.reconcile(&app.path, &app.runtime, false);
+                let _ = tx.send(());
+            });
+        }
+        let deadline = std::time::Instant::now() + bound;
+        for _ in &apps {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if rx.recv_timeout(left).is_err() {
+                break;
+            }
+        }
+    }
+
+    fn member_apps(&self, members: &[Member]) -> Vec<Arc<ProjectApp>> {
+        let mut out: Vec<Arc<ProjectApp>> = Vec::new();
+        for m in members {
+            if let Some(app) = self.projects.get_by_path(&m.project)
+                && !out.iter().any(|a| a.path == app.path)
+            {
+                out.push(app);
+            }
+        }
+        out
     }
 
     fn entries(&self, id: &str, members: &[Member]) -> Vec<WorkspaceEntry> {
@@ -110,6 +156,7 @@ impl SolutionWorkspaces {
     /// warns about. Never blocks a close (except `busy`, which close refuses).
     pub fn closure_check(&self, id: &str) -> Result<Vec<ClosureWarning>, SolutionError> {
         let (_, state, members) = self.solution.workspace_inputs(id)?;
+        self.reconcile_within(&members, std::time::Duration::from_secs(5));
         let mut out = Vec::new();
         if self.solution.jobs().is_running(id) {
             out.push(warning(
