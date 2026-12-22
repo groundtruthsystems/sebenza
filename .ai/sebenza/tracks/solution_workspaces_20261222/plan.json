@@ -10,12 +10,9 @@
       "tasks": [
         {
           "id": "phase-1-task-1",
-          "name": "Confirm prerequisite track merged",
-          "description": "Confirm security_hardening_20261222 is merged into the base branch before any other task starts.",
-          "status": "backlog",
-          "depends_on": [
-            "security_hardening_20261222/phase-1-task-1"
-          ]
+          "name": "Record prerequisite ordering",
+          "description": "Record that the operator chose to build this track before security_hardening_20261222, so gate scenarios run at final verification once it lands.",
+          "status": "backlog"
         },
         {
           "id": "phase-1-task-2",
@@ -40,21 +37,16 @@
         },
         {
           "id": "phase-1-task-4",
-          "name": "Execute gate and characterisation scenarios",
-          "description": "Run the prerequisite gate scenarios and the characterisation scenarios against the unchanged code.",
+          "name": "Execute characterisation scenarios",
+          "description": "Run the characterisation scenarios against the unchanged code.",
           "status": "backlog",
           "files": [
             "crates/sebenza-server/src/",
             "frontend/src/"
           ],
           "test_scenarios": [
-            "TS-01",
-            "TS-02",
-            "TS-03",
-            "TS-04",
             "TS-15",
-            "TS-17",
-            "TS-26"
+            "TS-17"
           ]
         },
         {
