@@ -5,7 +5,7 @@
     {
       "id": "phase-1",
       "name": "Prerequisites and characterisation",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -57,14 +57,15 @@
           "id": "phase-1-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "73e3340"
     },
     {
       "id": "phase-2",
       "name": "Closure domain and store freeze",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -110,14 +111,15 @@
           "id": "phase-2-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "70cc98e"
     },
     {
       "id": "phase-3",
       "name": "Daemon routes and services",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -217,14 +219,15 @@
           "id": "phase-3-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "1d0434c"
     },
     {
       "id": "phase-4",
       "name": "CLI parity",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -265,14 +268,15 @@
           "id": "phase-4-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "2ca2faa"
     },
     {
       "id": "phase-5",
       "name": "WorktreePane and project client extraction",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -332,14 +336,15 @@
           "id": "phase-5-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "cbd34e9"
     },
     {
       "id": "phase-6",
       "name": "Workspace, rail and archive UI",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -421,14 +426,15 @@
           "id": "phase-6-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "725bd06"
     },
     {
       "id": "phase-7",
       "name": "Final verification",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -515,7 +521,7 @@
           "id": "phase-7-task-2",
           "name": "Manual UAT, platform and release note",
           "description": "Run the UAT checklists, macOS check or waiver, and write the release note.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "CHANGE_LOG.md",
             "README.md"
@@ -525,15 +531,18 @@
             "TS-62",
             "TS-63",
             "TS-64"
-          ]
+          ],
+          "commit_sha": "0601a88",
+          "note": "TS-61..TS-64 confirmed by the operator (\"yes\"); no separate macOS run record was given for TS-63."
         },
         {
           "id": "phase-7-task-3",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "0601a88"
     }
   ]
 }
