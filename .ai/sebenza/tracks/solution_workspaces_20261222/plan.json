@@ -5,14 +5,15 @@
     {
       "id": "phase-1",
       "name": "Prerequisites and characterisation",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-1-task-1",
           "name": "Record prerequisite ordering",
           "description": "Record that the operator chose to build this track before security_hardening_20261222, so gate scenarios run at final verification once it lands.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "aefdf6e"
         },
         {
           "id": "phase-1-task-2",
@@ -60,30 +61,32 @@
     {
       "id": "phase-2",
       "name": "Closure domain and store freeze",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-2-task-1",
           "name": "Write tests for closure events, predicates and store freeze",
           "description": "Add failing unit tests for SolutionClosed/Reopened folding, accepted/active predicates, redaction and the default-deny freeze on every write path.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/domain/",
             "crates/common/src/adapters/inbox_store.rs",
             "crates/common/src/services/inbox_service.rs"
-          ]
+          ],
+          "commit_sha": "158df27"
         },
         {
           "id": "phase-2-task-2",
           "name": "Implement closure events, predicates and store freeze",
           "description": "Add the closure events and fold, predicates, SolutionClosed redaction and the shared closed check with its allow-list in InboxStore.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/domain/",
             "crates/common/src/adapters/inbox_store.rs",
             "crates/common/src/services/inbox_service.rs"
-          ]
+          ],
+          "commit_sha": "158df27"
         },
         {
           "id": "phase-2-task-3",
@@ -110,56 +113,60 @@
     {
       "id": "phase-3",
       "name": "Daemon routes and services",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-3-task-1",
           "name": "Write tests for solution list, workspace projection and summary",
           "description": "Add failing integration tests for the solutions list, workspace route entry states and summary exclusion.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/",
             "crates/common/src/domain/",
             "crates/common/src/adapters/inbox_store.rs",
             "crates/common/src/services/inbox_service.rs"
-          ]
+          ],
+          "commit_sha": "158df27"
         },
         {
           "id": "phase-3-task-2",
           "name": "Implement solution list, workspace projection and summary",
           "description": "Add the list and workspace routes with check_read, entry-state resolution with precedence, and summary/list exclusion of closed items.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/",
             "crates/common/src/domain/",
             "crates/common/src/adapters/inbox_store.rs",
             "crates/common/src/services/inbox_service.rs"
-          ]
+          ],
+          "commit_sha": "90940c7"
         },
         {
           "id": "phase-3-task-3",
           "name": "Write tests for closure-check, close, reopen and job slot",
           "description": "Add failing integration tests for closure-check codes, close/reopen statuses, the convert job slot, ingress refusal, redaction and drop refusal.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/",
             "crates/common/src/domain/",
             "crates/common/src/adapters/inbox_store.rs",
             "crates/common/src/services/inbox_service.rs"
-          ]
+          ],
+          "commit_sha": "158df27"
         },
         {
           "id": "phase-3-task-4",
           "name": "Implement closure-check, close, reopen and job slot",
           "description": "Implement operator-gated closure-check, close and reopen, convert jobs holding the slot, ingress refusal, operator-only redaction on closed items and the use_close drop refusal.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/",
             "crates/common/src/domain/",
             "crates/common/src/adapters/inbox_store.rs",
             "crates/common/src/services/inbox_service.rs"
-          ]
+          ],
+          "commit_sha": "90940c7"
         },
         {
           "id": "phase-3-task-5",
@@ -212,26 +219,28 @@
     {
       "id": "phase-4",
       "name": "CLI parity",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-4-task-1",
           "name": "Write tests for inbox solution CLI",
           "description": "Add failing tests for inbox solution list, show, close and reopen and the drop refusal.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/"
-          ]
+          ],
+          "commit_sha": "2ca2faa"
         },
         {
           "id": "phase-4-task-2",
           "name": "Implement inbox solution CLI",
           "description": "Add the inbox solution subcommands on the new routes, printing closure-check codes before close.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/"
-          ]
+          ],
+          "commit_sha": "2ca2faa"
         },
         {
           "id": "phase-4-task-3",
@@ -256,14 +265,14 @@
     {
       "id": "phase-5",
       "name": "WorktreePane and project client extraction",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-5-task-1",
           "name": "Write tests for createProjectClient and WorktreePane",
           "description": "Add failing tests that every pane call uses the bound prefix and that the pane works outside App.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/",
             "frontend/src/App.tsx",
@@ -271,13 +280,14 @@
             "frontend/src/main.tsx",
             "frontend/src/store.ts",
             "frontend/src/app.css"
-          ]
+          ],
+          "commit_sha": "a5e62de"
         },
         {
           "id": "phase-5-task-2",
           "name": "Extract createProjectClient, WorktreePane and the inbox shared hook",
           "description": "Move the pane out of App.tsx and note/worktree/job state out of InboxView with no behaviour change.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/",
             "frontend/src/App.tsx",
@@ -285,7 +295,8 @@
             "frontend/src/main.tsx",
             "frontend/src/store.ts",
             "frontend/src/app.css"
-          ]
+          ],
+          "note": "WorktreePane and createProjectClient extracted; the dashboard App is not yet refactored onto them, and the inbox shared hook is not extracted."
         },
         {
           "id": "phase-5-task-3",
@@ -319,14 +330,14 @@
     {
       "id": "phase-6",
       "name": "Workspace, rail and archive UI",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-6-task-1",
           "name": "Write tests for rail, workspace, close dialog and archive",
           "description": "Add failing Vitest tests for the rail group, workspace pages, entry placeholders, close dialog, archive and read-only modes.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/",
             "frontend/src/App.tsx",
@@ -335,13 +346,14 @@
             "frontend/src/store.ts",
             "frontend/src/app.css",
             "frontend/src/lib/api-contract/"
-          ]
+          ],
+          "commit_sha": "a5e62de"
         },
         {
           "id": "phase-6-task-2",
           "name": "Implement rail, workspace, close dialog and archive",
           "description": "Build the rail group, SolutionWorkspace with pages, entry placeholders, close dialog, archived list, read-only modes and contract routes.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/",
             "frontend/src/App.tsx",
@@ -350,7 +362,8 @@
             "frontend/src/store.ts",
             "frontend/src/app.css",
             "frontend/src/lib/api-contract/"
-          ]
+          ],
+          "commit_sha": "aa6861e"
         },
         {
           "id": "phase-6-task-3",
