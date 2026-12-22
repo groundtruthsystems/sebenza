@@ -6,6 +6,7 @@
 
 use crate::domain::inbox_events::{
     AgentSession, AuthorKind, INBOX_EVENT_SCHEMA_VERSION, InboxEvent, InboxEventKind,
+    freeze_allows, is_closed,
 };
 use crate::domain::model::{
     DraftStatus, FileRevision, INBOX_DRAFT_SCHEMA_VERSION, InboxDraft, InboxDraftFrontmatter,
@@ -75,6 +76,9 @@ pub enum InboxStoreError {
     },
     #[error("invalid solution document name {0:?}")]
     InvalidDocName(String),
+    /// The item is a closed solution: reopen it first (FR-19).
+    #[error("solution {0} is closed")]
+    SolutionClosed(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -362,6 +366,37 @@ impl InboxStore {
         f()
     }
 
+    /// Refuse a write to a closed solution. Item-locked writers call it under
+    /// the item lock; close appends under the same lock, so the two cannot
+    /// interleave (lock order: item, then log).
+    fn ensure_open(&self, id: &str) -> Result<(), InboxStoreError> {
+        if is_closed(&self.read_events(id)?) {
+            return Err(InboxStoreError::SolutionClosed(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// The shared closed check for every append entry point, run under the
+    /// log lock: default-deny, with [`freeze_allows`] as the only exemptions.
+    fn ensure_append_allowed(
+        &self,
+        id: &str,
+        kind: &InboxEventKind,
+        events: Option<&[InboxEvent]>,
+    ) -> Result<(), InboxStoreError> {
+        if freeze_allows(kind) {
+            return Ok(());
+        }
+        let closed = match events {
+            Some(e) => is_closed(e),
+            None => is_closed(&self.read_events(id)?),
+        };
+        if closed {
+            return Err(InboxStoreError::SolutionClosed(id.to_string()));
+        }
+        Ok(())
+    }
+
     fn write_owner_only(path: &Path, contents: &str) -> Result<(), InboxStoreError> {
         let mut f = fs::OpenOptions::new()
             .write(true)
@@ -445,6 +480,7 @@ impl InboxStore {
         f: impl FnOnce(&mut Vec<InboxNote>) -> Result<T, InboxStoreError>,
     ) -> Result<(T, Vec<InboxNote>), InboxStoreError> {
         self.locked(id, || {
+            self.ensure_open(id)?;
             let mut draft = self.require_writable(id)?;
             let before = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
             let mut notes = before.clone();
@@ -852,6 +888,7 @@ impl InboxStore {
         overrides: FactoryOverrides,
     ) -> Result<InboxDraft, InboxStoreError> {
         self.locked(id, || {
+            self.ensure_open(id)?;
             let mut draft = self.require_writable(id)?;
             draft.frontmatter.factory = (!overrides.is_empty()).then_some(overrides);
             stamp_version(&mut draft.frontmatter);
@@ -935,6 +972,7 @@ impl InboxStore {
         ctx: &NoteWriteCtx,
     ) -> Result<InboxDraft, InboxStoreError> {
         self.locked(id, || {
+            self.ensure_open(id)?;
             // The token is the hash of the body the client read, before any
             // v3 re-rendering this write might do.
             let on_disk = self.require_parsed(id)?.body;
@@ -1021,6 +1059,9 @@ impl InboxStore {
         patch: FrontmatterPatch,
     ) -> Result<InboxDraft, InboxStoreError> {
         self.locked(id, || {
+            if patch.title.is_some() || patch.project.is_some() || patch.status.is_some() {
+                self.ensure_open(id)?;
+            }
             let mut draft = self.require_writable(id)?;
             apply_patch(&mut draft.frontmatter, author, patch);
             draft.frontmatter.updated_at = now_rfc3339();
@@ -1052,6 +1093,7 @@ impl InboxStore {
         caller: Option<String>,
     ) -> Result<Option<InboxEvent>, InboxStoreError> {
         self.locked(id, || {
+            self.ensure_open(id)?;
             let mut draft = self.require_writable(id)?;
             let fm = &mut draft.frontmatter;
             let from = fm.priority;
@@ -1109,6 +1151,7 @@ impl InboxStore {
         // O_APPEND plus a single write keeps each line whole.
         let lock = path_lock(&path);
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.ensure_append_allowed(id, &kind, None)?;
         self.append_unlocked(&path, author, parent_event_id, kind)
     }
 
@@ -1129,6 +1172,7 @@ impl InboxStore {
         let path = self.sidecar(id, "events.jsonl")?;
         let lock = path_lock(&path);
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.ensure_append_allowed(id, &kind, None)?;
         if let Some(key) = idempotency_key(&kind) {
             let existing = self
                 .read_events(id)?
@@ -1166,6 +1210,7 @@ impl InboxStore {
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let events = self.read_events(id)?;
         let kind = check(&events)?;
+        self.ensure_append_allowed(id, &kind, Some(&events))?;
         if let Some(key) = idempotency_key(&kind)
             && let Some(e) = events
                 .into_iter()
@@ -1437,6 +1482,7 @@ impl InboxStore {
         check_doc_name(name)?;
         self.require_parsed(id)?;
         self.locked(id, || {
+            self.ensure_open(id)?;
             let dir = self.solution_dir(id)?;
             let path = dir.join(name);
             let current = fs::read_to_string(&path)
@@ -2363,6 +2409,77 @@ mod tests {
         s.append_event(&d.id, EventAuthor::operator(), None, comment("after"))
             .unwrap();
         assert_eq!(s.read_events(&d.id).unwrap().len(), 51);
+    }
+
+    #[test]
+    fn closed_items_refuse_every_write_path_but_the_allow_list() {
+        use crate::domain::solution::CredentialClass;
+        let s = store();
+        let d = s.create("T").unwrap();
+        let closed = InboxEventKind::SolutionClosed {
+            credential: CredentialClass::OperatorSession,
+            note: None,
+            warnings: vec![],
+        };
+        s.append_event(&d.id, EventAuthor::operator(), None, closed)
+            .unwrap();
+        let refused = |r: Result<(), InboxStoreError>| {
+            assert!(
+                matches!(r, Err(InboxStoreError::SolutionClosed(_))),
+                "{r:?}"
+            )
+        };
+        refused(
+            s.append_event(&d.id, EventAuthor::operator(), None, comment("a"))
+                .map(|_| ()),
+        );
+        refused(
+            s.append_event_once(&d.id, EventAuthor::operator(), None, comment("b"))
+                .map(|_| ()),
+        );
+        refused(
+            s.append_event_once_durable(&d.id, EventAuthor::operator(), None, comment("c"))
+                .map(|_| ()),
+        );
+        refused(
+            s.append_event_checked::<InboxStoreError>(&d.id, EventAuthor::operator(), None, |_| {
+                Ok(comment("d"))
+            })
+            .map(|_| ()),
+        );
+        refused(s.save_body(&d.id, "any", "new body").map(|_| ()));
+        refused(
+            s.merge_frontmatter(
+                &d.id,
+                FrontmatterAuthor::Editor,
+                FrontmatterPatch {
+                    title: Some("renamed".into()),
+                    ..Default::default()
+                },
+            )
+            .map(|_| ()),
+        );
+        // Allowed while closed: redaction, then reopen; then writes work again.
+        s.append_event(
+            &d.id,
+            EventAuthor::operator(),
+            None,
+            InboxEventKind::Redacted {
+                target_event_id: "x".into(),
+            },
+        )
+        .unwrap();
+        s.append_event(
+            &d.id,
+            EventAuthor::operator(),
+            None,
+            InboxEventKind::SolutionReopened {
+                credential: CredentialClass::OperatorCli,
+            },
+        )
+        .unwrap();
+        s.append_event(&d.id, EventAuthor::operator(), None, comment("e"))
+            .unwrap();
     }
 
     #[test]

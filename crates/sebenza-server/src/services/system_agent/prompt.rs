@@ -278,6 +278,7 @@ mod tests {
             flagged: false,
             open_request_count: 0,
             is_raw: false,
+            closed_at: None,
         }
     }
 

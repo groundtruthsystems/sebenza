@@ -464,6 +464,26 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::solution_routes::get_solution),
         )
         .route(
+            "/api/inbox/solutions",
+            get(crate::solution_routes::list_solutions),
+        )
+        .route(
+            "/api/inbox/{id}/solution/workspace",
+            get(crate::solution_routes::get_workspace),
+        )
+        .route(
+            "/api/inbox/{id}/solution/closure-check",
+            get(crate::solution_routes::closure_check),
+        )
+        .route(
+            "/api/inbox/{id}/solution/close",
+            post(crate::solution_routes::close_solution),
+        )
+        .route(
+            "/api/inbox/{id}/solution/reopen",
+            post(crate::solution_routes::reopen_solution),
+        )
+        .route(
             "/api/inbox/{id}/coordinator/turn",
             post(crate::solution_routes::coordinator_turn),
         )

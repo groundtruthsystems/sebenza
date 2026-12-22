@@ -52,6 +52,9 @@ pub enum InboxServiceError {
     /// `conversions[]` is the only record of the prompts that were sent.
     #[error("draft {0} is promoted; deleting it discards its conversion history")]
     ConfirmationRequired(String),
+    /// An accepted solution is closed as complete, not dropped.
+    #[error("solution {0} is accepted; close it as complete instead of dropping it")]
+    UseClose(String),
     /// The request was refused before anything ran. Carries every problem, so
     /// the caller can mark all the bad targets at once.
     #[error("{} invalid target(s)", .0.len())]
@@ -196,6 +199,8 @@ pub struct DraftSummary {
     /// True when the file did not parse; it still lists, so one bad draft
     /// cannot hide the rest.
     pub is_raw: bool,
+    /// Set while the item is a closed solution; it then counts no requests.
+    pub closed_at: Option<String>,
 }
 
 /// Inbox-wide counts ([`InboxService::summary`]).
@@ -705,8 +710,19 @@ impl InboxService {
                             continue;
                         }
                     }
-                    let requests = self.list_requests(&draft.id).unwrap_or_default();
+                    let closed_at = self
+                        .store
+                        .read_events(&draft.id)
+                        .ok()
+                        .and_then(|e| crate::domain::inbox_events::closed_at(&e));
+                    // A closed solution's requests wait for reopen (FR-06).
+                    let requests = if closed_at.is_some() {
+                        vec![]
+                    } else {
+                        self.list_requests(&draft.id).unwrap_or_default()
+                    };
                     DraftSummary {
+                        closed_at,
                         id: draft.id.clone(),
                         title: draft.frontmatter.title.clone(),
                         status: draft.frontmatter.status,
@@ -746,6 +762,7 @@ impl InboxService {
                         flagged: false,
                         open_request_count: 0,
                         is_raw: true,
+                        closed_at: None,
                     }
                 }
             };
@@ -917,6 +934,9 @@ impl InboxService {
     /// Move the draft to `Dropped`, the terminal state for an idea that was
     /// considered and not taken.
     pub fn drop_draft(&self, id: &str) -> Result<InboxDraft, InboxServiceError> {
+        if self.is_accepted_solution(id)? {
+            return Err(InboxServiceError::UseClose(id.to_string()));
+        }
         self.edit(
             id,
             FrontmatterPatch {
@@ -924,6 +944,19 @@ impl InboxService {
                 ..Default::default()
             },
         )
+    }
+
+    /// A solution whose design was approved: it leaves the rail only by
+    /// being closed, never dropped (UC-01c).
+    pub fn is_accepted_solution(&self, id: &str) -> Result<bool, InboxServiceError> {
+        let InboxDraftView::Parsed(draft) = self.store.get(id)? else {
+            return Ok(false);
+        };
+        if draft.frontmatter.kind() != crate::domain::solution::DraftKind::Solution {
+            return Ok(false);
+        }
+        let events = self.store.read_events(id)?;
+        Ok(crate::domain::solution::fold_solution(id, &events).accepted())
     }
 
     /// Delete the file. A `Promoted` draft requires `confirmed`, otherwise this

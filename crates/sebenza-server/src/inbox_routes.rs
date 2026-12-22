@@ -83,6 +83,9 @@ pub struct DraftSummaryWire {
     /// Requests a worktree agent is waiting on the operator for.
     pub open_request_count: usize,
     pub is_raw: bool,
+    /// Set while the item is a closed solution (FR-06).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed_at: Option<String>,
 }
 
 impl From<DraftSummary> for DraftSummaryWire {
@@ -99,6 +102,7 @@ impl From<DraftSummary> for DraftSummaryWire {
             flagged: s.flagged,
             open_request_count: s.open_request_count,
             is_raw: s.is_raw,
+            closed_at: s.closed_at,
         }
     }
 }
@@ -229,6 +233,7 @@ impl From<InboxServiceError> for ApiError {
         use crate::adapters::inbox_store::InboxStoreError;
         match err {
             InboxServiceError::ConfirmationRequired(_) => ApiError::new(409, err.to_string()),
+            InboxServiceError::UseClose(_) => ApiError::coded(409, "use_close", err.to_string()),
             InboxServiceError::Store(InboxStoreError::NotFound(_)) => {
                 ApiError::new(404, err.to_string())
             }
@@ -255,6 +260,9 @@ impl From<InboxServiceError> for ApiError {
             }
             InboxServiceError::Store(InboxStoreError::InvalidDocName(_)) => {
                 ApiError::new(400, err.to_string())
+            }
+            InboxServiceError::Store(InboxStoreError::SolutionClosed(_)) => {
+                ApiError::coded(409, "solution_closed", err.to_string())
             }
             InboxServiceError::Invalid(_) => ApiError::new(400, err.to_string()),
             InboxServiceError::TooLarge { .. } => ApiError::new(413, err.to_string()),

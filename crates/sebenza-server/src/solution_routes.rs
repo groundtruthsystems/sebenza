@@ -19,6 +19,7 @@ impl From<SolutionError> for ApiError {
         use crate::services::role_runner::RoleJobError;
         match e {
             SolutionError::NotSolution(_) => ApiError::coded(409, "not_solution", e.to_string()),
+            SolutionError::NotAccepted(_) => ApiError::coded(409, "not_accepted", e.to_string()),
             SolutionError::WrongPhase { .. } => ApiError::coded(409, "wrong_phase", e.to_string()),
             SolutionError::Busy => ApiError::coded(409, "busy", e.to_string()),
             SolutionError::RoundLimit { .. } => ApiError::coded(409, "round_limit", e.to_string()),
@@ -394,6 +395,7 @@ pub async fn post_chat_message(
     Json(body): Json<ChatMessageBody>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let class = require_operator(&state, &headers, "solution.chat.message", Some(&id))?;
+    state.solution.require_open_solution(&id)?;
     let thread = crate::services::chat::service::post_message(
         &state.chat_gate,
         &state.agent_stream,
@@ -696,4 +698,111 @@ async fn solution_socket(
             }
         }
     }
+}
+
+// --- Solution workspaces: lists, workspace, close and reopen (UC-01..06) ----
+
+fn workspaces(state: &AppState) -> crate::services::solution_workspace::SolutionWorkspaces {
+    crate::services::solution_workspace::SolutionWorkspaces::new(
+        state.solution.clone(),
+        state.manager.clone(),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SolutionListQuery {
+    #[serde(default)]
+    pub state: Option<String>,
+}
+
+/// `GET /api/inbox/solutions?state=active|closed` — the rail and the archive.
+pub async fn list_solutions(
+    State(state): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<SolutionListQuery>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use crate::services::solution::closure::SolutionListState;
+    check(&headers, "GET")?;
+    let which = match q.state.as_deref() {
+        None | Some("active") => SolutionListState::Active,
+        Some("closed") => SolutionListState::Closed,
+        Some(other) => return Err(ApiError::new(400, format!("unknown state {other:?}"))),
+    };
+    let svc = state.solution.clone();
+    let list = tokio::task::spawn_blocking(move || svc.solutions(which))
+        .await
+        .map_err(|_| ApiError::new(500, "task panicked".into()))?;
+    Ok(Json(serde_json::json!({ "solutions": list })))
+}
+
+/// `GET /api/inbox/{id}/solution/workspace`
+pub async fn get_workspace(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    check(&headers, "GET")?;
+    let ws = workspaces(&state);
+    Ok(Json(
+        tokio::task::spawn_blocking(move || ws.workspace(&id))
+            .await
+            .map_err(|_| ApiError::new(500, "task panicked".into()))??,
+    ))
+}
+
+/// `GET /api/inbox/{id}/solution/closure-check` — operator only.
+pub async fn closure_check(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_operator(&state, &headers, "solution.closure_check", Some(&id))?;
+    let ws = workspaces(&state);
+    let warnings = tokio::task::spawn_blocking(move || ws.closure_check(&id))
+        .await
+        .map_err(|_| ApiError::new(500, "task panicked".into()))??;
+    Ok(Json(serde_json::json!({ "warnings": warnings })))
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CloseBody {
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub confirm_warnings: bool,
+}
+
+/// `POST /api/inbox/{id}/solution/close` — operator only.
+pub async fn close_solution(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Option<Json<CloseBody>>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let class = require_operator(&state, &headers, "solution.closed", Some(&id))?;
+    let body = body.map(|b| b.0).unwrap_or_default();
+    let svc = state.solution.clone();
+    Ok(Json(
+        tokio::task::spawn_blocking(move || {
+            svc.close(&id, body.note, body.confirm_warnings, class)
+        })
+        .await
+        .map_err(|_| ApiError::new(500, "task panicked".into()))??,
+    ))
+}
+
+/// `POST /api/inbox/{id}/solution/reopen` — operator only.
+pub async fn reopen_solution(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let class = require_operator(&state, &headers, "solution.reopened", Some(&id))?;
+    let svc = state.solution.clone();
+    Ok(Json(
+        tokio::task::spawn_blocking(move || svc.reopen(&id, class))
+            .await
+            .map_err(|_| ApiError::new(500, "task panicked".into()))??,
+    ))
 }
