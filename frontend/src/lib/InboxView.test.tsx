@@ -562,6 +562,74 @@ describe("InboxView", () => {
   });
 });
 
+// TS-15 characterisation: the editor's autosave, conflict and item-switch
+// behaviour, pinned before its state moves into a shared hook.
+describe("InboxView note editing", () => {
+  const SECOND = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+  const wait = { timeout: 3000 };
+
+  it("autosaves typing against the loaded hash", async () => {
+    const user = userEvent.setup();
+    draft.mockResolvedValue(full());
+    save.mockResolvedValue(full({ body: "## notes!", bodyHash: "h2" }));
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.type(await screen.findByLabelText("Draft body"), "!");
+    await waitFor(() => expect(save).toHaveBeenCalledWith(ID, "h1", "## notes!"), wait);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("offers Keep mine and Load theirs on a conflict", async () => {
+    const user = userEvent.setup();
+    draft
+      .mockResolvedValueOnce(full())
+      .mockResolvedValue(full({ body: "disk edit", bodyHash: "h2" }));
+    save
+      .mockRejectedValueOnce(new Error("HTTP 409"))
+      .mockResolvedValue(full({ body: "## notes!", bodyHash: "h3" }));
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.type(await screen.findByLabelText("Draft body"), "!");
+    const alert = await screen.findByText(/changed on disk while you were editing/, undefined, wait);
+    expect(screen.getByLabelText("Draft body")).toHaveValue("## notes!");
+    await user.click(within(alert.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Keep mine" }));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(ID, "h2", "## notes!"));
+  });
+
+  it("loads theirs on request, dropping the unsaved typing", async () => {
+    const user = userEvent.setup();
+    draft
+      .mockResolvedValueOnce(full())
+      .mockResolvedValue(full({ body: "disk edit", bodyHash: "h2" }));
+    save.mockRejectedValueOnce(new Error("HTTP 409"));
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.type(await screen.findByLabelText("Draft body"), "!");
+    await screen.findByText(/changed on disk while you were editing/, undefined, wait);
+    await user.click(screen.getByRole("button", { name: "Load theirs" }));
+    expect(screen.getByLabelText("Draft body")).toHaveValue("disk edit");
+    expect(screen.getByText("Reloaded from disk.")).toBeInTheDocument();
+  });
+
+  it("switching items drops a pending autosave and loads the other body", async () => {
+    const user = userEvent.setup();
+    drafts.mockResolvedValue({
+      drafts: [summary(), summary({ id: SECOND, title: "Second item", updatedAt: "2026-09-27T00:00:00Z" })],
+    });
+    draft.mockImplementation(async (id: string) =>
+      id === SECOND ? full({ id: SECOND, title: "Second item", body: "second body", bodyHash: "s1" }) : full(),
+    );
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.type(await screen.findByLabelText("Draft body"), "!");
+    await user.click(screen.getByText("Second item"));
+    await waitFor(() => expect(screen.getByLabelText("Draft body")).toHaveValue("second body"));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
 describe("InboxView notes", () => {
   const A = { id: "n1", type: "general", title: "Problem", body: "Graph view", hash: "ha" };
   const B = { id: "ac11", type: "acceptance_criteria", title: "Acceptance Criteria", body: "- AC", hash: "hb" };
