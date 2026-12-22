@@ -1,0 +1,5 @@
+Sebenza phase checkpoint: Final verification (phase-7), track solution_workspaces_20261222, 2026-12-22T22:09:05Z
+Automated: cargo test --workspace; cd frontend && npm run check && CI=true npx vitest run (82 files, 856 tests) && npm run build -- all passed on 1d0434c.
+Scenarios: TS-01, TS-02, TS-03, TS-04, TS-05, TS-06, TS-07, TS-08, TS-09, TS-10, TS-11, TS-12, TS-13, TS-14, TS-15, TS-16, TS-17, TS-18, TS-19, TS-20, TS-21, TS-22, TS-23, TS-24, TS-25, TS-26, TS-27, TS-28, TS-29, TS-30, TS-31, TS-32, TS-33, TS-34, TS-35, TS-36, TS-37, TS-38, TS-39, TS-40, TS-41, TS-42, TS-43, TS-44, TS-45, TS-46, TS-47, TS-48, TS-49, TS-50, TS-51, TS-52, TS-53, TS-54, TS-55, TS-56, TS-57, TS-58, TS-59, TS-60, TS-61, TS-62, TS-63, TS-64, TS-65, TS-66, TS-67, TS-68, TS-69, TS-70, TS-61, TS-62, TS-63, TS-64.
+Manual: verification steps presented in chat (workspace terminals TS-61, rail TS-62, close/reopen in UI and CLI, macOS TS-63, release note TS-64).
+Operator confirmation: "yes" in chat on 2026-12-22.
