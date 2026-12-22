@@ -523,6 +523,37 @@ an audit comment on the item naming the action, the credential and the hash it a
 > unsandboxed worktrees the operator gates **deter and leave an audit trail; they do not enforce**.
 > Run worktrees sandboxed when that matters. Per-worktree agent tokens are a planned follow-up.
 
+### Solution workspaces and the archive
+
+Once a solution's design is approved it appears in the nav rail under **Worktrees**, as a button
+with its initials and a badge when its worktree agents are waiting on you. It opens a workspace at
+`/inbox/solutions/<id>`: the solution's Design, Coordinator, Requests and Graph pages, and every
+worktree its handovers produced, grouped by project. A live worktree embeds the full terminal view
+(tabs, tracks, Open Session) bound to its own project; one still being created, failed, missing or
+in a project the daemon cannot read shows why instead, and a drafted handover links to its review.
+
+*Close as complete* (operator-only) first lists what is still outstanding — uncommitted or
+unpushed work, open pull requests, waiting requests, handovers without a worktree, a running job —
+and never blocks on it. A closed solution leaves the rail, is listed under **Archived solutions**,
+and opens read-only: the daemon refuses every change to it (409 `solution_closed`) except reopening,
+redaction by the operator and outcomes of work already under way. Its worktrees are not touched and
+keep running, but their agents can no longer reach you through it. *Reopen* returns it to its
+previous phase. An accepted solution cannot be dropped; close it instead (409 `use_close`). The CLI
+has the same: `sebenza-cli inbox solution list [--state active|closed] | show <id> | close <id>
+[--note <text>] [--confirm-warnings] | reopen <id>`.
+
+Release limits:
+
+- **Rollback and mixed versions.** Older daemons do not know the close and reopen events: after a
+  rollback, closed solutions show as active and accept changes again. Close them again after
+  upgrading.
+- **Two daemons on one inbox** are unsupported: item locks are per process, so they can race a close.
+- **Older tabs and CLIs.** A dashboard tab opened before the upgrade, or a newer CLI against an older
+  daemon, gets 404 for the new routes; reload the tab or upgrade the daemon.
+- **Archives are kept indefinitely**, with their notes, documents and transcripts in plain files under
+  `~/.ai/sebenza/inbox/`. Redaction reaches notes and closure notes, not documents or transcripts.
+  Keep that directory on an encrypted disk, and never paste PHI or secrets into a solution.
+
 ### Network exposure
 
 The server binds **`127.0.0.1` by default**, so the dashboard is reachable only from the machine
