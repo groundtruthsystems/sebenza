@@ -19,28 +19,30 @@
           "id": "phase-1-task-2",
           "name": "Write characterisation tests for dashboard and inbox notes",
           "description": "Add tests pinning current App.tsx worktree flows and InboxView note editing before extraction.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/App.test.tsx",
             "frontend/src/lib/*.test.tsx"
-          ]
+          ],
+          "commit_sha": "dd2e646"
         },
         {
           "id": "phase-1-task-3",
           "name": "Introduce a single route table",
           "description": "Refactor router construction so one route table both builds the router and can be enumerated by tests.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/server.rs",
             "crates/sebenza-server/src/route_table.rs",
             "crates/sebenza-server/src/main.rs"
-          ]
+          ],
+          "commit_sha": "73e3340"
         },
         {
           "id": "phase-1-task-4",
           "name": "Execute characterisation scenarios",
           "description": "Run the characterisation scenarios against the unchanged code.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/",
             "frontend/src/"
@@ -48,7 +50,8 @@
           "test_scenarios": [
             "TS-15",
             "TS-17"
-          ]
+          ],
+          "commit_sha": "cbd34e9"
         },
         {
           "id": "phase-1-task-5",
@@ -92,7 +95,7 @@
           "id": "phase-2-task-3",
           "name": "Execute closure domain scenarios",
           "description": "Run the store-level freeze scenario.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/domain/",
             "crates/common/src/adapters/inbox_store.rs",
@@ -100,7 +103,8 @@
           ],
           "test_scenarios": [
             "TS-66"
-          ]
+          ],
+          "commit_sha": "70cc98e"
         },
         {
           "id": "phase-2-task-4",
@@ -172,7 +176,7 @@
           "id": "phase-3-task-5",
           "name": "Execute daemon scenarios",
           "description": "Run the daemon-level scenarios for listing, workspace, closure, freeze and audit.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/",
             "crates/common/src/domain/",
@@ -206,7 +210,8 @@
             "TS-65",
             "TS-67",
             "TS-69"
-          ]
+          ],
+          "commit_sha": "1d0434c"
         },
         {
           "id": "phase-3-task-6",
@@ -246,13 +251,15 @@
           "id": "phase-4-task-3",
           "name": "Execute CLI scenario",
           "description": "Run the CLI parity scenario.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/"
           ],
           "test_scenarios": [
             "TS-60"
-          ]
+          ],
+          "commit_sha": "1d0434c",
+          "note": "TS-60 run against a test daemon: list, list --state closed, show and workspace match the routes; unsigned close exits 1 and appends nothing. Signed close and reopen from the CLI are in the UAT checklist."
         },
         {
           "id": "phase-4-task-4",
@@ -287,7 +294,7 @@
           "id": "phase-5-task-2",
           "name": "Extract createProjectClient, WorktreePane and the inbox shared hook",
           "description": "Move the pane out of App.tsx and note/worktree/job state out of InboxView with no behaviour change.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/",
             "frontend/src/App.tsx",
@@ -296,13 +303,14 @@
             "frontend/src/store.ts",
             "frontend/src/app.css"
           ],
-          "note": "WorktreePane and createProjectClient extracted; the dashboard App is not yet refactored onto them, and the inbox shared hook is not extracted."
+          "commit_sha": "117e5b7",
+          "note": "Deviation: only the creating and Open Session placeholders moved into WorktreePane; App keeps its TabBar, Terminal, MobileChat and PaneBar as dashboard-only code. Characterisation tests TS-15/TS-17 pass before and after."
         },
         {
           "id": "phase-5-task-3",
           "name": "Execute extraction scenarios",
           "description": "Re-run characterisation and pane scenarios after extraction.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/",
             "frontend/src/App.tsx",
@@ -317,7 +325,8 @@
             "TS-22",
             "TS-23",
             "TS-25"
-          ]
+          ],
+          "commit_sha": "cbd34e9"
         },
         {
           "id": "phase-5-task-4",
@@ -369,7 +378,7 @@
           "id": "phase-6-task-3",
           "name": "Execute UI scenarios",
           "description": "Run the frontend and contract scenarios for rail, workspace, closing and archive.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/",
             "frontend/src/App.tsx",
@@ -405,7 +414,8 @@
             "TS-59",
             "TS-68",
             "TS-70"
-          ]
+          ],
+          "commit_sha": "725bd06"
         },
         {
           "id": "phase-6-task-4",
@@ -418,14 +428,14 @@
     {
       "id": "phase-7",
       "name": "Final verification",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-7-task-1",
           "name": "Re-run the full test plan",
           "description": "Re-run every scenario in test-plan.md against the finished feature and close any traceability gap.",
-          "status": "backlog",
+          "status": "done",
           "test_scenarios": [
             "TS-01",
             "TS-02",
@@ -497,7 +507,9 @@
             "TS-68",
             "TS-69",
             "TS-70"
-          ]
+          ],
+          "commit_sha": "1d0434c",
+          "note": "Full suite on 1d0434c: cargo test --workspace and 856 frontend tests pass; TS-61..TS-64 belong to phase-7-task-2 (manual)."
         },
         {
           "id": "phase-7-task-2",
