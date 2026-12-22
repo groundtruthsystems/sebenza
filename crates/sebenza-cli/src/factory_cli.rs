@@ -66,7 +66,12 @@ fn set_role(target: &mut Value, role: &str, spec: &str, global: bool) -> Result<
 
 pub fn usage() -> &'static str {
     "  sebenza-cli inbox new <title> --kind solution    Create a solution item
+  sebenza-cli inbox solution list [--state active|closed]   Accepted solutions (rail) or the archive
   sebenza-cli inbox solution show <id>             Phase, round n of 3, problems, documents
+  sebenza-cli inbox solution workspace <id>        Header, closure and one entry per worktree
+  sebenza-cli inbox solution close <id> [--note <text>] [--confirm-warnings]
+                                                   Close as complete; prints the warnings first (operator)
+  sebenza-cli inbox solution reopen <id>           Reopen a closed solution (operator)
   sebenza-cli inbox solution start <id>            Start design (operator)
   sebenza-cli inbox solution review <id> [--new-cycle]   Next review round (operator)
   sebenza-cli inbox solution jobs <id>             Recent design/review jobs: steps, runs, failures
@@ -99,6 +104,33 @@ pub fn parse(args: &[String], current: Option<&Value>) -> Result<Call> {
     let has = |f: &str| args.iter().any(|s| s == f);
     match (a(0, "group")?.as_str(), a(1, "command")?.as_str()) {
         ("solution", "show") => Ok(get(format!("/api/inbox/{}/solution", a(2, "item id")?))),
+        ("solution", "list") => {
+            let state = opt(args, "--state").unwrap_or_else(|| "active".into());
+            if state != "active" && state != "closed" {
+                return Err(anyhow!("--state must be active or closed"));
+            }
+            Ok(get(format!("/api/inbox/solutions?state={state}")))
+        }
+        ("solution", "workspace") => Ok(get(format!(
+            "/api/inbox/{}/solution/workspace",
+            a(2, "item id")?
+        ))),
+        ("solution", "close") => {
+            let mut body = json!({"confirmWarnings": has("--confirm-warnings")});
+            if let Some(note) = opt(args, "--note") {
+                body["note"] = json!(note);
+            }
+            Ok(op(
+                "POST",
+                format!("/api/inbox/{}/solution/close", a(2, "item id")?),
+                body,
+            ))
+        }
+        ("solution", "reopen") => Ok(op(
+            "POST",
+            format!("/api/inbox/{}/solution/reopen", a(2, "item id")?),
+            json!({}),
+        )),
         ("solution", "start") => Ok(op(
             "POST",
             format!("/api/inbox/{}/solution/start-design", a(2, "item id")?),
@@ -202,6 +234,24 @@ pub fn parse(args: &[String], current: Option<&Value>) -> Result<Call> {
             Ok(op("PUT", format!("/api/inbox/{id}/factory/agents"), o))
         }
         (g, c) => Err(anyhow!("unknown command: inbox {g} {c}")),
+    }
+}
+
+/// The value of `--name <value>`.
+fn opt(args: &[String], name: &str) -> Option<String> {
+    args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
+}
+
+/// The operator GET a command prints before it runs: close shows what the
+/// close dialog would warn about.
+pub fn precheck_for(args: &[String]) -> Option<Call> {
+    let pos: Vec<&String> = args.iter().filter(|s| !s.starts_with("--")).collect();
+    match (pos.first()?.as_str(), pos.get(1)?.as_str()) {
+        ("solution", "close") => pos.get(2).map(|id| Call {
+            operator: true,
+            ..get(format!("/api/inbox/{id}/solution/closure-check"))
+        }),
+        _ => None,
     }
 }
 
@@ -309,6 +359,36 @@ mod tests {
             "/api/inbox/01ID/solution/docs/handover/acme.md"
         );
         assert!(parse(&v(&["solution", "explode", "01ID"]), None).is_err());
+        // TS-60: solution list, workspace, close and reopen.
+        let c = parse(&v(&["solution", "list", "--state", "closed"]), None).unwrap();
+        assert_eq!(c.path, "/api/inbox/solutions?state=closed");
+        assert!(!c.operator);
+        assert!(parse(&v(&["solution", "list", "--state", "x"]), None).is_err());
+        let c = parse(&v(&["solution", "workspace", "01ID"]), None).unwrap();
+        assert_eq!(c.path, "/api/inbox/01ID/solution/workspace");
+        let c = parse(
+            &v(&[
+                "solution",
+                "close",
+                "01ID",
+                "--note",
+                "done",
+                "--confirm-warnings",
+            ]),
+            None,
+        )
+        .unwrap();
+        assert!(c.operator && c.method == "POST");
+        assert_eq!(
+            c.body.unwrap(),
+            json!({"note": "done", "confirmWarnings": true})
+        );
+        let pre = precheck_for(&v(&["solution", "close", "01ID"])).unwrap();
+        assert_eq!(pre.path, "/api/inbox/01ID/solution/closure-check");
+        assert!(pre.operator);
+        assert!(precheck_for(&v(&["solution", "show", "01ID"])).is_none());
+        let c = parse(&v(&["solution", "reopen", "01ID"]), None).unwrap();
+        assert_eq!(c.path, "/api/inbox/01ID/solution/reopen");
     }
 
     // TS-45 (parity): handover reject from the CLI, operator token, comment required.

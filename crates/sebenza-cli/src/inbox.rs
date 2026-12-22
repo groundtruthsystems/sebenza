@@ -276,6 +276,25 @@ fn positional(args: &[String]) -> Vec<String> {
     out
 }
 
+/// What the close dialog would warn about; warnings never block a close.
+fn print_closure_warnings(v: &Value) {
+    let warnings = v["warnings"].as_array().cloned().unwrap_or_default();
+    if warnings.is_empty() {
+        eprintln!("No closure warnings.");
+    }
+    for w in warnings {
+        let at = match (w["project"].as_str(), w["branch"].as_str()) {
+            (Some(p), Some(b)) => format!(" [{p} {b}]"),
+            _ => String::new(),
+        };
+        eprintln!(
+            "warning: {}{at}: {}",
+            w["code"].as_str().unwrap_or("?"),
+            w["detail"].as_str().unwrap_or("")
+        );
+    }
+}
+
 fn parse(args: &[String]) -> Result<Option<InboxCommand>> {
     if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
         return Ok(None);
@@ -1059,6 +1078,10 @@ pub async fn run(args: &[String], port: u16) -> i32 {
                     None => None,
                 };
                 let call = crate::factory_cli::parse(&args, current.as_ref())?;
+                if let Some(pre) = crate::factory_cli::precheck_for(&args) {
+                    let checked = http.factory_call(&pre).await?;
+                    print_closure_warnings(&checked);
+                }
                 let v = http.factory_call(&call).await?;
                 println!("{}", serde_json::to_string_pretty(&v)?);
             }
