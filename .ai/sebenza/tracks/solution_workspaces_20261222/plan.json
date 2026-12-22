@@ -1,0 +1,522 @@
+{
+  "$schema": "sebenza-plan-v1",
+  "track_id": "solution_workspaces_20261222",
+  "phases": [
+    {
+      "id": "phase-1",
+      "name": "Prerequisites and characterisation",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-1-task-1",
+          "name": "Confirm prerequisite track merged",
+          "description": "Confirm security_hardening_20261222 is merged into the base branch before any other task starts.",
+          "status": "backlog",
+          "depends_on": [
+            "security_hardening_20261222/phase-1-task-1"
+          ]
+        },
+        {
+          "id": "phase-1-task-2",
+          "name": "Write characterisation tests for dashboard and inbox notes",
+          "description": "Add tests pinning current App.tsx worktree flows and InboxView note editing before extraction.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/App.test.tsx",
+            "frontend/src/lib/*.test.tsx"
+          ]
+        },
+        {
+          "id": "phase-1-task-3",
+          "name": "Introduce a single route table",
+          "description": "Refactor router construction so one route table both builds the router and can be enumerated by tests.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/server.rs",
+            "crates/sebenza-server/src/route_table.rs",
+            "crates/sebenza-server/src/main.rs"
+          ]
+        },
+        {
+          "id": "phase-1-task-4",
+          "name": "Execute gate and characterisation scenarios",
+          "description": "Run the prerequisite gate scenarios and the characterisation scenarios against the unchanged code.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/",
+            "frontend/src/"
+          ],
+          "test_scenarios": [
+            "TS-01",
+            "TS-02",
+            "TS-03",
+            "TS-04",
+            "TS-15",
+            "TS-17",
+            "TS-26"
+          ]
+        },
+        {
+          "id": "phase-1-task-5",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the phase verification and checkpoint protocol in workflow.md.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-2",
+      "name": "Closure domain and store freeze",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-2-task-1",
+          "name": "Write tests for closure events, predicates and store freeze",
+          "description": "Add failing unit tests for SolutionClosed/Reopened folding, accepted/active predicates, redaction and the default-deny freeze on every write path.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/domain/",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/common/src/services/inbox_service.rs"
+          ]
+        },
+        {
+          "id": "phase-2-task-2",
+          "name": "Implement closure events, predicates and store freeze",
+          "description": "Add the closure events and fold, predicates, SolutionClosed redaction and the shared closed check with its allow-list in InboxStore.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/domain/",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/common/src/services/inbox_service.rs"
+          ]
+        },
+        {
+          "id": "phase-2-task-3",
+          "name": "Execute closure domain scenarios",
+          "description": "Run the store-level freeze scenario.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/domain/",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/common/src/services/inbox_service.rs"
+          ],
+          "test_scenarios": [
+            "TS-66"
+          ]
+        },
+        {
+          "id": "phase-2-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the phase verification and checkpoint protocol in workflow.md.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-3",
+      "name": "Daemon routes and services",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-3-task-1",
+          "name": "Write tests for solution list, workspace projection and summary",
+          "description": "Add failing integration tests for the solutions list, workspace route entry states and summary exclusion.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/",
+            "crates/common/src/domain/",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/common/src/services/inbox_service.rs"
+          ]
+        },
+        {
+          "id": "phase-3-task-2",
+          "name": "Implement solution list, workspace projection and summary",
+          "description": "Add the list and workspace routes with check_read, entry-state resolution with precedence, and summary/list exclusion of closed items.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/",
+            "crates/common/src/domain/",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/common/src/services/inbox_service.rs"
+          ]
+        },
+        {
+          "id": "phase-3-task-3",
+          "name": "Write tests for closure-check, close, reopen and job slot",
+          "description": "Add failing integration tests for closure-check codes, close/reopen statuses, the convert job slot, ingress refusal, redaction and drop refusal.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/",
+            "crates/common/src/domain/",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/common/src/services/inbox_service.rs"
+          ]
+        },
+        {
+          "id": "phase-3-task-4",
+          "name": "Implement closure-check, close, reopen and job slot",
+          "description": "Implement operator-gated closure-check, close and reopen, convert jobs holding the slot, ingress refusal, operator-only redaction on closed items and the use_close drop refusal.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/",
+            "crates/common/src/domain/",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/common/src/services/inbox_service.rs"
+          ]
+        },
+        {
+          "id": "phase-3-task-5",
+          "name": "Execute daemon scenarios",
+          "description": "Run the daemon-level scenarios for listing, workspace, closure, freeze and audit.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/",
+            "crates/common/src/domain/",
+            "crates/common/src/adapters/inbox_store.rs",
+            "crates/common/src/services/inbox_service.rs"
+          ],
+          "test_scenarios": [
+            "TS-05",
+            "TS-07",
+            "TS-10",
+            "TS-13",
+            "TS-18",
+            "TS-19",
+            "TS-28",
+            "TS-29",
+            "TS-33",
+            "TS-34",
+            "TS-36",
+            "TS-37",
+            "TS-38",
+            "TS-40",
+            "TS-43",
+            "TS-44",
+            "TS-46",
+            "TS-47",
+            "TS-48",
+            "TS-51",
+            "TS-55",
+            "TS-57",
+            "TS-58",
+            "TS-65",
+            "TS-67",
+            "TS-69"
+          ]
+        },
+        {
+          "id": "phase-3-task-6",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the phase verification and checkpoint protocol in workflow.md.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-4",
+      "name": "CLI parity",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-4-task-1",
+          "name": "Write tests for inbox solution CLI",
+          "description": "Add failing tests for inbox solution list, show, close and reopen and the drop refusal.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/src/"
+          ]
+        },
+        {
+          "id": "phase-4-task-2",
+          "name": "Implement inbox solution CLI",
+          "description": "Add the inbox solution subcommands on the new routes, printing closure-check codes before close.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/src/"
+          ]
+        },
+        {
+          "id": "phase-4-task-3",
+          "name": "Execute CLI scenario",
+          "description": "Run the CLI parity scenario.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/src/"
+          ],
+          "test_scenarios": [
+            "TS-60"
+          ]
+        },
+        {
+          "id": "phase-4-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the phase verification and checkpoint protocol in workflow.md.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-5",
+      "name": "WorktreePane and project client extraction",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-5-task-1",
+          "name": "Write tests for createProjectClient and WorktreePane",
+          "description": "Add failing tests that every pane call uses the bound prefix and that the pane works outside App.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/",
+            "frontend/src/App.tsx",
+            "frontend/src/App.test.tsx",
+            "frontend/src/main.tsx",
+            "frontend/src/store.ts",
+            "frontend/src/app.css"
+          ]
+        },
+        {
+          "id": "phase-5-task-2",
+          "name": "Extract createProjectClient, WorktreePane and the inbox shared hook",
+          "description": "Move the pane out of App.tsx and note/worktree/job state out of InboxView with no behaviour change.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/",
+            "frontend/src/App.tsx",
+            "frontend/src/App.test.tsx",
+            "frontend/src/main.tsx",
+            "frontend/src/store.ts",
+            "frontend/src/app.css"
+          ]
+        },
+        {
+          "id": "phase-5-task-3",
+          "name": "Execute extraction scenarios",
+          "description": "Re-run characterisation and pane scenarios after extraction.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/",
+            "frontend/src/App.tsx",
+            "frontend/src/App.test.tsx",
+            "frontend/src/main.tsx",
+            "frontend/src/store.ts",
+            "frontend/src/app.css"
+          ],
+          "test_scenarios": [
+            "TS-20",
+            "TS-21",
+            "TS-22",
+            "TS-23",
+            "TS-25"
+          ]
+        },
+        {
+          "id": "phase-5-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the phase verification and checkpoint protocol in workflow.md.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-6",
+      "name": "Workspace, rail and archive UI",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-6-task-1",
+          "name": "Write tests for rail, workspace, close dialog and archive",
+          "description": "Add failing Vitest tests for the rail group, workspace pages, entry placeholders, close dialog, archive and read-only modes.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/",
+            "frontend/src/App.tsx",
+            "frontend/src/App.test.tsx",
+            "frontend/src/main.tsx",
+            "frontend/src/store.ts",
+            "frontend/src/app.css",
+            "frontend/src/lib/api-contract/"
+          ]
+        },
+        {
+          "id": "phase-6-task-2",
+          "name": "Implement rail, workspace, close dialog and archive",
+          "description": "Build the rail group, SolutionWorkspace with pages, entry placeholders, close dialog, archived list, read-only modes and contract routes.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/",
+            "frontend/src/App.tsx",
+            "frontend/src/App.test.tsx",
+            "frontend/src/main.tsx",
+            "frontend/src/store.ts",
+            "frontend/src/app.css",
+            "frontend/src/lib/api-contract/"
+          ]
+        },
+        {
+          "id": "phase-6-task-3",
+          "name": "Execute UI scenarios",
+          "description": "Run the frontend and contract scenarios for rail, workspace, closing and archive.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/",
+            "frontend/src/App.tsx",
+            "frontend/src/App.test.tsx",
+            "frontend/src/main.tsx",
+            "frontend/src/store.ts",
+            "frontend/src/app.css"
+          ],
+          "test_scenarios": [
+            "TS-06",
+            "TS-08",
+            "TS-09",
+            "TS-11",
+            "TS-12",
+            "TS-14",
+            "TS-16",
+            "TS-24",
+            "TS-27",
+            "TS-30",
+            "TS-31",
+            "TS-32",
+            "TS-35",
+            "TS-39",
+            "TS-41",
+            "TS-42",
+            "TS-45",
+            "TS-49",
+            "TS-50",
+            "TS-52",
+            "TS-53",
+            "TS-54",
+            "TS-56",
+            "TS-59",
+            "TS-68",
+            "TS-70"
+          ]
+        },
+        {
+          "id": "phase-6-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the phase verification and checkpoint protocol in workflow.md.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-7",
+      "name": "Final verification",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-7-task-1",
+          "name": "Re-run the full test plan",
+          "description": "Re-run every scenario in test-plan.md against the finished feature and close any traceability gap.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-01",
+            "TS-02",
+            "TS-03",
+            "TS-04",
+            "TS-05",
+            "TS-06",
+            "TS-07",
+            "TS-08",
+            "TS-09",
+            "TS-10",
+            "TS-11",
+            "TS-12",
+            "TS-13",
+            "TS-14",
+            "TS-15",
+            "TS-16",
+            "TS-17",
+            "TS-18",
+            "TS-19",
+            "TS-20",
+            "TS-21",
+            "TS-22",
+            "TS-23",
+            "TS-24",
+            "TS-25",
+            "TS-26",
+            "TS-27",
+            "TS-28",
+            "TS-29",
+            "TS-30",
+            "TS-31",
+            "TS-32",
+            "TS-33",
+            "TS-34",
+            "TS-35",
+            "TS-36",
+            "TS-37",
+            "TS-38",
+            "TS-39",
+            "TS-40",
+            "TS-41",
+            "TS-42",
+            "TS-43",
+            "TS-44",
+            "TS-45",
+            "TS-46",
+            "TS-47",
+            "TS-48",
+            "TS-49",
+            "TS-50",
+            "TS-51",
+            "TS-52",
+            "TS-53",
+            "TS-54",
+            "TS-55",
+            "TS-56",
+            "TS-57",
+            "TS-58",
+            "TS-59",
+            "TS-60",
+            "TS-61",
+            "TS-62",
+            "TS-63",
+            "TS-64",
+            "TS-65",
+            "TS-66",
+            "TS-67",
+            "TS-68",
+            "TS-69",
+            "TS-70"
+          ]
+        },
+        {
+          "id": "phase-7-task-2",
+          "name": "Manual UAT, platform and release note",
+          "description": "Run the UAT checklists, macOS check or waiver, and write the release note.",
+          "status": "backlog",
+          "files": [
+            "CHANGE_LOG.md",
+            "README.md"
+          ],
+          "test_scenarios": [
+            "TS-61",
+            "TS-62",
+            "TS-63",
+            "TS-64"
+          ]
+        },
+        {
+          "id": "phase-7-task-3",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the phase verification and checkpoint protocol in workflow.md.",
+          "status": "backlog"
+        }
+      ]
+    }
+  ]
+}

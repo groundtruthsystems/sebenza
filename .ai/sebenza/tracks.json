@@ -8,5 +8,89 @@
     "worktree": "sebenza",
     "repo_path": "/home/kevinbayes/git/oss/sebenza"
   },
-  "tracks": []
+  "tracks": [
+    {
+      "track_id": "security_hardening_20261222",
+      "type": "bug",
+      "description": "Security hardening prerequisite for solution_workspaces_20261222: Origin/Host checks on ws_terminal and ws_agents_stream upgrades (reuse origin_is_acceptable and check_host); operator token for every inbox delete; Host checks on every inbox GET, enumerated from the router (incl. list_drafts, inbox_summary, list_notes, get_draft, get_draft_conversions, list_comments, list_requests); delete and orphan sweep remove <id>.chat.<slug>.jsonl handover chats; TrackMarkdown moved to the DOMPurify and strict-mermaid renderer. Must land before solution_workspaces_20261222.",
+      "status": "backlog",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z",
+      "phases_summary": [],
+      "progress": {
+        "total_tasks": 0,
+        "completed_tasks": 0,
+        "percentage": 0
+      }
+    },
+    {
+      "track_id": "solution_workspaces_20261222",
+      "type": "feature",
+      "description": "Solution workspaces: an accepted (design-approved) solution appears under Worktrees in the nav rail and opens a cross-project workspace grouping its pages and embedded worktree terminals; an operator closes it manually, which removes it from the menu and archives it.",
+      "status": "backlog",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T20:00:00Z",
+      "phases_summary": [
+        {
+          "id": "phase-1",
+          "name": "Prerequisites and characterisation",
+          "status": "backlog",
+          "task_count": 5,
+          "completed_tasks": 0
+        },
+        {
+          "id": "phase-2",
+          "name": "Closure domain and store freeze",
+          "status": "backlog",
+          "task_count": 4,
+          "completed_tasks": 0
+        },
+        {
+          "id": "phase-3",
+          "name": "Daemon routes and services",
+          "status": "backlog",
+          "task_count": 6,
+          "completed_tasks": 0
+        },
+        {
+          "id": "phase-4",
+          "name": "CLI parity",
+          "status": "backlog",
+          "task_count": 4,
+          "completed_tasks": 0
+        },
+        {
+          "id": "phase-5",
+          "name": "WorktreePane and project client extraction",
+          "status": "backlog",
+          "task_count": 4,
+          "completed_tasks": 0
+        },
+        {
+          "id": "phase-6",
+          "name": "Workspace, rail and archive UI",
+          "status": "backlog",
+          "task_count": 4,
+          "completed_tasks": 0
+        },
+        {
+          "id": "phase-7",
+          "name": "Final verification",
+          "status": "backlog",
+          "task_count": 3,
+          "completed_tasks": 0
+        }
+      ],
+      "progress": {
+        "total_tasks": 30,
+        "completed_tasks": 0,
+        "percentage": 0
+      },
+      "design_path": "./tracks/solution_workspaces_20261222/design.md",
+      "test_plan_path": "./tracks/solution_workspaces_20261222/test-plan.md",
+      "spec_path": "./tracks/solution_workspaces_20261222/spec.md",
+      "plan_path": "./tracks/solution_workspaces_20261222/plan.json",
+      "current_phase_id": "phase-1"
+    }
+  ]
 }
