@@ -1,12 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import NavRail, { INBOX_SUMMARY_POLL_MS } from "./NavRail";
+import NavRail, { INBOX_SUMMARY_POLL_MS, initials } from "./NavRail";
 import { fetchInboxSummary } from "./api";
+import { fetchSolutions } from "./solutionApi";
 
 vi.mock("./api", () => ({
   fetchInboxSummary: vi.fn(async () => ({ openRequests: 0 })),
 }));
+
+vi.mock("./solutionApi", () => ({
+  fetchSolutions: vi.fn(async () => []),
+}));
+
+const solutions = vi.mocked(fetchSolutions);
 
 const summary = vi.mocked(fetchInboxSummary);
 
@@ -50,7 +57,59 @@ describe("NavRail", () => {
     const labels = [...document.querySelectorAll(".nav-rail-btn")].map((b) =>
       b.getAttribute("aria-label"),
     );
-    expect(labels).toEqual(["Inbox", "Worktrees", "Registry"]);
+    expect(labels).toEqual(["Inbox", "Worktrees", "Archived solutions", "Registry"]);
+  });
+
+  // UC-01 / TS-06 / TS-08: accepted solutions sit under Worktrees, one
+  // initials button each with a hover title and a request badge; the archive
+  // is always reachable from the group.
+  it("lists active solutions under worktrees, then the archive", async () => {
+    solutions.mockResolvedValueOnce([
+      {
+        id: "01A",
+        title: "Billing invoices",
+        phase: "approved",
+        projects: ["acme"],
+        openRequests: 2,
+        updatedAt: "2026-12-22T00:00:00Z",
+        closedAt: null,
+      },
+    ]);
+    render(<NavRail active="solutions" projectBase="/demo" activeSolutionId="01A" />);
+    const link = await screen.findByTestId("rail-solution");
+    expect(solutions).toHaveBeenCalledWith("active");
+    expect(link).toHaveAttribute("href", "/inbox/solutions/01A");
+    expect(link).toHaveAttribute("title", "Billing invoices");
+    expect(link).toHaveAttribute("aria-current", "page");
+    expect(link).toHaveTextContent("BI");
+    expect(screen.getByLabelText("2 open requests")).toBeInTheDocument();
+    expect(screen.getByLabelText("Archived solutions")).toHaveAttribute("href", "/inbox/solutions");
+    expect(screen.getByLabelText("Archived solutions")).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps the archive link with no active solutions (TS-53)", async () => {
+    render(<NavRail active="solutions" />);
+    expect(await screen.findByLabelText("Archived solutions")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.queryByTestId("rail-solution")).not.toBeInTheDocument();
+  });
+
+  it("re-reads solutions when a workspace closes one", async () => {
+    render(<NavRail active="inbox" />);
+    await act(async () => {});
+    const before = solutions.mock.calls.length;
+    await act(async () => {
+      window.dispatchEvent(new Event("sebenza:solutions-changed"));
+    });
+    expect(solutions.mock.calls.length).toBe(before + 1);
+  });
+
+  it("derives two-letter initials", () => {
+    expect(initials("Billing invoices")).toBe("BI");
+    expect(initials("portal")).toBe("PO");
+    expect(initials("  ")).toBe("?");
   });
 
   it("offers no tracks destination — tracks is a view of a worktree", () => {

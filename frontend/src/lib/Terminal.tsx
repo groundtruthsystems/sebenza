@@ -23,8 +23,11 @@ export default function Terminal({
   refreshingAgentTerminal = false,
   onrefreshagentterminal,
   ref,
+  base = apiBase,
 }: {
   worktree: string;
+  /** The project's API base (`/<prefix>`); defaults to the active project. */
+  base?: string;
   isMobile?: boolean;
   initialPane?: number;
   terminalTheme: ITheme;
@@ -75,7 +78,7 @@ export default function Terminal({
 
   async function uploadAndTypeFiles(files: File[]): Promise<void> {
     try {
-      const result = await uploadFiles(worktree, files);
+      const result = await uploadFiles(worktree, files, base);
       const paths = result.files.map((f) => f.path).join(" ");
       sendInput(paths);
     } catch (err: unknown) {
@@ -283,7 +286,7 @@ export default function Terminal({
       }
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const nextWs = new WebSocket(
-        `${protocol}//${location.host}${apiBase}/ws/${encodeURIComponent(worktree)}`,
+        `${protocol}//${location.host}${base}/ws/${encodeURIComponent(worktree)}`,
       );
       wsRef.current = nextWs;
 

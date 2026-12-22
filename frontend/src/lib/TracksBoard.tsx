@@ -19,7 +19,27 @@ function Centered({ className = "", children }: { className?: string; children: 
 
 /** Kanban board over a worktree's `.ai/sebenza/tracks.json` — the workspace
  *  written by the `sebenza` plugin. */
-export default function TracksBoard({ worktree }: { worktree: WorktreeInfo }) {
+/** The track reads and writes the board makes, bound to one project. */
+export interface TracksClient {
+  fetchTracks: typeof fetchTracks;
+  fetchTrackFile: typeof fetchTrackFile;
+  saveTrackFile: typeof saveTrackFile;
+}
+
+// Resolved at call time, so the active project's wrappers stay swappable.
+const activeProjectTracks: TracksClient = {
+  fetchTracks: (...a) => fetchTracks(...a),
+  fetchTrackFile: (...a) => fetchTrackFile(...a),
+  saveTrackFile: (...a) => saveTrackFile(...a),
+};
+
+export default function TracksBoard({
+  worktree,
+  client = activeProjectTracks,
+}: {
+  worktree: WorktreeInfo;
+  client?: TracksClient;
+}) {
   const branch = worktree.branch;
   const [tracks, setTracks] = useState<Tracks | null>(null);
   const [loading, setLoading] = useState(true);
@@ -29,17 +49,21 @@ export default function TracksBoard({ worktree }: { worktree: WorktreeInfo }) {
   const loadedOnce = useRef(false);
 
   // Stable per-branch reader, so the detail views' effects don't re-fire.
-  const fetchFile = useCallback((path: string) => fetchTrackFile(branch, path), [branch]);
+  const fetchFile = useCallback(
+    (path: string) => client.fetchTrackFile(branch, path),
+    [branch, client],
+  );
   const saveFile = useCallback(
     (path: string, expectedHash: string, content: string) =>
-      saveTrackFile(branch, path, expectedHash, content),
-    [branch],
+      client.saveTrackFile(branch, path, expectedHash, content),
+    [branch, client],
   );
 
   const load = useCallback(
     (initial: boolean) => {
       if (initial) setLoading(true);
-      fetchTracks(branch)
+      client
+        .fetchTracks(branch)
         .then((res) => {
           setTracks(res);
           setError("");
@@ -53,7 +77,7 @@ export default function TracksBoard({ worktree }: { worktree: WorktreeInfo }) {
           if (initial) setLoading(false);
         });
     },
-    [branch],
+    [branch, client],
   );
 
   useEffect(() => {

@@ -85,7 +85,7 @@ function mapAgentStatus(status: string): string {
   }
 }
 
-function mapWorktree(snapshot: ProjectWorktreeSnapshot): WorktreeInfo {
+export function mapWorktree(snapshot: ProjectWorktreeSnapshot): WorktreeInfo {
   return {
     branch: snapshot.branch,
     kind: snapshot.kind,
@@ -510,13 +510,14 @@ export function subscribeNotifications(
 export async function uploadFiles(
   worktree: string,
   files: File[],
+  base: string = apiBase,
 ): Promise<FileUploadResult> {
   const form = new FormData();
   for (const file of files) {
     form.append("files", file);
   }
   const res = await fetch(
-    `${apiBase}/api/worktrees/${encodeURIComponent(worktree)}/upload`,
+    `${base}/api/worktrees/${encodeURIComponent(worktree)}/upload`,
     {
       method: "POST",
       body: form,

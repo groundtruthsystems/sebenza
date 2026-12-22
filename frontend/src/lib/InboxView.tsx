@@ -76,6 +76,8 @@ interface Summary {
   /** Requests a worktree agent is waiting on the operator for. */
   openRequestCount?: number;
   isRaw: boolean;
+  /** Set while the item is a closed solution. */
+  closedAt?: string;
 }
 
 type PageTab = "notes" | "graph" | "coordinator" | "design";
@@ -815,6 +817,14 @@ export default function InboxView() {
                     <span className="font-medium truncate">
                       {d.isRaw ? "(unparseable)" : d.title || "(untitled)"}
                     </span>
+                    {d.closedAt && (
+                      <span
+                        className="ml-auto shrink-0 rounded border border-edge px-1 text-[10px] text-muted"
+                        title="Closed as complete; open it from Archived solutions"
+                      >
+                        Closed
+                      </span>
+                    )}
                     {(d.openRequestCount ?? 0) > 0 && (
                       <span
                         className="ml-auto shrink-0 rounded-full bg-danger px-1.5 text-[10px] font-semibold text-white"
