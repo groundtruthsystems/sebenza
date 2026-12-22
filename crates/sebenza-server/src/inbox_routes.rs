@@ -3944,9 +3944,9 @@ mod tests {
     /// server calls confirm or redeliver.
     #[test]
     fn only_confirm_and_redeliver_routes_reach_delivery() {
-        let server = include_str!("server.rs");
+        let server = include_str!("route_table.rs");
         let mut routes: Vec<(String, Vec<String>)> = Vec::new();
-        for chunk in server.split(".route(").skip(1) {
+        for chunk in server.split("\n        r(").skip(1) {
             let Some(start) = chunk.find('"') else {
                 continue;
             };
@@ -3992,7 +3992,8 @@ mod tests {
             }
         }
         for (name, other) in [
-            ("server.rs", server),
+            ("route_table.rs", server),
+            ("server.rs", include_str!("server.rs")),
             ("inbox_runner.rs", include_str!("inbox_runner.rs")),
             ("main.rs", include_str!("main.rs")),
             (

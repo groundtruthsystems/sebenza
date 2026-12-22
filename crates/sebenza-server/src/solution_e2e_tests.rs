@@ -2101,15 +2101,23 @@ async fn turns_on_one_thread_are_serialised() {
 // TS-49 (routes): the chat API is exactly a thread GET and a message POST.
 #[test]
 fn the_chat_api_has_no_mutation_route() {
-    let src = include_str!("server.rs");
-    let chat: Vec<&str> = src
-        .lines()
-        .filter(|l| l.contains("\"/api/") && l.contains("/chat"))
+    let chat: Vec<(String, &str)> = crate::server::route_table::specs()
+        .into_iter()
+        .filter(|r| r.path.contains("/chat"))
+        .map(|r| (r.method.to_string(), r.path))
         .collect();
-    assert_eq!(chat.len(), 2, "{chat:?}");
-    assert!(chat[0].trim().ends_with("/chat\","));
-    assert!(chat[1].trim().ends_with("/chat/messages\","));
-    let handlers: Vec<&str> = src
+    assert_eq!(
+        chat,
+        [
+            ("GET".to_string(), "/api/inbox/{id}/handover/{project}/chat"),
+            (
+                "POST".to_string(),
+                "/api/inbox/{id}/handover/{project}/chat/messages"
+            ),
+        ]
+    );
+    let table = include_str!("route_table.rs");
+    let handlers: Vec<&str> = table
         .lines()
         .filter(|l| l.contains("get_chat") || l.contains("post_chat_message"))
         .collect();
