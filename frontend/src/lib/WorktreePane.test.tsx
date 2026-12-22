@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import WorktreePane from "./WorktreePane";
+import WorktreePane, { PANE_POLL_MS } from "./WorktreePane";
 import type { ProjectClient } from "./projectClient";
 import type { WorktreeInfo } from "./types";
 
@@ -71,7 +71,7 @@ describe("WorktreePane", () => {
     expect(await screen.findByTestId("terminal")).toHaveTextContent("/acme factory/acme-1");
   });
 
-  // TS-22: with no tmux session the pane offers Open Session.
+  // TS-21: with no tmux session the pane offers Open Session.
   it("offers Open Session when no session runs", async () => {
     const c = client([wt({ mux: "" })]);
     render(<WorktreePane client={c} branch="factory/acme-1" />);
@@ -90,4 +90,46 @@ describe("WorktreePane", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Tracks/ }));
     expect(screen.getByText("tracks board")).toBeInTheDocument();
   });
+
+  // TS-21: Open Session, then the next read shows a session and the pane
+  // attaches a terminal.
+  it("attaches a terminal once Open Session has started one", async () => {
+    const c = client([]);
+    vi.mocked(c.fetchWorktrees)
+      .mockResolvedValueOnce([wt({ mux: "" })])
+      .mockResolvedValue([wt({ mux: "\u2713" })]);
+    render(<WorktreePane client={c} branch="factory/acme-1" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Open Session" }));
+    expect(c.openWorktree).toHaveBeenCalledWith("factory/acme-1");
+    expect(await screen.findByTestId("terminal")).toHaveTextContent("/acme factory/acme-1");
+  });
+
+  // TS-25: a slow project never stacks polls, and a hidden tab sends none.
+  it("polls only while visible and never while a read is pending", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let release!: (v: WorktreeInfo[]) => void;
+      const c = client([wt()]);
+      render(<WorktreePane client={c} branch="factory/acme-1" />);
+      await screen.findByTestId("terminal");
+      expect(c.fetchWorktrees).toHaveBeenCalledTimes(1);
+
+      vi.mocked(c.fetchWorktrees).mockImplementation(
+        () => new Promise<WorktreeInfo[]>((r) => (release = r)),
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(PANE_POLL_MS));
+      expect(c.fetchWorktrees).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(PANE_POLL_MS * 3));
+      expect(c.fetchWorktrees).toHaveBeenCalledTimes(2);
+      await act(async () => release([wt()]));
+
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      await act(async () => vi.advanceTimersByTimeAsync(PANE_POLL_MS * 3));
+      expect(c.fetchWorktrees).toHaveBeenCalledTimes(2);
+      visibility.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+

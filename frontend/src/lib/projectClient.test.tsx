@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProjectClient } from "./projectClient";
 
-// TS-21 / A-R2: every call a pane makes goes to the project it is bound to,
+// TS-22 / A-R2: every call a pane makes goes to the project it is bound to,
 // even when two projects share a branch name.
 describe("createProjectClient", () => {
   afterEach(() => vi.unstubAllGlobals());

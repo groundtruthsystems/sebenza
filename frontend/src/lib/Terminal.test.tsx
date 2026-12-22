@@ -59,6 +59,14 @@ const { MockFitAddon, MockTerminal } = vi.hoisted(() => {
 
 vi.mock("@xterm/xterm", () => ({ Terminal: MockTerminal }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: MockFitAddon }));
+const { uploadFiles } = vi.hoisted(() => ({
+  uploadFiles: vi.fn(async () => ({ files: [{ path: "/tmp/a.png" }] })),
+}));
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api")>()),
+  uploadFiles,
+}));
+
 vi.mock("@xterm/addon-web-links", () => ({
   WebLinksAddon: class MockWebLinksAddon {},
 }));
@@ -135,6 +143,31 @@ describe("Terminal reconnect", () => {
   afterEach(() => {
     cleanup();
     documentHidden = false;
+  });
+
+  // TS-22: a pane bound to another project connects and uploads through
+  // that project's base, not the dashboard's.
+  it("uses its project's base for the socket and uploads", async () => {
+    const { container } = render(
+      <Terminal worktree="factory/x" base="/acme" terminalTheme={getTheme("github-dark").terminal} />,
+    );
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(new URL(MockWebSocket.instances[0]!.url).pathname).toBe("/acme/ws/factory%2Fx");
+    const file = new File(["png"], "a.png", { type: "image/png" });
+    fireEvent.drop(container.firstElementChild!, {
+      dataTransfer: { files: [file], types: ["Files"], getData: () => "" },
+    });
+    await vi.waitFor(() => expect(uploadFiles).toHaveBeenCalledWith("factory/x", [file], "/acme"));
+  });
+
+  // TS-23: unmounting (another worktree picked) closes the socket.
+  it("closes its socket when unmounted", () => {
+    const { unmount } = render(
+      <Terminal worktree="factory/x" terminalTheme={getTheme("github-dark").terminal} />,
+    );
+    const socket = MockWebSocket.instances[0]!;
+    unmount();
+    expect(socket.readyState).toBe(MockWebSocket.CLOSED);
   });
 
   it("reconnects immediately after a visible-tab socket close", () => {
