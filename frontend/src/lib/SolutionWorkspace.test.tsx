@@ -31,7 +31,10 @@ vi.mock("./WorktreePane", () => ({
 vi.mock("./projectClient", () => ({
   createProjectClient: vi.fn((base: string) => ({ base })),
 }));
-vi.mock("./api", () => ({ fetchInboxDraft: vi.fn(async () => ({ notes: [], listHash: "" })) }));
+vi.mock("./api", () => ({
+  fetchInboxDraft: vi.fn(async () => ({ notes: [], listHash: "" })),
+  fetchProjects: vi.fn(async () => []),
+}));
 vi.mock("./solutionApi", async () => {
   class ApiRefusal extends Error {
     constructor(

@@ -18,7 +18,7 @@ import InboxActivity from "./InboxActivity";
 import WorktreePane from "./WorktreePane";
 import SolutionCloseDialog from "./SolutionCloseDialog";
 import { createProjectClient } from "./projectClient";
-import { fetchInboxDraft } from "./api";
+import { fetchInboxDraft, fetchProjects } from "./api";
 import {
   fetchSolutionWorkspace,
   fetchSolutions,
@@ -80,9 +80,21 @@ export default function SolutionsPage() {
     setRoute(parseSolutionRoute(window.location));
   }, []);
 
+  // As in the inbox: Worktrees points at the first registered project.
+  const [projectBase, setProjectBase] = useState("");
+  useEffect(() => {
+    void fetchProjects()
+      .then((list) => setProjectBase(list[0]?.prefix ? `/${list[0].prefix}` : ""))
+      .catch(() => setProjectBase(""));
+  }, []);
+
   return (
-    <div className="h-dvh flex bg-app text-primary">
-      <NavRail active="solutions" activeSolutionId={route.id ?? undefined} />
+    <div className="h-dvh flex bg-surface text-primary">
+      <NavRail
+        active="solutions"
+        projectBase={projectBase}
+        activeSolutionId={route.id ?? undefined}
+      />
       <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
         {route.id ? (
           <SolutionWorkspace
@@ -178,7 +190,7 @@ function SolutionWorkspace({
         )}
       </header>
       {closed && (
-        <div role="note" className="px-4 py-1.5 text-xs border-b border-edge bg-app text-muted">
+        <div role="note" className="px-4 py-1.5 text-xs border-b border-edge bg-surface text-muted">
           Archived and read-only: edits, agent work and terminals are unavailable until it is reopened.
           {view.closure!.note && <span className="block text-primary mt-0.5">“{view.closure!.note}”</span>}
         </div>
@@ -358,9 +370,15 @@ function EntryView({
 }
 
 function StateBadge({ state, agent }: { state: WorkspaceEntryState; agent: string | null }) {
-  const label = state === "live" ? (agent ?? "live") : state;
+  // "closed" from the agent means no session is open, not that the solution
+  // is closed; on this page that would read as the latter.
+  const label = state === "live" && agent && agent !== "closed" ? agent : state;
   return (
-    <span className={`ws-state ws-state-${state}`} data-state={state}>
+    <span
+      className={`ws-state ws-state-${state}`}
+      data-state={state}
+      title={agent ? `Agent: ${agent}` : undefined}
+    >
       {label.replace("_", " ")}
     </span>
   );
@@ -429,7 +447,7 @@ function SideLink({
       onClick={onClick}
       aria-current={active ? "page" : undefined}
       className={`w-full flex items-center gap-2 px-4 py-1 text-left text-sm cursor-pointer border-none bg-transparent ${
-        active ? "bg-hover text-primary" : "text-secondary hover:bg-hover"
+        active ? "bg-hover text-primary" : "text-muted hover:bg-hover"
       }`}
     >
       {children}
