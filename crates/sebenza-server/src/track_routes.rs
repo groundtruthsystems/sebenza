@@ -547,7 +547,7 @@ mod tests {
         ),
     ];
 
-    const ROUTER: &str = include_str!("server.rs");
+    const ROUTER: &str = include_str!("route_table.rs");
     const CONTRACT: &str = include_str!("../../../frontend/src/lib/api-contract/contract.ts");
     const API: &str = include_str!("../../../frontend/src/lib/api.ts");
     const CLI: [&str; 2] = [

@@ -85,7 +85,7 @@ function mapAgentStatus(status: string): string {
   }
 }
 
-function mapWorktree(snapshot: ProjectWorktreeSnapshot): WorktreeInfo {
+export function mapWorktree(snapshot: ProjectWorktreeSnapshot): WorktreeInfo {
   return {
     branch: snapshot.branch,
     kind: snapshot.kind,
@@ -510,13 +510,14 @@ export function subscribeNotifications(
 export async function uploadFiles(
   worktree: string,
   files: File[],
+  base: string = apiBase,
 ): Promise<FileUploadResult> {
   const form = new FormData();
   for (const file of files) {
     form.append("files", file);
   }
   const res = await fetch(
-    `${apiBase}/api/worktrees/${encodeURIComponent(worktree)}/upload`,
+    `${base}/api/worktrees/${encodeURIComponent(worktree)}/upload`,
     {
       method: "POST",
       body: form,
@@ -1080,11 +1081,20 @@ export async function requestInboxDraftHelp(
 }
 
 /** Tombstone a comment, request, proposal or advice body; reads mask it. */
-export async function redactInboxComment(id: string, eventId: string) {
+/** Redact a comment. On a closed solution only the operator may
+ *  (`options.operator`); with no operator session this throws
+ *  {@link OperatorRequired} rather than sending the control token. */
+export async function redactInboxComment(
+  id: string,
+  eventId: string,
+  options?: { operator?: boolean },
+) {
+  const headers = options?.operator ? await operatorHeaders() : inboxAuthHeaders();
+  if (options?.operator && !headers.authorization) throw new OperatorRequired();
   return hubApi.redactInboxComment({
     params: { id, eventId },
     body: {},
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: headers,
   });
 }
 

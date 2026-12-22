@@ -32,6 +32,7 @@ export default function CoordinatorTab({
   onStale,
   api = solutionApi,
   pollMs = POLL_MS,
+  readOnly = false,
 }: {
   draftId: string;
   notes: InboxNote[];
@@ -41,6 +42,8 @@ export default function CoordinatorTab({
   onStale: () => void;
   api?: SolutionApi;
   pollMs?: number;
+  /** A closed solution: notes and the transcript read; no turn, no apply. */
+  readOnly?: boolean;
 }) {
   const [entries, setEntries] = useState<TranscriptEntry[]>([]);
   const [running, setRunning] = useState(false);
@@ -103,14 +106,16 @@ export default function CoordinatorTab({
   return (
     <div className="flex-1 min-h-0 flex">
       <div className="w-1/2 min-w-0 border-r border-edge flex flex-col">
-        <NotesPanel
-          draftId={draftId}
-          notes={notes}
-          listHash={listHash}
-          onchange={onNotesChanged}
-          onstale={onStale}
-          coordinatorNotes={coordinatorNotes}
-        />
+        <fieldset disabled={readOnly} className="contents">
+          <NotesPanel
+            draftId={draftId}
+            notes={notes}
+            listHash={listHash}
+            onchange={onNotesChanged}
+            onstale={onStale}
+            coordinatorNotes={coordinatorNotes}
+          />
+        </fieldset>
       </div>
       <section aria-label="Coordinator chat" className="w-1/2 min-w-0 flex flex-col">
         <ol className="flex-1 min-h-0 overflow-y-auto list-none m-0 p-3 flex flex-col gap-2">
@@ -137,6 +142,7 @@ export default function CoordinatorTab({
                       Proposed {p.type} note: {p.title}
                     </div>
                     <ProposalBody proposal={p} />
+                    {!readOnly && (
                     <button
                       type="button"
                       className="mt-1 px-2 py-0.5 rounded border border-edge hover:border-accent"
@@ -145,6 +151,7 @@ export default function CoordinatorTab({
                     >
                       {applied.has(`${e.turnId}:${idx}`) ? "Applied" : "Apply"}
                     </button>
+                    )}
                   </div>
                 ))}
               </li>
@@ -164,6 +171,7 @@ export default function CoordinatorTab({
             {error}
           </p>
         )}
+        {!readOnly && (
         <form
           className="border-t border-edge p-2 flex gap-2"
           onSubmit={(ev) => {
@@ -181,6 +189,7 @@ export default function CoordinatorTab({
             Send
           </button>
         </form>
+        )}
       </section>
     </div>
   );

@@ -15,18 +15,28 @@ import {
   ValidateDiagramRequestSchema,
 } from "./schemas";
 
-const SERVER = readFileSync(
-  resolve(process.cwd(), "../crates/sebenza-server/src/server.rs"),
-  "utf8",
-);
+const read = (file: string) => {
+  try {
+    return readFileSync(resolve(process.cwd(), "../crates/sebenza-server/src", file), "utf8");
+  } catch {
+    return "";
+  }
+};
+const SERVER = read("server.rs");
+// The daemon's routes moved into one enumerable table, as `r(METHOD, "path", ...)`.
+const TABLE = read("route_table.rs");
 
 /** The axum path of `route`, written the way ts-rest writes it. */
 const tsRestPath = (axum: string) => axum.replace(/\{(\w+)\}/g, ":$1");
 
 /** `[method, path]` for each handler the server mounts on `path`. */
 function serverRoutes(path: string): [string, string][] {
+  const table = [...TABLE.matchAll(/\br\(\s*(GET|POST|PUT|PATCH|DELETE),\s*"([^"]+)"/g)]
+    .filter((m) => m[2] === path)
+    .map((m): [string, string] => [m[1], tsRestPath(path)]);
+  if (table.length) return table;
   const at = SERVER.indexOf(`"${path}"`);
-  expect(at, `server.rs mounts ${path}`).toBeGreaterThan(-1);
+  expect(at, `the server mounts ${path}`).toBeGreaterThan(-1);
   const block = SERVER.slice(at, SERVER.indexOf(".route(", at));
   return [...block.matchAll(/\b(get|post|put|delete)\(crate::inbox_routes::/g)].map((m) => [
     m[1].toUpperCase(),

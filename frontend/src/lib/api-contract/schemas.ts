@@ -8,6 +8,8 @@ const BooleanLikeSchema = z.union([
 
 export const ErrorResponseSchema = z.object({
   error: z.string(),
+  /** Set on refusals a caller branches on (`busy`, `solution_closed`, …). */
+  code: z.string().optional(),
 });
 
 export const OkResponseSchema = z.object({
@@ -1014,6 +1016,8 @@ export const InboxDraftSummarySchema = z.object({
   /** Requests a worktree agent is waiting on the operator for. */
   openRequestCount: z.number().int().nonnegative().default(0),
   isRaw: z.boolean(),
+  /** Set while the item is a closed solution; it then counts no requests. */
+  closedAt: z.string().optional(),
 });
 
 /** Inbox-wide counts for the navigation badge. */

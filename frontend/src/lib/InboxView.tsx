@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   convertInboxDraft,
   fetchConversionJob,
@@ -8,9 +8,7 @@ import {
   fetchInboxDrafts,
   loadInboxControlToken,
   patchInboxDraft,
-  saveInboxDraftBody,
   setInboxPriority,
-  connectInboxAgentStream,
   fetchInboxAgentJob,
   requestInboxDraftHelp,
   updateInboxNote,
@@ -42,7 +40,9 @@ import {
 import Toggle from "./Toggle";
 import ConvertDraftDialog, { type ConvertTarget } from "./ConvertDraftDialog";
 import { fetchProjects } from "./api";
-import { createDebouncer, saveDraftBody, type DraftLike } from "./inbox-editor";
+import { saveDraftBody, type DraftLike } from "./inbox-editor";
+import { CLOSED_STATUS, draftSaveDeps, useDraftEditor, useInboxAgentJobs } from "./useInboxItem";
+import { ApiResponseError } from "./api-contract/client";
 import type { ProjectSummary } from "./types";
 import PriorityControl, { PriorityBadge } from "./InboxPriority";
 import {
@@ -51,8 +51,6 @@ import {
   type Priority,
   type PrioritySource,
 } from "./inbox-collab";
-
-const AUTOSAVE_MS = 800;
 
 type DraftStatus = "Draft" | "Promoted" | "Dropped";
 
@@ -76,6 +74,8 @@ interface Summary {
   /** Requests a worktree agent is waiting on the operator for. */
   openRequestCount?: number;
   isRaw: boolean;
+  /** Set while the item is a closed solution. */
+  closedAt?: string;
 }
 
 type PageTab = "notes" | "graph" | "coordinator" | "design";
@@ -135,13 +135,9 @@ export default function InboxView() {
   const [drafts, setDrafts] = useState<Summary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [body, setBody] = useState("");
   const [search, setSearch] = useState("");
   const [includeDropped, setIncludeDropped] = useState(false);
   const [status, setStatus] = useState("");
-  const [conflict, setConflict] = useState<{ theirs: string; theirHash: string } | null>(
-    null,
-  );
 
   // The rail's project-scoped destinations need a project to point at; with
   // none registered they are hidden rather than linking nowhere.
@@ -153,14 +149,12 @@ export default function InboxView() {
   const [advisories, setAdvisories] = useState<string[]>([]);
   const [showNewDialog, setShowNewDialog] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [dropRefused, setDropRefused] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
 
-  /** The newest agent-job frame for the open item. */
-  const [lastJob, setLastJob] = useState<InboxAgentJob | null>(null);
-  const [streamDown, setStreamDown] = useState(false);
 
   // Draft help: the job we are waiting on, its result, and — when the body
   // moved underneath it — the merge the operator must resolve.
@@ -175,8 +169,6 @@ export default function InboxView() {
   const [helpError, setHelpError] = useState("");
   const [helpProposal, setHelpProposal] = useState<InboxDraftHelpOutput | null>(null);
   const helpJobRef = useRef<string | null>(null);
-  /** Finished jobs seen on the stream, in case one lands before its id. */
-  const finishedJobs = useRef(new Map<string, InboxAgentJob>());
   const [merge, setMerge] = useState<{
     theirs: string;
     label: string;
@@ -186,8 +178,6 @@ export default function InboxView() {
   } | null>(null);
   const [mergeSaving, setMergeSaving] = useState(false);
 
-  const loadedRef = useRef<DraftLike>({ body: "", bodyHash: "" });
-  const debouncer = useMemo(() => createDebouncer(AUTOSAVE_MS), []);
 
   const route = useInboxRoute();
   const listRef = useRef<HTMLUListElement>(null);
@@ -230,30 +220,14 @@ export default function InboxView() {
       });
   }, []);
 
-  useEffect(() => () => debouncer.cancel(), [debouncer]);
+  const editor = useDraftEditor({ id: selectedId, setStatus, onSaved: () => void refresh() });
+  const { body, setBody, conflict, setConflict, loadedRef, debouncer } = editor;
+  const { persist, onBodyChange, takeTheirs, keepMine } = editor;
 
   // Follow the open item's system-agent jobs: triage results refresh the
   // requests, a draft-help result fills the proposal.
   const parsedId = draft && !draft.raw ? draft.id : null;
-  useEffect(() => {
-    if (!parsedId) return;
-    setLastJob(null);
-    setStreamDown(false);
-    finishedJobs.current.clear();
-    return connectInboxAgentStream(parsedId, {
-      onJob: (job) => {
-        if (job.status === "succeeded" || job.status === "failed") {
-          finishedJobs.current.set(job.jobId, job);
-        }
-        setLastJob(job);
-      },
-      onError: (message) => {
-        setStatus(message);
-        setStreamDown(true);
-      },
-      onClose: () => setStreamDown(true),
-    });
-  }, [parsedId]);
+  const { lastJob, streamDown, finishedJobs } = useInboxAgentJobs(parsedId, setStatus);
 
   /** Settle the pending draft-help job from a finished frame. */
   const settleHelp = useCallback((job: InboxAgentJob) => {
@@ -302,6 +276,7 @@ export default function InboxView() {
 
   const open = useCallback(async (id: string) => {
     debouncer.cancel();
+    setDropRefused(false);
     setConflict(null);
     setMerge(null);
     setHelpProposal(null);
@@ -312,13 +287,14 @@ export default function InboxView() {
     try {
       const d = (await fetchInboxDraft(id)) as Draft;
       setDraft(d);
-      setBody(d.body);
-      loadedRef.current = { body: d.body, bodyHash: d.bodyHash };
+      editor.load(d);
       setStatus("");
     } catch (err) {
       setStatus((err as Error).message);
     }
-  }, [debouncer]);
+    // `editor.load` is stable; `editor` itself is a new object every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncer, setConflict]);
 
   useEffect(() => {
     setOriginProvider(() => ({
@@ -367,14 +343,18 @@ export default function InboxView() {
     try {
       const d = (await fetchInboxDraft(selectedId)) as Draft;
       setDraft(d);
-      setBody(d.body);
-      loadedRef.current = { body: d.body, bodyHash: d.bodyHash };
+      editor.load(d);
     } catch (err) {
       setStatus((err as Error).message);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
   const activeTab: PageTab = tabsFor(draft).includes(pageTab) ? pageTab : tabsFor(draft)[0];
+
+  // Closed per the list, or found closed by a save from this (stale) tab.
+  const itemClosed =
+    !!draft && (editor.closed || !!drafts.find((d) => d.id === draft.id)?.closedAt);
 
   // The coordinator badge needs the solution fold; notes never fetch it.
   useEffect(() => {
@@ -407,46 +387,6 @@ export default function InboxView() {
     if (item) void open(item);
   }, [open]);
 
-  /** The hash-gated PUT, for autosave, draft help and merges alike. */
-  const saveDeps = useCallback(
-    (id: string) => ({
-      save: async (expectedHash: string, b: string) => {
-        const saved = (await saveInboxDraftBody(id, expectedHash, b)) as Draft;
-        return { bodyHash: saved.bodyHash };
-      },
-      reload: async () => (await fetchInboxDraft(id)) as Draft,
-    }),
-    [],
-  );
-
-  const persist = useCallback(
-    async (next: string) => {
-      if (!selectedId) return;
-      const outcome = await saveDraftBody(
-        saveDeps(selectedId),
-        loadedRef.current,
-        next,
-      );
-      switch (outcome.kind) {
-        case "saved":
-          loadedRef.current = { body: next, bodyHash: outcome.bodyHash };
-          setStatus("Saved");
-          void refresh();
-          break;
-        case "unchanged":
-          break;
-        case "conflict":
-          setConflict({ theirs: outcome.theirs, theirHash: outcome.theirHash });
-          setStatus("This draft changed on disk.");
-          break;
-        case "error":
-          setStatus(outcome.message);
-          break;
-      }
-    },
-    [selectedId, refresh, saveDeps],
-  );
-
   const requestHelp = async (instruction: string) => {
     if (!draft) return;
     setHelpPending(true);
@@ -468,7 +408,7 @@ export default function InboxView() {
   /** Write `next` against `base`; a 409 (re)opens the merge. */
   const applyBody = async (base: DraftLike, next: string, mine: string) => {
     if (!selectedId) return;
-    const outcome = await saveDraftBody(saveDeps(selectedId), base, next);
+    const outcome = await saveDraftBody(draftSaveDeps(selectedId), base, next);
     switch (outcome.kind) {
       case "saved":
       case "unchanged": {
@@ -482,6 +422,9 @@ export default function InboxView() {
         void refresh();
         break;
       }
+      case "closed":
+        setStatus(CLOSED_STATUS);
+        break;
       case "conflict":
         setMerge({
           theirs: outcome.theirs,
@@ -536,29 +479,6 @@ export default function InboxView() {
     } finally {
       setMergeSaving(false);
     }
-  };
-
-  const onBodyChange = (next: string) => {
-    setBody(next);
-    setStatus("");
-    debouncer.schedule(() => void persist(next));
-  };
-
-  const takeTheirs = () => {
-    if (!conflict) return;
-    setBody(conflict.theirs);
-    loadedRef.current = { body: conflict.theirs, bodyHash: conflict.theirHash };
-    setConflict(null);
-    setStatus("Reloaded from disk.");
-  };
-
-  const keepMine = async () => {
-    if (!conflict || !selectedId) return;
-    // Adopt their hash, then write our body over it. Only the body moves —
-    // the conversion history in frontmatter is the server's to keep.
-    loadedRef.current = { body: conflict.theirs, bodyHash: conflict.theirHash };
-    setConflict(null);
-    await persist(body);
   };
 
   const onCreate = async (title: string) => {
@@ -665,12 +585,15 @@ export default function InboxView() {
 
   const onDrop = async () => {
     if (!draft) return;
+    setDropRefused(false);
     try {
       await patchInboxDraft(draft.id, { status: "Dropped" });
       await refresh();
       await open(draft.id);
     } catch (err) {
-      setStatus((err as Error).message);
+      // An accepted solution is closed, never dropped: point at Close.
+      if (err instanceof ApiResponseError && err.code === "use_close") setDropRefused(true);
+      else setStatus((err as Error).message);
     }
   };
 
@@ -815,6 +738,14 @@ export default function InboxView() {
                     <span className="font-medium truncate">
                       {d.isRaw ? "(unparseable)" : d.title || "(untitled)"}
                     </span>
+                    {d.closedAt && (
+                      <span
+                        className="ml-auto shrink-0 rounded border border-edge px-1 text-[10px] text-muted"
+                        title="Closed as complete; open it from Archived solutions"
+                      >
+                        Closed
+                      </span>
+                    )}
                     {(d.openRequestCount ?? 0) > 0 && (
                       <span
                         className="ml-auto shrink-0 rounded-full bg-danger px-1.5 text-[10px] font-semibold text-white"
@@ -903,37 +834,41 @@ export default function InboxView() {
               >
                 Full screen
               </Btn>
-              <Btn
-                variant={showHelp ? "accent-outline" : "default"}
-                onClick={() => setShowHelp((v) => !v)}
-                aria-pressed={showHelp}
-              >
-                Draft help
-              </Btn>
-              <PriorityControl
-                priority={draft.priority ?? "P2"}
-                source={draft.prioritySource ?? "agent"}
-                onchange={(p) => void onPriority(p)}
-              />
-              <Btn
-                variant="accent-outline"
-                onClick={() => {
-                  setConvertError("");
-                  setShowConvert(true);
-                }}
-              >
-                Convert
-              </Btn>
-              <Btn onClick={() => void onDrop()}>Drop</Btn>
-              <Btn
-                variant="danger-outline"
-                onClick={() => {
-                  setDeleteError("");
-                  setConfirmDelete(true);
-                }}
-              >
-                Delete
-              </Btn>
+              {!itemClosed && (
+                <>
+                  <Btn
+                    variant={showHelp ? "accent-outline" : "default"}
+                    onClick={() => setShowHelp((v) => !v)}
+                    aria-pressed={showHelp}
+                  >
+                    Draft help
+                  </Btn>
+                  <PriorityControl
+                    priority={draft.priority ?? "P2"}
+                    source={draft.prioritySource ?? "agent"}
+                    onchange={(p) => void onPriority(p)}
+                  />
+                  <Btn
+                    variant="accent-outline"
+                    onClick={() => {
+                      setConvertError("");
+                      setShowConvert(true);
+                    }}
+                  >
+                    Convert
+                  </Btn>
+                  <Btn onClick={() => void onDrop()}>Drop</Btn>
+                  <Btn
+                    variant="danger-outline"
+                    onClick={() => {
+                      setDeleteError("");
+                      setConfirmDelete(true);
+                    }}
+                  >
+                    Delete
+                  </Btn>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -985,6 +920,28 @@ export default function InboxView() {
           </div>
         )}
 
+        {draft && !draft.raw && itemClosed && (
+          <div
+            role="note"
+            aria-label="Closed solution"
+            className="px-4 py-2 text-xs border-b border-edge bg-sidebar text-muted"
+          >
+            Closed as complete: this solution is archived and read-only.{" "}
+            <a className="text-accent" href={`/inbox/solutions/${encodeURIComponent(draft.id)}`}>
+              Open its workspace
+            </a>{" "}
+            to read it or reopen it.
+          </div>
+        )}
+        {draft && dropRefused && (
+          <div role="alert" className="px-4 py-2 text-xs border-b border-warning bg-warning/10">
+            An accepted solution is not dropped: close it as complete instead.{" "}
+            <a className="text-accent" href={`/inbox/solutions/${encodeURIComponent(draft.id)}`}>
+              Open its workspace to close it
+            </a>
+          </div>
+        )}
+
         {draft && !draft.raw && (
           <>
             {conflict && (
@@ -1029,6 +986,7 @@ export default function InboxView() {
                   <GraphTab draftId={draft.id} />
                 ) : activeTab === "coordinator" ? (
                   <CoordinatorTab
+                    readOnly={itemClosed}
                     key={draft.id}
                     draftId={draft.id}
                     notes={draft.notes ?? []}
@@ -1038,7 +996,7 @@ export default function InboxView() {
                     onStale={() => void reloadDraft()}
                   />
                 ) : activeTab === "design" ? (
-                  <DesignTab key={draft.id} draftId={draft.id} />
+                  <DesignTab key={draft.id} draftId={draft.id} readOnly={itemClosed} />
                 ) : (
                   <>
                 <PhiNotice className="px-4 py-1 border-b border-edge bg-sidebar" />
@@ -1068,8 +1026,10 @@ export default function InboxView() {
                     oncancel={() => setMerge(null)}
                   />
                 )}
+                <fieldset disabled={itemClosed} className="contents">
                 {isDefaultOnly(draft.notes ?? []) ? (
                   <>
+                    {!itemClosed && (
                     <NoteAdder
                       draftId={draft.id}
                       listHash={draft.listHash ?? ""}
@@ -1082,6 +1042,7 @@ export default function InboxView() {
                         if (body !== loadedRef.current.body) await persist(body);
                       }}
                     />
+                    )}
                     <MarkdownEditor
                       value={body}
                       onChange={onBodyChange}
@@ -1103,6 +1064,7 @@ export default function InboxView() {
                     }}
                   />
                 )}
+                </fieldset>
                   </>
                 )}
               </div>
@@ -1111,6 +1073,7 @@ export default function InboxView() {
                 worktrees={worktreesOf(draft)}
                 lastJob={lastJob}
                 onchanged={onActivityChanged}
+                readOnly={itemClosed}
               />
             </div>
           </>

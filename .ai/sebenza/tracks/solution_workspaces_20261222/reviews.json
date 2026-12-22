@@ -1,0 +1,68 @@
+{
+  "rounds": [
+    {
+      "level": "design",
+      "round": 1,
+      "of": 3,
+      "verdict": "changes",
+      "findings": [
+        {
+          "id": "F-1",
+          "severity": "major",
+          "title": "No CLI equivalent for the workspace view or the archived list"
+        },
+        {
+          "id": "F-2",
+          "severity": "major",
+          "title": "Dropping an accepted solution skips closure and the archive"
+        },
+        {
+          "id": "F-3",
+          "severity": "minor",
+          "title": "Open security question on the workspace route payload"
+        },
+        {
+          "id": "F-4",
+          "severity": "minor",
+          "title": "The Graph page is dropped from the solution pages without a recorded decision"
+        },
+        {
+          "id": "F-5",
+          "severity": "minor",
+          "title": "Inconsistent account of which jobs block closing, and of how convert jobs appear"
+        },
+        {
+          "id": "F-6",
+          "severity": "minor",
+          "title": "An open question that the design has already decided"
+        }
+      ],
+      "independent": false,
+      "at": "2026-12-22T19:15:37Z"
+    },
+    {
+      "level": "design",
+      "round": 2,
+      "of": 3,
+      "verdict": "changes",
+      "findings": [
+        {
+          "id": "F-5",
+          "severity": "minor",
+          "title": "Convert-job visibility, pruning and recover() hint have no test scenario; TS-42 omits review jobs"
+        }
+      ],
+      "independent": false,
+      "at": "2026-12-22T19:17:15Z"
+    },
+    {
+      "level": "design",
+      "round": 3,
+      "of": 3,
+      "verdict": "agreed",
+      "findings": [],
+      "independent": false,
+      "at": "2026-12-22T19:17:43Z"
+    }
+  ]
+}

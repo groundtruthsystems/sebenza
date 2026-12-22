@@ -9,6 +9,8 @@ export type SaveOutcome =
   | { kind: "unchanged" }
   /** The file moved under us. `theirs` is what is on disk now. */
   | { kind: "conflict"; theirs: string; theirHash: string }
+  /** The item is a closed solution: nothing can be saved until it reopens. */
+  | { kind: "closed"; message: string }
   | { kind: "error"; message: string };
 
 export interface DraftLike {
@@ -23,8 +25,15 @@ export interface SaveDeps {
   reload: () => Promise<DraftLike>;
 }
 
+/** The 409 a closed solution answers with. It is not a conflict: reloading
+ *  and writing again would be refused the same way. */
+export function isSolutionClosed(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { code?: unknown }).code === "solution_closed";
+}
+
 /** A 409 from the body route, however the transport surfaces it. */
 export function isConflict(err: unknown): boolean {
+  if (isSolutionClosed(err)) return false;
   if (typeof err === "object" && err !== null) {
     const status = (err as { status?: number }).status;
     if (status === 409) return true;
@@ -49,6 +58,9 @@ export async function saveDraftBody(
     const { bodyHash } = await deps.save(loaded.bodyHash, body);
     return { kind: "saved", bodyHash };
   } catch (err) {
+    if (isSolutionClosed(err)) {
+      return { kind: "closed", message: (err as Error).message };
+    }
     if (!isConflict(err)) {
       return { kind: "error", message: (err as Error)?.message ?? String(err) };
     }

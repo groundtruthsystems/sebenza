@@ -6,6 +6,7 @@
 
 use crate::domain::inbox_events::{
     AgentSession, AuthorKind, INBOX_EVENT_SCHEMA_VERSION, InboxEvent, InboxEventKind,
+    freeze_allows, is_closed,
 };
 use crate::domain::model::{
     DraftStatus, FileRevision, INBOX_DRAFT_SCHEMA_VERSION, InboxDraft, InboxDraftFrontmatter,
@@ -75,6 +76,9 @@ pub enum InboxStoreError {
     },
     #[error("invalid solution document name {0:?}")]
     InvalidDocName(String),
+    /// The item is a closed solution: reopen it first (FR-19).
+    #[error("solution {0} is closed")]
+    SolutionClosed(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -362,6 +366,37 @@ impl InboxStore {
         f()
     }
 
+    /// Refuse a write to a closed solution. Item-locked writers call it under
+    /// the item lock; close appends under the same lock, so the two cannot
+    /// interleave (lock order: item, then log).
+    fn ensure_open(&self, id: &str) -> Result<(), InboxStoreError> {
+        if is_closed(&self.read_events(id)?) {
+            return Err(InboxStoreError::SolutionClosed(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// The shared closed check for every append entry point, run under the
+    /// log lock: default-deny, with [`freeze_allows`] as the only exemptions.
+    fn ensure_append_allowed(
+        &self,
+        id: &str,
+        kind: &InboxEventKind,
+        events: Option<&[InboxEvent]>,
+    ) -> Result<(), InboxStoreError> {
+        if freeze_allows(kind) {
+            return Ok(());
+        }
+        let closed = match events {
+            Some(e) => is_closed(e),
+            None => is_closed(&self.read_events(id)?),
+        };
+        if closed {
+            return Err(InboxStoreError::SolutionClosed(id.to_string()));
+        }
+        Ok(())
+    }
+
     fn write_owner_only(path: &Path, contents: &str) -> Result<(), InboxStoreError> {
         let mut f = fs::OpenOptions::new()
             .write(true)
@@ -445,6 +480,7 @@ impl InboxStore {
         f: impl FnOnce(&mut Vec<InboxNote>) -> Result<T, InboxStoreError>,
     ) -> Result<(T, Vec<InboxNote>), InboxStoreError> {
         self.locked(id, || {
+            self.ensure_open(id)?;
             let mut draft = self.require_writable(id)?;
             let before = parse_notes(&draft.body, NOTES_SCHEMA_VERSION);
             let mut notes = before.clone();
@@ -852,6 +888,7 @@ impl InboxStore {
         overrides: FactoryOverrides,
     ) -> Result<InboxDraft, InboxStoreError> {
         self.locked(id, || {
+            self.ensure_open(id)?;
             let mut draft = self.require_writable(id)?;
             draft.frontmatter.factory = (!overrides.is_empty()).then_some(overrides);
             stamp_version(&mut draft.frontmatter);
@@ -935,6 +972,7 @@ impl InboxStore {
         ctx: &NoteWriteCtx,
     ) -> Result<InboxDraft, InboxStoreError> {
         self.locked(id, || {
+            self.ensure_open(id)?;
             // The token is the hash of the body the client read, before any
             // v3 re-rendering this write might do.
             let on_disk = self.require_parsed(id)?.body;
@@ -1002,6 +1040,9 @@ impl InboxStore {
                 Err(e) => return Err(e.into()),
             }
         }
+        for chat in self.chat_files(Some(id))? {
+            fs::remove_file(chat)?;
+        }
         match fs::remove_file(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1021,6 +1062,9 @@ impl InboxStore {
         patch: FrontmatterPatch,
     ) -> Result<InboxDraft, InboxStoreError> {
         self.locked(id, || {
+            if patch.title.is_some() || patch.project.is_some() || patch.status.is_some() {
+                self.ensure_open(id)?;
+            }
             let mut draft = self.require_writable(id)?;
             apply_patch(&mut draft.frontmatter, author, patch);
             draft.frontmatter.updated_at = now_rfc3339();
@@ -1052,6 +1096,7 @@ impl InboxStore {
         caller: Option<String>,
     ) -> Result<Option<InboxEvent>, InboxStoreError> {
         self.locked(id, || {
+            self.ensure_open(id)?;
             let mut draft = self.require_writable(id)?;
             let fm = &mut draft.frontmatter;
             let from = fm.priority;
@@ -1109,6 +1154,7 @@ impl InboxStore {
         // O_APPEND plus a single write keeps each line whole.
         let lock = path_lock(&path);
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.ensure_append_allowed(id, &kind, None)?;
         self.append_unlocked(&path, author, parent_event_id, kind)
     }
 
@@ -1129,6 +1175,7 @@ impl InboxStore {
         let path = self.sidecar(id, "events.jsonl")?;
         let lock = path_lock(&path);
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        self.ensure_append_allowed(id, &kind, None)?;
         if let Some(key) = idempotency_key(&kind) {
             let existing = self
                 .read_events(id)?
@@ -1166,6 +1213,7 @@ impl InboxStore {
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let events = self.read_events(id)?;
         let kind = check(&events)?;
+        self.ensure_append_allowed(id, &kind, Some(&events))?;
         if let Some(key) = idempotency_key(&kind)
             && let Some(e) = events
                 .into_iter()
@@ -1262,7 +1310,8 @@ impl InboxStore {
 
     /// `<id>.chat.<slug>.jsonl`: one handover's chat thread (track
     /// sebenza_polishing). Kept outside the solution documents, so it is never
-    /// part of an approval hash or the review record, and never deleted.
+    /// part of an approval hash or the review record; it goes only with the
+    /// item (S-06).
     fn chat_path(&self, id: &str, slug: &str) -> Result<PathBuf, InboxStoreError> {
         let ok = !slug.is_empty()
             && slug.len() <= 64
@@ -1437,6 +1486,7 @@ impl InboxStore {
         check_doc_name(name)?;
         self.require_parsed(id)?;
         self.locked(id, || {
+            self.ensure_open(id)?;
             let dir = self.solution_dir(id)?;
             let path = dir.join(name);
             let current = fs::read_to_string(&path)
@@ -1524,8 +1574,36 @@ impl InboxStore {
                 removed.push(ent.path());
             }
         }
+        for chat in self.chat_files(None)? {
+            let owner = chat_owner(&chat).unwrap_or_default();
+            if !self.dir.join(format!("{owner}.md")).exists() {
+                fs::remove_file(&chat)?;
+                removed.push(chat);
+            }
+        }
         Ok(removed)
     }
+
+    /// Every `<id>.chat.<slug>.jsonl`, for one item or all of them.
+    fn chat_files(&self, item: Option<&str>) -> Result<Vec<PathBuf>, InboxStoreError> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        Ok(entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| chat_owner(p).is_some_and(|o| item.is_none_or(|i| i == o)))
+            .collect())
+    }
+}
+
+/// The item a chat thread file belongs to: `<ulid>.chat.<slug>.jsonl`.
+fn chat_owner(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let (id, rest) = name.split_once(".chat.")?;
+    (is_ulid(id) && rest.ends_with(".jsonl")).then(|| id.to_string())
 }
 
 /// A solution document name: `<name>.md` or `handover/<slug>.md`, lowercase
@@ -2365,6 +2443,121 @@ mod tests {
         assert_eq!(s.read_events(&d.id).unwrap().len(), 51);
     }
 
+    // TS-66 + TS-47 (store half): every append variant and item-locked write
+    // refuses a closed item; the allow-listed kinds and reopen still land.
+    #[test]
+    fn closed_items_refuse_every_write_path_but_the_allow_list() {
+        use crate::domain::solution::CredentialClass;
+        let s = store();
+        let d = s.create("T").unwrap();
+        let closed = InboxEventKind::SolutionClosed {
+            credential: CredentialClass::OperatorSession,
+            note: None,
+            warnings: vec![],
+        };
+        s.append_event(&d.id, EventAuthor::operator(), None, closed)
+            .unwrap();
+        let refused = |r: Result<(), InboxStoreError>| {
+            assert!(
+                matches!(r, Err(InboxStoreError::SolutionClosed(_))),
+                "{r:?}"
+            )
+        };
+        refused(
+            s.append_event(&d.id, EventAuthor::operator(), None, comment("a"))
+                .map(|_| ()),
+        );
+        refused(
+            s.append_event_once(&d.id, EventAuthor::operator(), None, comment("b"))
+                .map(|_| ()),
+        );
+        refused(
+            s.append_event_once_durable(&d.id, EventAuthor::operator(), None, comment("c"))
+                .map(|_| ()),
+        );
+        refused(
+            s.append_event_checked::<InboxStoreError>(&d.id, EventAuthor::operator(), None, |_| {
+                Ok(comment("d"))
+            })
+            .map(|_| ()),
+        );
+        refused(s.save_body(&d.id, "any", "new body").map(|_| ()));
+        refused(
+            s.merge_frontmatter(
+                &d.id,
+                FrontmatterAuthor::Editor,
+                FrontmatterPatch {
+                    title: Some("renamed".into()),
+                    ..Default::default()
+                },
+            )
+            .map(|_| ()),
+        );
+        // Allowed while closed: redaction, then reopen; then writes work again.
+        s.append_event(
+            &d.id,
+            EventAuthor::operator(),
+            None,
+            InboxEventKind::Redacted {
+                target_event_id: "x".into(),
+            },
+        )
+        .unwrap();
+        s.append_event(
+            &d.id,
+            EventAuthor::operator(),
+            None,
+            InboxEventKind::SolutionReopened {
+                credential: CredentialClass::OperatorCli,
+            },
+        )
+        .unwrap();
+        s.append_event(&d.id, EventAuthor::operator(), None, comment("e"))
+            .unwrap();
+    }
+
+    // TS-66 (race): writers racing a close agree with it. Each append either
+    // lands before the closure line or is refused; none follows it.
+    #[test]
+    fn ts66_appends_racing_a_close_never_land_after_it() {
+        use crate::domain::solution::CredentialClass;
+        use std::sync::{Arc, Barrier};
+        let s = Arc::new(store());
+        let d = s.create("T").unwrap();
+        let start = Arc::new(Barrier::new(9));
+        let writers: Vec<_> = (0..8)
+            .map(|n| {
+                let (s, id, start) = (s.clone(), d.id.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    (0..20)
+                        .map(|i| {
+                            s.append_event(&id, EventAuthor::operator(), None, comment(&format!("{n}-{i}")))
+                                .is_ok()
+                        })
+                        .filter(|ok| *ok)
+                        .count()
+                })
+            })
+            .collect();
+        start.wait();
+        let closed = InboxEventKind::SolutionClosed {
+            credential: CredentialClass::OperatorSession,
+            note: None,
+            warnings: vec![],
+        };
+        s.append_event(&d.id, EventAuthor::operator(), None, closed)
+            .unwrap();
+        let landed: usize = writers.into_iter().map(|w| w.join().unwrap()).sum();
+        let events = s.read_events(&d.id).unwrap();
+        let at = events
+            .iter()
+            .position(|e| matches!(e.kind, InboxEventKind::SolutionClosed { .. }))
+            .unwrap();
+        assert_eq!(at, landed, "every accepted append precedes the close");
+        assert_eq!(events.len(), landed + 1, "nothing follows it");
+    }
+
     #[test]
     fn append_requires_an_existing_draft_and_ids_are_server_issued() {
         let s = store();
@@ -2712,6 +2905,27 @@ mod tests {
         assert_eq!(removed.len(), 2);
         assert!(s.dir().join(format!("{}.events.jsonl", keep.id)).is_file());
         assert_eq!(s.list().unwrap().len(), 1);
+    }
+
+    // TS-04: a handover chat thread leaves with its item, and the sweep
+    // clears one whose item is gone.
+    #[test]
+    fn ts04_chat_threads_leave_with_their_item() {
+        let s = store();
+        let d = s.create("Solution").unwrap();
+        let chat = s.dir().join(format!("{}.chat.acme.jsonl", d.id));
+        fs::write(&chat, "{}\n").unwrap();
+        s.delete(&d.id).unwrap();
+        assert!(!chat.exists(), "deleted with the item");
+
+        let orphan = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        let stray = s.dir().join(format!("{orphan}.chat.portal-ui.jsonl"));
+        fs::write(&stray, "{}\n").unwrap();
+        let keep = s.create("K").unwrap();
+        let kept = s.dir().join(format!("{}.chat.acme.jsonl", keep.id));
+        fs::write(&kept, "{}\n").unwrap();
+        assert_eq!(s.sweep_orphans().unwrap(), vec![stray.clone()]);
+        assert!(!stray.exists() && kept.is_file());
     }
 }
 

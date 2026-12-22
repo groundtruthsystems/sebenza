@@ -330,3 +330,38 @@ dialog textarea:focus {
   color: var(--accent, #00d4ff);
   box-shadow: inset 2px 0 0 var(--accent, #00d4ff);
 }
+
+/* Accepted solutions, under Worktrees: one initials button each, then the
+   archive. Scrolls on its own when there are more than fit. */
+.nav-rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--edge, #20375a);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.nav-rail-solution {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--edge, #20375a);
+}
+
+/* A workspace entry's state, beside its branch. */
+.ws-state {
+  flex: 0 0 auto;
+  font-size: 10px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--edge, #20375a);
+  color: var(--muted, #b0bec5);
+}
+.ws-state-live { color: var(--success, #3fb950); border-color: currentColor; }
+.ws-state-creating { color: var(--accent, #00d4ff); border-color: currentColor; }
+.ws-state-failed,
+.ws-state-missing { color: var(--danger, #e5484d); border-color: currentColor; }

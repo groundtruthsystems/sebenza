@@ -33,11 +33,14 @@ export default function HandoverReview({
   api,
   designApprovalValid,
   onchanged,
+  readOnly = false,
 }: {
   draftId: string;
   handover: HandoverCard;
   api: SolutionApi;
   designApprovalValid: boolean;
+  /** A closed solution: read the instruction, change nothing. */
+  readOnly?: boolean;
   /** Re-read the solution after an action. */
   onchanged: () => void | Promise<void>;
 }) {
@@ -236,6 +239,7 @@ export default function HandoverReview({
       slug={h.slug}
       tall={full}
       busy={busy}
+      readOnly={readOnly}
       onsave={(content, hash) =>
         void act(async () => {
           await api.editHandover(draftId, h.slug, content, hash);
@@ -261,9 +265,9 @@ export default function HandoverReview({
                   Review
                 </button>
                 {fullButton}
-                {chatButton}
-                {canApprove && pairButton}
-                {controls}
+                {!readOnly && chatButton}
+                {!readOnly && canApprove && pairButton}
+                {!readOnly && controls}
               </>
             )}
             {full && <span className="text-muted">Open full screen</span>}
@@ -284,9 +288,9 @@ export default function HandoverReview({
             {status}
             <div className="ml-auto flex flex-wrap gap-2">
               {fullButton}
-              {chatButton}
-              {canApprove && pairButton}
-              {controls}
+              {!readOnly && chatButton}
+              {!readOnly && canApprove && pairButton}
+              {!readOnly && controls}
             </div>
           </div>
           {pairPanel}
@@ -308,12 +312,14 @@ function Reader({
   slug,
   tall,
   busy,
+  readOnly,
   onsave,
 }: {
   draftId: string;
   slug: string;
   tall: boolean;
   busy: boolean;
+  readOnly: boolean;
   onsave: (content: string, hash: string) => void;
 }) {
   const [review, patch] = useHandoverReview(draftId, slug);
@@ -348,20 +354,24 @@ function Reader({
         // Sanitized by renderDraftMarkdown (DOMPurify + strict mermaid).
         dangerouslySetInnerHTML={{ __html: html }}
       />
-      <textarea
-        aria-label={`Instruction for ${slug}`}
-        className={`w-full rounded-md border border-edge bg-surface p-2 ${tall ? "min-h-[16rem]" : "min-h-[8rem]"}`}
-        value={content}
-        onChange={(e) => patch({ draft: e.currentTarget.value })}
-      />
-      <button
-        type="button"
-        className={`self-start px-2 py-0.5 rounded border border-edge ${focusRing}`}
-        disabled={busy}
-        onClick={() => onsave(content, review.doc!.hash)}
-      >
-        Save instruction
-      </button>
+      {!readOnly && (
+        <>
+          <textarea
+            aria-label={`Instruction for ${slug}`}
+            className={`w-full rounded-md border border-edge bg-surface p-2 ${tall ? "min-h-[16rem]" : "min-h-[8rem]"}`}
+            value={content}
+            onChange={(e) => patch({ draft: e.currentTarget.value })}
+          />
+          <button
+            type="button"
+            className={`self-start px-2 py-0.5 rounded border border-edge ${focusRing}`}
+            disabled={busy}
+            onClick={() => onsave(content, review.doc!.hash)}
+          >
+            Save instruction
+          </button>
+        </>
+      )}
     </div>
   );
 }

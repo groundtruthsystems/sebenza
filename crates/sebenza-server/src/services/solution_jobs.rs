@@ -19,7 +19,7 @@ use crate::services::agent_stream::{DraftMessage, RunOutcome};
 use crate::services::role_runner::{MAX_PROMPT_BYTES, RoleJobError, RoleRefusal, RunStart};
 use common::services::inbox_convert::redact_secrets;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -135,6 +135,17 @@ pub struct SolutionJob {
     /// not be posted, an event that could not be written).
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// A `convert` job's worktree: what the workspace shows as `creating`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<JobTarget>,
+}
+
+/// The (project path, branch) a `convert` job is creating.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobTarget {
+    pub project: String,
+    pub branch: String,
 }
 
 impl SolutionJob {
@@ -233,7 +244,26 @@ pub struct SolutionJobStore {
     dir: PathBuf,
     /// The latest job per item, running or not.
     latest: Mutex<HashMap<String, SolutionJob>>,
+    /// Items a close holds: never persisted, so they never become the
+    /// item's latest job; [`Self::begin`] honours them.
+    reserved: Mutex<HashSet<String>>,
     tx: broadcast::Sender<SolutionJob>,
+}
+
+/// A close's hold on the item's job slot, released on drop.
+pub struct Reservation<'a> {
+    store: &'a SolutionJobStore,
+    item: String,
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        self.store
+            .reserved
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.item);
+    }
 }
 
 impl SolutionJobStore {
@@ -242,6 +272,7 @@ impl SolutionJobStore {
         Self {
             dir: inbox_dir.to_path_buf(),
             latest: Mutex::new(HashMap::new()),
+            reserved: Mutex::new(HashSet::new()),
             tx,
         }
     }
@@ -331,11 +362,46 @@ impl SolutionJobStore {
             .is_some_and(SolutionJob::running)
     }
 
+    /// Hold the item's slot without starting a job, or `None` when a job
+    /// runs or another hold exists. Lock order: `latest`, then `reserved`.
+    pub fn reserve(&self, item: &str) -> Option<Reservation<'_>> {
+        let latest = self.latest.lock().unwrap_or_else(|e| e.into_inner());
+        if latest.get(item).is_some_and(SolutionJob::running) {
+            return None;
+        }
+        let mut reserved = self.reserved.lock().unwrap_or_else(|e| e.into_inner());
+        if !reserved.insert(item.to_string()) {
+            return None;
+        }
+        drop(latest);
+        Some(Reservation {
+            store: self,
+            item: item.to_string(),
+        })
+    }
+
     /// Start a job for `item`, or `None` when one is already running.
     pub fn begin(&self, item: &str, action: &str, step: &str) -> Option<SolutionJob> {
+        self.begin_with(item, action, step, None)
+    }
+
+    /// [`Self::begin`] for a job that creates one worktree.
+    pub fn begin_with(
+        &self,
+        item: &str,
+        action: &str,
+        step: &str,
+        target: Option<JobTarget>,
+    ) -> Option<SolutionJob> {
         let job = {
             let mut latest = self.latest.lock().unwrap_or_else(|e| e.into_inner());
-            if latest.get(item).is_some_and(SolutionJob::running) {
+            if latest.get(item).is_some_and(SolutionJob::running)
+                || self
+                    .reserved
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .contains(item)
+            {
                 return None;
             }
             let at = now();
@@ -355,6 +421,7 @@ impl SolutionJobStore {
                 }],
                 failure: None,
                 warnings: vec![],
+                target,
             };
             latest.insert(item.to_string(), job.clone());
             job
@@ -587,10 +654,13 @@ impl SolutionJobStore {
                         "The daemon stopped while the {} was running, so the job never finished.",
                         step.as_deref().map(step_label).unwrap_or("job")
                     ),
-                    hint: Some(
+                    hint: Some(if job.action == "convert" {
+                        "The worktree may be partly created: check the project's worktree list, then approve the handover again to retry."
+                            .into()
+                    } else {
                         "Nothing from the unfinished step was kept and no review round was used. Start it again."
-                            .into(),
-                    ),
+                            .into()
+                    }),
                     step,
                     detail: None,
                 });
@@ -744,6 +814,7 @@ pub fn step_label(step: &str) -> &'static str {
         "report" => "coordinator's report",
         "coordinator" => "coordinator",
         "handover" => "solutions architect (handover)",
+        "convert" => "worktree conversion",
         _ => "agent",
     }
 }
@@ -889,6 +960,60 @@ mod tests {
             s.end(ITEM, None);
         }
         assert_eq!(s.list(ITEM).len(), KEEP_JOBS);
+    }
+
+    // TS-70 (store half): finished and interrupted conversions are ordinary
+    // job records: labelled, and pruned with the rest.
+    #[test]
+    fn convert_jobs_are_labelled_and_pruned_like_the_rest() {
+        let (s, dir) = store("convert-prune");
+        s.begin_with(ITEM, "convert", "convert", None).unwrap();
+        let s = SolutionJobStore::new(&dir);
+        s.recover();
+        for _ in 0..KEEP_JOBS {
+            s.begin_with(ITEM, "convert", "convert", None).unwrap();
+            s.end(ITEM, None);
+        }
+        let jobs = s.list(ITEM);
+        assert_eq!(jobs.len(), KEEP_JOBS);
+        assert!(jobs.iter().all(|j| j.action == "convert"));
+        assert_eq!(step_label("convert"), "worktree conversion");
+    }
+
+    // UC-04b: a close's reservation and a running job exclude each other,
+    // and the reservation never becomes the item's latest job.
+    #[test]
+    fn reservation_and_jobs_share_one_slot() {
+        let (s, _dir) = store("reserve");
+        let r = s.reserve(ITEM).expect("free slot");
+        assert!(s.reserve(ITEM).is_none(), "one hold at a time");
+        assert!(s.begin(ITEM, "start_design", "analyst").is_none());
+        assert!(s.latest(ITEM).is_none(), "a hold is not a job");
+        drop(r);
+        let target = JobTarget {
+            project: "/p".into(),
+            branch: "b".into(),
+        };
+        let job = s
+            .begin_with(ITEM, "convert", "convert", Some(target.clone()))
+            .expect("slot free after drop");
+        assert_eq!(job.target, Some(target));
+        assert!(s.reserve(ITEM).is_none(), "a running job holds the slot");
+        s.end(ITEM, None);
+        assert!(s.reserve(ITEM).is_some());
+    }
+
+    // TS-69: an interrupted conversion says a worktree may be partly made.
+    #[test]
+    fn interrupted_convert_job_gets_the_partial_worktree_hint() {
+        let (s, dir) = store("convert-recover");
+        s.begin_with(ITEM, "convert", "convert", None).unwrap();
+        let fresh = SolutionJobStore::new(&dir);
+        let rec = fresh.recover();
+        assert_eq!(rec.len(), 1);
+        let f = rec[0].failure.as_ref().unwrap();
+        assert!(f.hint.as_deref().unwrap().contains("partly created"));
+        assert!(f.summary.contains("worktree conversion"));
     }
 
     fn failed_job(outcome: RunOutcome, attempt: u32) -> SolutionJob {

@@ -194,6 +194,25 @@ describe("SolutionActivity", () => {
   });
 });
 
+// TS-70: a handover approval runs as a `convert` job; finished or
+// interrupted, it is labelled like any other job, its step too.
+describe("convert jobs", () => {
+  it("labels a finished and an interrupted conversion", async () => {
+    const step = { step: "convert", status: "succeeded" as const, startedAt: T0, finishedAt: T0, runs: [] };
+    const done = job({ jobId: "01CV1", action: "convert", status: "succeeded", finishedAt: T0, steps: [step] });
+    const cut = job({ jobId: "01CV2", action: "convert", status: "interrupted", finishedAt: T0, steps: [{ ...step, status: "interrupted" as never }] });
+    const jobs = vi.fn().mockResolvedValue({ jobs: [done, cut] });
+    render(<SolutionActivity draftId="01ID" api={fakeApi({ jobs })} initial={done} />);
+    expect(screen.getByText(/Worktree conversion finished/)).toBeInTheDocument();
+    expect(screen.getAllByText("Worktree conversion").length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByText("Earlier jobs"));
+    const earlier = within(screen.getByText("Earlier jobs").closest("details") as HTMLElement);
+    expect(await earlier.findAllByRole("button", { name: /Worktree conversion/ })).toHaveLength(2);
+    await userEvent.click(earlier.getAllByRole("button", { name: /Worktree conversion/ })[1]);
+    expect(screen.getByText(/Worktree conversion interrupted/)).toBeInTheDocument();
+  });
+});
+
 describe("DesignTab job controls", () => {
   it("disables the actions while one is being sent", async () => {
     let release!: () => void;

@@ -52,6 +52,7 @@ mod authorise_tests;
 #[cfg(test)]
 mod brief_tests;
 pub mod briefs;
+pub mod closure;
 pub mod dispatch;
 #[cfg(test)]
 mod golden_tests;
@@ -79,6 +80,9 @@ pub struct HandoverAgents {
 pub enum SolutionError {
     #[error("item {0} is not a solution item")]
     NotSolution(String),
+    /// Only a design-approved solution can be closed.
+    #[error("solution {0} has no approved design, so it cannot be closed")]
+    NotAccepted(String),
     #[error("the solution is {phase:?}; {what}")]
     WrongPhase {
         phase: SolutionPhase,
@@ -165,6 +169,19 @@ pub struct SolutionService {
     /// Every role's brief: rendered here for dispatch, and the context the
     /// inbox admits note writes against.
     briefs: Arc<SolutionBriefs>,
+}
+
+/// Ends a `convert` job when approval returns or unwinds.
+struct ConvertJobGuard<'a> {
+    svc: &'a SolutionService,
+    id: &'a str,
+    failure: Option<RoleJobError>,
+}
+
+impl Drop for ConvertJobGuard<'_> {
+    fn drop(&mut self) {
+        self.svc.end(self.id, self.failure.as_ref());
+    }
 }
 
 /// The slug a project's handover document and route use: its registered
@@ -297,6 +314,20 @@ impl SolutionService {
                 "draft {id} is not parseable ({error})"
             ))),
         }
+    }
+
+    /// A solution that is not closed: new agent work (coordinator turns,
+    /// design, review, handover drafting and chat) writes files outside the
+    /// event log, so it is refused here rather than in the store (FR-19).
+    pub fn require_open_solution(
+        &self,
+        id: &str,
+    ) -> Result<common::domain::model::InboxDraft, SolutionError> {
+        let d = self.require_solution(id)?;
+        if common::domain::inbox_events::is_closed(&self.inbox.store().read_events(id)?) {
+            return Err(InboxStoreError::SolutionClosed(id.to_string()).into());
+        }
+        Ok(d)
     }
 
     fn require_solution(
@@ -606,7 +637,7 @@ impl SolutionService {
         confirm_warnings: bool,
         credential: CredentialClass,
     ) -> Result<String, SolutionError> {
-        self.require_solution(id)?;
+        self.require_open_solution(id)?;
         if message.len() > MAX_TURN_BYTES {
             return Err(SolutionError::TooLarge);
         }
@@ -880,7 +911,7 @@ impl SolutionService {
         id: &str,
         credential: CredentialClass,
     ) -> Result<(), SolutionError> {
-        self.require_solution(id)?;
+        self.require_open_solution(id)?;
         let state = self.fold(id)?;
         let retry = state.phase == SolutionPhase::Designing && !self.job(id).running;
         if state.phase != SolutionPhase::Requirements && !retry {
@@ -917,7 +948,7 @@ impl SolutionService {
         new_cycle: bool,
         credential: CredentialClass,
     ) -> Result<(), SolutionError> {
-        self.require_solution(id)?;
+        self.require_open_solution(id)?;
         let events = self.inbox.events(id)?;
         let state = fold_solution(id, &events);
         // A daemon that stopped mid-round (before job records existed to
@@ -1675,7 +1706,7 @@ impl SolutionService {
         id: &str,
         credential: CredentialClass,
     ) -> Result<(), SolutionError> {
-        self.require_solution(id)?;
+        self.require_open_solution(id)?;
         let docs = self.require_design_approved(id)?;
         let design = self
             .inbox
@@ -1852,6 +1883,49 @@ impl SolutionService {
     ) -> Result<serde_json::Value, SolutionError> {
         self.require_solution(id)?;
         let project = self.project_for_slug(slug)?;
+        // The conversion holds the item's job slot from before the freeze
+        // check until its outcome is recorded, so a close cannot interleave
+        // (UC-04b); the guard ends the job on every path, panics included.
+        let branch = self
+            .state_now(id)?
+            .handovers
+            .iter()
+            .find(|h| h.project == project.path)
+            .map(|h| h.branch.clone())
+            .unwrap_or_default();
+        self.jobs
+            .begin_with(
+                id,
+                "convert",
+                "convert",
+                Some(crate::services::solution_jobs::JobTarget {
+                    project: project.path.clone(),
+                    branch,
+                }),
+            )
+            .ok_or(SolutionError::Busy)?;
+        let mut guard = ConvertJobGuard {
+            svc: self,
+            id,
+            failure: Some(RoleJobError::AgentFailed("the conversion stopped".into())),
+        };
+        let res = self.approve_handover_locked(id, slug, &project, expected, agents, credential);
+        guard.failure = res
+            .as_ref()
+            .err()
+            .map(|e| RoleJobError::AgentFailed(e.to_string()));
+        res
+    }
+
+    fn approve_handover_locked(
+        &self,
+        id: &str,
+        slug: &str,
+        project: &crate::adapters::projects_registry::ProjectEntry,
+        expected: &str,
+        agents: HandoverAgents,
+        credential: CredentialClass,
+    ) -> Result<serde_json::Value, SolutionError> {
         let effective = self.profiles(id)?;
         let work = agents.work.unwrap_or(effective.designer);
         // The item's project reviewer is only a default: one that is not

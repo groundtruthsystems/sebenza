@@ -177,6 +177,7 @@ import {
   selectWorktreeTab,
   setWorktreeLabel,
   subscribeNotifications,
+  uploadFiles,
 } from "./lib/api";
 import { useStore } from "./store";
 import { builtinAgentCapabilities } from "./lib/api-contract/test-fixtures";
@@ -1025,6 +1026,60 @@ describe("App create selection", () => {
 
     expect(await screen.findByRole("button", { name: "feature/remote-only" })).toBeInTheDocument();
   });
+  // TS-17 characterisation: the dashboard pane's Open Session and upload
+  // flows, pinned before WorktreePane takes over its placeholders.
+  it("opens a session for a worktree without one, from the pane", async () => {
+    useStore.setState({ selectedBranch: "feature/idle" });
+    localStorage.setItem("wt-last-selected-worktree", "feature/idle");
+    vi.mocked(fetchWorktrees).mockResolvedValue([
+      createWorktree("feature/idle", { agentName: "claude", agentLabel: "Claude", profile: "default" }),
+    ]);
+
+    render(<App />);
+    expect(await screen.findByText("Agent: Claude")).toBeInTheDocument();
+    expect(screen.getByText("Profile: default")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open Session" }));
+    await waitFor(() =>
+      expect(api.openWorktree).toHaveBeenCalledWith({ params: { name: "feature/idle" }, body: {} }),
+    );
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it("shows the creation phase while a worktree is being created", async () => {
+    useStore.setState({ selectedBranch: "feature/new" });
+    localStorage.setItem("wt-last-selected-worktree", "feature/new");
+    vi.mocked(fetchWorktrees).mockResolvedValue([
+      createWorktree("feature/new", { creating: true, creationPhase: "creating_worktree" }),
+    ]);
+
+    render(<App />);
+    await screen.findByTitle("feature/new");
+    expect(screen.queryByRole("button", { name: "Open Session" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("New tab")).not.toBeInTheDocument();
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it("uploads a dropped image and types its path into the terminal", async () => {
+    useStore.setState({ selectedBranch: "feature/active" });
+    localStorage.setItem("wt-last-selected-worktree", "feature/active");
+    vi.mocked(fetchWorktrees).mockResolvedValue([createWorktree("feature/active", { mux: "\u2713" })]);
+    vi.mocked(uploadFiles).mockResolvedValue({ files: [{ path: "/tmp/shot.png" }] });
+
+    render(<App />);
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+    const socket = MockWebSocket.instances[0]!;
+    expect(socket.url).toContain("/ws/");
+    socket.readyState = MockWebSocket.OPEN;
+    const file = new File(["png"], "shot.png", { type: "image/png" });
+    const target = document.querySelector(".xterm")!.closest("div.relative")!;
+    fireEvent.drop(target, { dataTransfer: { files: [file], types: ["Files"], getData: () => "" } });
+
+    await waitFor(() => expect(uploadFiles).toHaveBeenCalledWith("feature/active", [file], ""));
+    await waitFor(() =>
+      expect(socket.sent).toContain(JSON.stringify({ type: "input", data: "/tmp/shot.png" })),
+    );
+  });
+
   it("starts a fresh provider session from the tab bar", async () => {
     // A Claude worktree can start a Codex session against the same branch.
     const open = createWorktree("feature/x", {

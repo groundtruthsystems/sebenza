@@ -562,6 +562,145 @@ describe("InboxView", () => {
   });
 });
 
+// TS-15 characterisation: the editor's autosave, conflict and item-switch
+// behaviour, pinned before its state moves into a shared hook.
+describe("InboxView note editing", () => {
+  const SECOND = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+  const wait = { timeout: 3000 };
+
+  it("autosaves typing against the loaded hash", async () => {
+    const user = userEvent.setup();
+    draft.mockResolvedValue(full());
+    save.mockResolvedValue(full({ body: "## notes!", bodyHash: "h2" }));
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.type(await screen.findByLabelText("Draft body"), "!");
+    await waitFor(() => expect(save).toHaveBeenCalledWith(ID, "h1", "## notes!"), wait);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("offers Keep mine and Load theirs on a conflict", async () => {
+    const user = userEvent.setup();
+    draft
+      .mockResolvedValueOnce(full())
+      .mockResolvedValue(full({ body: "disk edit", bodyHash: "h2" }));
+    save
+      .mockRejectedValueOnce(new Error("HTTP 409"))
+      .mockResolvedValue(full({ body: "## notes!", bodyHash: "h3" }));
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.type(await screen.findByLabelText("Draft body"), "!");
+    const alert = await screen.findByText(/changed on disk while you were editing/, undefined, wait);
+    expect(screen.getByLabelText("Draft body")).toHaveValue("## notes!");
+    await user.click(within(alert.closest("[role=alert]") as HTMLElement).getByRole("button", { name: "Keep mine" }));
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(ID, "h2", "## notes!"));
+  });
+
+  it("loads theirs on request, dropping the unsaved typing", async () => {
+    const user = userEvent.setup();
+    draft
+      .mockResolvedValueOnce(full())
+      .mockResolvedValue(full({ body: "disk edit", bodyHash: "h2" }));
+    save.mockRejectedValueOnce(new Error("HTTP 409"));
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.type(await screen.findByLabelText("Draft body"), "!");
+    await screen.findByText(/changed on disk while you were editing/, undefined, wait);
+    await user.click(screen.getByRole("button", { name: "Load theirs" }));
+    expect(screen.getByLabelText("Draft body")).toHaveValue("disk edit");
+    expect(screen.getByText("Reloaded from disk.")).toBeInTheDocument();
+  });
+
+  it("switching items drops a pending autosave and loads the other body", async () => {
+    const user = userEvent.setup();
+    drafts.mockResolvedValue({
+      drafts: [summary(), summary({ id: SECOND, title: "Second item", updatedAt: "2026-09-27T00:00:00Z" })],
+    });
+    draft.mockImplementation(async (id: string) =>
+      id === SECOND ? full({ id: SECOND, title: "Second item", body: "second body", bodyHash: "s1" }) : full(),
+    );
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.type(await screen.findByLabelText("Draft body"), "!");
+    await user.click(screen.getByText("Second item"));
+    await waitFor(() => expect(screen.getByLabelText("Draft body")).toHaveValue("second body"));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+// The inbox's view of a closed solution (UC-05) and of an accepted one
+// that someone tries to drop (UC-01c).
+describe("InboxView closed solutions", () => {
+  const closedAt = "2026-12-20T10:00:00Z";
+  const wait = { timeout: 3000 };
+
+  // TS-39: a closed solution is marked Closed in the list.
+  it("marks a closed solution in the list", async () => {
+    drafts.mockResolvedValue({ drafts: [summary({ kind: "solution", closedAt })] });
+    render(<InboxView />);
+    const row = (await screen.findByText("Rework the scorer")).closest("button, li, a") as HTMLElement;
+    expect(within(row).getByText("Closed")).toBeInTheDocument();
+  });
+
+  // TS-54: its item view reads but offers no edit, convert, drop or delete,
+  // and points to the workspace.
+  it("opens a closed solution read-only", async () => {
+    const user = userEvent.setup();
+    drafts.mockResolvedValue({ drafts: [summary({ closedAt })] });
+    draft.mockResolvedValue(full());
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    const note = await screen.findByRole("note", { name: "Closed solution" });
+    expect(note).toHaveTextContent("read-only");
+    expect(within(note).getByRole("link", { name: "Open its workspace" })).toHaveAttribute(
+      "href",
+      `/inbox/solutions/${ID}`,
+    );
+    for (const name of ["Convert", "Drop", "Delete", "Draft help"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.getByLabelText("Draft body")).toBeDisabled();
+    expect(screen.queryByLabelText("Comment")).toBeNull();
+  });
+
+  // TS-49: a stale tab's save answered 409 solution_closed keeps the typing,
+  // shows the closed state and offers no merge.
+  it("keeps a stale tab's draft when the save finds the solution closed", async () => {
+    const user = userEvent.setup();
+    draft.mockResolvedValue(full());
+    const { ApiResponseError } = await import("./api-contract/client");
+    save.mockRejectedValue(new ApiResponseError("This solution is closed.", 409, "solution_closed"));
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.type(await screen.findByLabelText("Draft body"), " more");
+    expect(await screen.findByText(/closed as complete; your text was not saved/, undefined, wait)).toBeInTheDocument();
+    expect(screen.getByLabelText("Draft body")).toHaveValue("## notes more");
+    expect(screen.queryByText(/changed on disk while you were editing/)).toBeNull();
+    expect(screen.getByRole("note", { name: "Closed solution" })).toHaveTextContent("read-only");
+    expect(draft).toHaveBeenCalledTimes(1);
+  });
+
+  // TS-68: dropping an accepted solution is refused with use_close; the page
+  // says so and points to Close, and nothing else changes.
+  it("points to Close when an accepted solution cannot be dropped", async () => {
+    const user = userEvent.setup();
+    draft.mockResolvedValue(full({ kind: "solution" }));
+    const { ApiResponseError } = await import("./api-contract/client");
+    patch.mockRejectedValue(new ApiResponseError("Use close.", 409, "use_close"));
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    await user.click(await screen.findByRole("button", { name: "Drop" }));
+    const alert = await screen.findByText(/is not dropped: close it as complete instead/);
+    expect(within(alert.closest("[role=alert]") as HTMLElement).getByRole("link")).toHaveAttribute(
+      "href",
+      `/inbox/solutions/${ID}`,
+    );
+    expect(patch).toHaveBeenCalledWith(ID, { status: "Dropped" });
+  });
+});
+
 describe("InboxView notes", () => {
   const A = { id: "n1", type: "general", title: "Problem", body: "Graph view", hash: "ha" };
   const B = { id: "ac11", type: "acceptance_criteria", title: "Acceptance Criteria", body: "- AC", hash: "hb" };

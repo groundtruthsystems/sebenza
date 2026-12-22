@@ -50,6 +50,7 @@ export default function InboxActivity({
   worktrees,
   lastJob,
   onchanged,
+  readOnly = false,
 }: {
   draftId: string;
   worktrees: WorktreeRef[];
@@ -57,6 +58,9 @@ export default function InboxActivity({
   lastJob: InboxAgentJob | null;
   /** A decision or a finished triage may move priority or the list flag. */
   onchanged: () => void;
+  /** A closed solution: requests and threads read, nothing is decided or
+   *  posted, and redaction needs the operator. */
+  readOnly?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("requests");
   const [groups, setGroups] = useState<InboxCommentGroups>(EMPTY);
@@ -268,15 +272,17 @@ export default function InboxActivity({
               )}
             </p>
           )}
-          {requests.map((r) => (
-            <InboxRequestCard
-              key={r.requestId}
-              request={r}
-              triaging={triaging.has(r.requestId)}
-              onOpenFullscreen={() => openFullscreen(draftId, { request: r.requestId })}
-              {...actions(r.requestId)}
-            />
-          ))}
+          <fieldset disabled={readOnly} className="contents">
+            {requests.map((r) => (
+              <InboxRequestCard
+                key={r.requestId}
+                request={r}
+                triaging={triaging.has(r.requestId)}
+                onOpenFullscreen={() => openFullscreen(draftId, { request: r.requestId })}
+                {...actions(r.requestId)}
+              />
+            ))}
+          </fieldset>
         </div>
       ) : (
         <div className="flex-1 min-h-0">
@@ -298,9 +304,10 @@ export default function InboxActivity({
               await load();
             }}
             onredact={async (eventId) => {
-              await redactInboxComment(draftId, eventId);
+              await redactInboxComment(draftId, eventId, { operator: readOnly });
               await load();
             }}
+            readOnly={readOnly}
           />
         </div>
       )}

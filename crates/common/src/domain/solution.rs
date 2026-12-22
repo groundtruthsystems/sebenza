@@ -441,6 +441,19 @@ pub struct SolutionState {
     pub coordinator_notes: BTreeMap<String, String>,
     /// The latest `wrong_project` revision request, if any.
     pub revision_requested: Option<DesignRevisionRequest>,
+    /// Set while the solution is closed as complete; cleared by a reopen.
+    pub closure: Option<SolutionClosure>,
+}
+
+/// A closed solution's closure record (UC-04).
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SolutionClosure {
+    pub at: String,
+    pub by: CredentialClass,
+    pub note: Option<String>,
+    /// The `SolutionClosed` event, so its note can be redacted.
+    pub event_id: String,
 }
 
 impl SolutionState {
@@ -457,6 +470,17 @@ impl SolutionState {
         self.handovers
             .iter()
             .any(|h| h.project == project && h.approved_hash.as_deref() == Some(instruction_hash))
+    }
+
+    /// Accepted: the design was approved at least once (the approval is
+    /// never cleared), so the solution has a workspace (FR-01).
+    pub fn accepted(&self) -> bool {
+        self.design_approval.is_some()
+    }
+
+    /// Accepted and not closed: listed in the nav rail.
+    pub fn active(&self) -> bool {
+        self.accepted() && self.closure.is_none()
     }
 
     /// Problems still waiting for the operator.
@@ -496,6 +520,17 @@ pub fn fold_solution(item_id: &str, events: &[InboxEvent]) -> SolutionState {
                 }
             },
             InboxEventKind::CoordinatorTurn { .. } => s.coordinator_turns += 1,
+            InboxEventKind::SolutionClosed {
+                credential, note, ..
+            } => {
+                s.closure = Some(SolutionClosure {
+                    at: e.ts.clone(),
+                    by: *credential,
+                    note: note.clone(),
+                    event_id: e.event_id.clone(),
+                });
+            }
+            InboxEventKind::SolutionReopened { .. } => s.closure = None,
             InboxEventKind::SolutionPhaseChanged { phase } => {
                 if s.phase.can_move_to(*phase) {
                     s.phase = *phase;
@@ -753,6 +788,66 @@ mod tests {
         ];
         assert_eq!(fold_solution(ITEM, &log).phase, Agreed);
         assert_eq!(fold_solution(ITEM, &[]).phase, Requirements);
+    }
+
+    // UC-04 / UC-06: the latest closure event wins; phase is untouched, and
+    // only a design-approved solution counts as accepted.
+    #[test]
+    fn closure_folds_latest_wins_and_keeps_phase() {
+        use crate::domain::inbox_events::is_closed;
+        let closed = InboxEventKind::SolutionClosed {
+            credential: CredentialClass::OperatorSession,
+            note: Some("shipped".into()),
+            warnings: vec![],
+        };
+        let reopened = InboxEventKind::SolutionReopened {
+            credential: CredentialClass::OperatorCli,
+        };
+        let approved = InboxEventKind::DesignApproved {
+            doc_hashes: BTreeMap::new(),
+            credential: CredentialClass::OperatorSession,
+        };
+        let log = vec![ev(1, approved.clone()), ev(2, closed.clone())];
+        let s = fold_solution(ITEM, &log);
+        assert!(s.accepted() && !s.active());
+        let c = s.closure.expect("closed");
+        assert_eq!(c.note.as_deref(), Some("shipped"));
+        assert_eq!(c.event_id, log[1].event_id);
+        assert!(is_closed(&log));
+
+        let log = vec![ev(1, approved), ev(2, closed), ev(3, reopened)];
+        let s = fold_solution(ITEM, &log);
+        assert!(s.active() && s.closure.is_none());
+        assert!(!is_closed(&log));
+        assert_eq!(s.phase, SolutionPhase::Requirements);
+
+        assert!(!fold_solution(ITEM, &[]).accepted());
+    }
+
+    #[test]
+    fn freeze_allows_only_reopen_outcomes_and_redaction() {
+        use crate::domain::inbox_events::freeze_allows;
+        assert!(freeze_allows(&InboxEventKind::SolutionReopened {
+            credential: CredentialClass::OperatorCli
+        }));
+        assert!(freeze_allows(&InboxEventKind::Redacted {
+            target_event_id: "x".into()
+        }));
+        assert!(freeze_allows(&InboxEventKind::SolutionJobFinished {
+            job_id: "j".into(),
+            status: "succeeded".into(),
+            step: None,
+            failure_code: None,
+        }));
+        assert!(!freeze_allows(&InboxEventKind::Comment {
+            thread: crate::domain::inbox_events::Thread::Overall,
+            body: "hi".into(),
+            warnings: vec![],
+        }));
+        assert!(!freeze_allows(&InboxEventKind::SolutionPhaseChanged {
+            phase: SolutionPhase::Designing
+        }));
+        assert!(!freeze_allows(&InboxEventKind::Unknown));
     }
 
     // AC-08 / TS-12 at the domain level: three rounds per cycle, a fourth is

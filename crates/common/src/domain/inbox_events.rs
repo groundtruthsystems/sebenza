@@ -274,9 +274,65 @@ pub enum InboxEventKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         revision: Option<super::solution::DesignRevisionRequest>,
     },
+    /// Operator only: the solution is closed as complete. It leaves the
+    /// active list and its record freezes ([`freeze_allows`]); worktrees are
+    /// never touched. The latest of this and [`Self::SolutionReopened`] wins.
+    SolutionClosed {
+        credential: CredentialClass,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        warnings: Vec<String>,
+    },
+    /// Operator only: a closed solution is active again, phase and history intact.
+    SolutionReopened {
+        credential: CredentialClass,
+    },
     /// An event type written by a newer binary. Kept out of every fold.
     #[serde(other)]
     Unknown,
+}
+
+/// When the item was closed, while it is closed.
+pub fn closed_at(events: &[InboxEvent]) -> Option<String> {
+    events.iter().rev().find_map(|e| match e.kind {
+        InboxEventKind::SolutionClosed { .. } => Some(Some(e.ts.clone())),
+        InboxEventKind::SolutionReopened { .. } => Some(None),
+        _ => None,
+    })?
+}
+
+/// Whether the item's log says it is closed now: the latest closure event wins.
+pub fn is_closed(events: &[InboxEvent]) -> bool {
+    events
+        .iter()
+        .rev()
+        .find_map(|e| match e.kind {
+            InboxEventKind::SolutionClosed { .. } => Some(true),
+            InboxEventKind::SolutionReopened { .. } => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
+}
+
+/// The kinds a closed item still records (data-architecture.md, Freeze):
+/// reopen, outcomes of work already under way, and operator redaction.
+/// Everything else is refused, so a kind added later is frozen by default.
+pub fn freeze_allows(kind: &InboxEventKind) -> bool {
+    matches!(
+        kind,
+        InboxEventKind::SolutionReopened { .. }
+            | InboxEventKind::SolutionClosed { .. }
+            | InboxEventKind::SolutionJobFinished { .. }
+            | InboxEventKind::Delivered { .. }
+            | InboxEventKind::DeliveryFailed { .. }
+            | InboxEventKind::CommentDelivered { .. }
+            | InboxEventKind::CommentDeliveryFailed { .. }
+            | InboxEventKind::NoticeAttempt { .. }
+            | InboxEventKind::ReviewRoundRecorded { .. }
+            | InboxEventKind::ReviewRoundVoided { .. }
+            | InboxEventKind::Redacted { .. }
+    )
 }
 
 /// The outbox entry a dismissal carries. `key` is `request_id:dismissal`, the
@@ -643,6 +699,9 @@ pub fn apply_redactions(events: &mut [InboxEvent]) {
             | InboxEventKind::RequestOpened { body, .. }
             | InboxEventKind::Proposal { body, .. }
             | InboxEventKind::Advice { body, .. } => *body = REDACTED_BODY.to_string(),
+            InboxEventKind::SolutionClosed {
+                note: Some(note), ..
+            } => *note = REDACTED_BODY.to_string(),
             _ => {}
         }
     }

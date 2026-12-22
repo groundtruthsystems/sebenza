@@ -12,6 +12,7 @@ import CommentReviewDialog from "./lib/CommentReviewDialog";
 import PaneBar from "./lib/PaneBar";
 import ToastStack from "./lib/ToastStack";
 import MobileChatSurface from "./lib/MobileChatSurface";
+import { CreatingPlaceholder, OpenSessionPrompt } from "./lib/WorktreePane";
 import WorktreeLabelDialog from "./lib/WorktreeLabelDialog";
 import SidebarRepoRow from "./lib/SidebarRepoRow";
 import ProjectSwitcher from "./lib/ProjectSwitcher";
@@ -34,7 +35,6 @@ import type {
 } from "./lib/types";
 import {
   errorMessage,
-  worktreeCreationPhaseLabel,
   saveSelectedWorktree,
   resolveSelectedBranch,
   applyTheme,
@@ -1406,86 +1406,14 @@ export default function App() {
               />
             </div>
           ) : viewMode === "tracks" && selectedWorktree && !selectedWorktree.creating ? null : selectedWorktree?.creating ? (
-            <div className="flex-1 flex items-center justify-center px-6">
-              <div className="flex flex-col items-center gap-3 text-center">
-                <span
-                  className="spinner"
-                  style={{ width: "24px", height: "24px", borderWidth: "2px" }}
-                ></span>
-                <div>
-                  <p className="text-sm text-primary font-medium">
-                    {selectedWorktree.label ?? selectedWorktree.branch}
-                  </p>
-                  {selectedWorktree.label && (
-                    <p className="text-[10px] text-muted">{selectedWorktree.branch}</p>
-                  )}
-                </div>
-                <p className="text-xs text-muted">
-                  {worktreeCreationPhaseLabel(selectedWorktree.creationPhase)}
-                </p>
-              </div>
-            </div>
+            <CreatingPlaceholder worktree={selectedWorktree} />
           ) : selectedWorktree ? (
-            <div className="flex-1 flex items-center justify-center px-6">
-              <div className="flex flex-col items-center gap-4 text-center">
-                <div>
-                  <p className="text-sm text-primary font-medium">
-                    {selectedWorktree.label ?? selectedWorktree.branch}
-                  </p>
-                  {selectedWorktree.label && (
-                    <p className="text-[10px] text-muted">{selectedWorktree.branch}</p>
-                  )}
-                </div>
-                <div className="flex flex-col items-center gap-1">
-                  {isMainRepoSelected ? (
-                    <>
-                      {/* No profile or agent applies to the repo checkout — show
-                          where it lives instead. */}
-                      <span className="text-xs text-muted">{selectedWorktree.path}</span>
-                      <span className="text-xs text-muted">
-                        Opens a terminal in the main repository.
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      {selectedWorktree.profile && (
-                        <span className="text-xs text-muted">
-                          Profile: {selectedWorktree.profile}
-                        </span>
-                      )}
-                      {(selectedWorktree.agentLabel ?? selectedWorktree.agentName) && (
-                        <span className="text-xs text-muted">
-                          Agent: {selectedWorktree.agentLabel ?? selectedWorktree.agentName}
-                        </span>
-                      )}
-                      {selectedWorktree.agentName && !supportsWorktreeChat(selectedWorktree) && (
-                        <span className="text-xs text-muted">
-                          This agent runs in the terminal only.
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
-                <button
-                  className="mt-2 px-5 py-2 rounded-md bg-accent text-white text-sm font-medium cursor-pointer border-none hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-                  onClick={openSelectedWorktree}
-                  disabled={isSelectedOpening}
-                >
-                  {isSelectedOpening ? (
-                    <>
-                      <span
-                        className="spinner"
-                        style={{ width: "14px", height: "14px", borderWidth: "1.5px" }}
-                      ></span>
-                      {" "}
-                      Opening...
-                    </>
-                  ) : (
-                    "Open Session"
-                  )}
-                </button>
-              </div>
-            </div>
+            <OpenSessionPrompt
+              worktree={selectedWorktree}
+              terminalOnly={!supportsWorktreeChat(selectedWorktree)}
+              opening={isSelectedOpening}
+              onOpen={openSelectedWorktree}
+            />
           ) : (
             <div className="flex-1 flex items-center justify-center text-muted text-sm">
               <p>Select a worktree from the sidebar to connect</p>

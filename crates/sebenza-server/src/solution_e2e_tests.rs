@@ -2112,15 +2112,23 @@ async fn turns_on_one_thread_are_serialised() {
 // TS-49 (routes): the chat API is exactly a thread GET and a message POST.
 #[test]
 fn the_chat_api_has_no_mutation_route() {
-    let src = include_str!("server.rs");
-    let chat: Vec<&str> = src
-        .lines()
-        .filter(|l| l.contains("\"/api/") && l.contains("/chat"))
+    let chat: Vec<(String, &str)> = crate::server::route_table::specs()
+        .into_iter()
+        .filter(|r| r.path.contains("/chat"))
+        .map(|r| (r.method.to_string(), r.path))
         .collect();
-    assert_eq!(chat.len(), 2, "{chat:?}");
-    assert!(chat[0].trim().ends_with("/chat\","));
-    assert!(chat[1].trim().ends_with("/chat/messages\","));
-    let handlers: Vec<&str> = src
+    assert_eq!(
+        chat,
+        [
+            ("GET".to_string(), "/api/inbox/{id}/handover/{project}/chat"),
+            (
+                "POST".to_string(),
+                "/api/inbox/{id}/handover/{project}/chat/messages"
+            ),
+        ]
+    );
+    let table = include_str!("route_table.rs");
+    let handlers: Vec<&str> = table
         .lines()
         .filter(|l| l.contains("get_chat") || l.contains("post_chat_message"))
         .collect();
@@ -2334,4 +2342,271 @@ async fn a_review_interrupted_by_a_restart_can_be_retried() {
     assert_eq!(code, 202, "{v}");
     let v = it.settle(&d).await;
     assert_eq!(v["jobRecord"]["status"], "succeeded", "{v}");
+}
+
+// --- Solution workspaces (track solution_workspaces_20261222) ---------------
+
+async fn list(d: &Daemon, state: &str) -> serde_json::Value {
+    let (code, v) = d
+        .send(d.spa("GET", &format!("/api/inbox/solutions?state={state}"), TOKEN))
+        .await;
+    assert_eq!(code, 200, "{v}");
+    v["solutions"].clone()
+}
+
+fn listed(v: &serde_json::Value, id: &str) -> Option<serde_json::Value> {
+    v.as_array()?.iter().find(|s| s["id"] == id).cloned()
+}
+
+async fn workspace(d: &Daemon, id: &str) -> serde_json::Value {
+    let (code, v) = d
+        .send(d.spa("GET", &format!("/api/inbox/{id}/solution/workspace"), TOKEN))
+        .await;
+    assert_eq!(code, 200, "{v}");
+    v
+}
+
+// TS-05, TS-07, TS-18, TS-36..TS-38, TS-40, TS-44, TS-48, TS-53, TS-57,
+// TS-58, TS-65, TS-68: accepted solutions list, project into a workspace,
+// close (freezing the record) and reopen with phase intact.
+#[tokio::test]
+async fn solution_workspace_lists_closes_freezes_and_reopens() {
+    let d = daemon().await;
+    let it = agreed_item(&d).await;
+
+    // Not accepted yet: never listed, cannot be closed (TS-07, TS-37).
+    assert!(listed(&list(&d, "active").await, &it.id).is_none());
+    let (code, v) = it.post(&d, "solution/close", serde_json::json!({})).await;
+    assert_eq!(
+        (code, v["code"].as_str()),
+        (409, Some("not_accepted")),
+        "{v}"
+    );
+
+    assert_eq!(
+        it.post(&d, "solution/approve-design", serde_json::json!({}))
+            .await
+            .0,
+        200
+    );
+    // TS-05 + TS-57: listed with project names, never paths.
+    let active = list(&d, "active").await;
+    let row = listed(&active, &it.id).expect("accepted solution listed");
+    assert_eq!(row["phase"], "approved");
+    assert!(!active.to_string().contains("/code/"), "{active}");
+    assert!(row["closedAt"].is_null());
+
+    // Handovers become pending entries; a converted one on a project the
+    // daemon has not loaded is unavailable, never missing (TS-18, TS-65).
+    it.post(&d, "handover/draft", serde_json::json!({})).await;
+    let v = it.settle(&d).await;
+    let ws = workspace(&d, &it.id).await;
+    let states: Vec<&str> = ws["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["state"].as_str().unwrap())
+        .collect();
+    assert_eq!(states, vec!["pending", "pending"], "{ws}");
+    let hash = handover(&v, "acme-billing")["instructionHash"].clone();
+    let (code, a) = it
+        .post(
+            &d,
+            "handover/acme-billing/approve",
+            serde_json::json!({"instructionHash": hash}),
+        )
+        .await;
+    assert_eq!(code, 200, "{a}");
+    let ws = workspace(&d, &it.id).await;
+    let acme = ws["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["projectName"] == "acme-billing")
+        .unwrap()
+        .clone();
+    assert_eq!(acme["state"], "unavailable", "{ws}");
+    // The conversion ran as a persisted `convert` job (TS-70).
+    let job = d.state.solution.jobs().latest(&it.id).unwrap();
+    assert_eq!((job.action.as_str(), job.running()), ("convert", false));
+
+    // UC-01c / TS-68: an accepted solution is closed, never dropped.
+    let mut drop = d.spa("PATCH", &format!("/api/inbox/{}", it.id), TOKEN);
+    drop.body = Some(serde_json::json!({"status": "Dropped"}));
+    let (code, v) = d.send(drop).await;
+    assert_eq!((code, v["code"].as_str()), (409, Some("use_close")), "{v}");
+
+    // TS-40: the control token cannot check, close or reopen.
+    for (method, path) in [
+        ("GET", "solution/closure-check"),
+        ("POST", "solution/close"),
+        ("POST", "solution/reopen"),
+    ] {
+        let (code, v) = d
+            .send(d.spa(method, &format!("/api/inbox/{}/{path}", it.id), TOKEN))
+            .await;
+        assert_eq!(code, 403, "{path}: {v}");
+    }
+    let (code, v) = d
+        .send(d.spa(
+            "GET",
+            &format!("/api/inbox/{}/solution/closure-check", it.id),
+            &it.op,
+        ))
+        .await;
+    assert_eq!(code, 200, "{v}");
+    let codes: Vec<&str> = v["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["code"].as_str().unwrap())
+        .collect();
+    assert!(codes.contains(&"pending_handover"), "{v}");
+    assert!(codes.contains(&"unknown"), "unloaded project: {v}");
+
+    // TS-36 + TS-38: close records once; a repeat succeeds without an event.
+    let (code, v) = it
+        .post(
+            &d,
+            "solution/close",
+            serde_json::json!({"note": "Shipped v1"}),
+        )
+        .await;
+    assert_eq!((code, v["recorded"].as_bool()), (200, Some(true)), "{v}");
+    assert_eq!(v["closure"]["note"], "Shipped v1");
+    let (code, v) = it.post(&d, "solution/close", serde_json::json!({})).await;
+    assert_eq!((code, v["recorded"].as_bool()), (200, Some(false)), "{v}");
+    let closed = d
+        .state
+        .inbox
+        .store()
+        .read_events(&it.id)
+        .unwrap()
+        .iter()
+        .filter(|e| matches!(e.kind, InboxEventKind::SolutionClosed { .. }))
+        .count();
+    assert_eq!(closed, 1);
+
+    // TS-53: it leaves the rail and is listed as archived.
+    assert!(listed(&list(&d, "active").await, &it.id).is_none());
+    let row = listed(&list(&d, "closed").await, &it.id).expect("archived");
+    assert!(row["closedAt"].is_string());
+    assert_eq!(workspace(&d, &it.id).await["closure"]["note"], "Shipped v1");
+
+    // TS-44 + TS-48: the record is frozen against writes.
+    let (code, v) = it
+        .post(
+            &d,
+            "coordinator/turn",
+            serde_json::json!({"message": "one more thing"}),
+        )
+        .await;
+    assert_eq!(
+        (code, v["code"].as_str()),
+        (409, Some("solution_closed")),
+        "{v}"
+    );
+    let (_, doc) = d
+        .send(d.spa(
+            "GET",
+            &format!("/api/inbox/{}/solution/docs/solution-design.md", it.id),
+            TOKEN,
+        ))
+        .await;
+    let mut put = d.spa(
+        "PUT",
+        &format!("/api/inbox/{}/solution/docs/solution-design.md", it.id),
+        &it.op,
+    );
+    put.body = Some(serde_json::json!({"content": "# late edit", "expectedHash": doc["hash"]}));
+    let (code, v) = d.send(put).await;
+    assert_eq!(
+        (code, v["code"].as_str()),
+        (409, Some("solution_closed")),
+        "{v}"
+    );
+
+    // TS-58: reopen restores it to the rail, phase intact.
+    let (code, v) = it.post(&d, "solution/reopen", serde_json::json!({})).await;
+    assert_eq!((code, v["recorded"].as_bool()), (200, Some(true)), "{v}");
+    let row = listed(&list(&d, "active").await, &it.id).expect("back on the rail");
+    assert_ne!(row["phase"], "requirements");
+    assert!(workspace(&d, &it.id).await["closure"].is_null());
+}
+
+// TS-42 + TS-43 + TS-67: close and handover approval share the item's job slot.
+#[tokio::test]
+async fn close_and_conversion_share_the_job_slot() {
+    let d = daemon().await;
+    let it = agreed_item(&d).await;
+    it.post(&d, "solution/approve-design", serde_json::json!({}))
+        .await;
+    it.post(&d, "handover/draft", serde_json::json!({})).await;
+    let v = it.settle(&d).await;
+
+    // A running job (design, review, coordinator, drafting) blocks close.
+    d.state
+        .solution
+        .jobs()
+        .begin(&it.id, "coordinator", "coordinator")
+        .unwrap();
+    let (code, v2) = it.post(&d, "solution/close", serde_json::json!({})).await;
+    assert_eq!((code, v2["code"].as_str()), (409, Some("busy")), "{v2}");
+    // ...and handover approval too, appending nothing (behaviour change).
+    let hash = handover(&v, "acme-billing")["instructionHash"].clone();
+    let (code, v2) = it
+        .post(
+            &d,
+            "handover/acme-billing/approve",
+            serde_json::json!({"instructionHash": hash}),
+        )
+        .await;
+    assert_eq!((code, v2["code"].as_str()), (409, Some("busy")), "{v2}");
+    let approvals = d
+        .state
+        .inbox
+        .store()
+        .read_events(&it.id)
+        .unwrap()
+        .iter()
+        .filter(|e| matches!(e.kind, InboxEventKind::HandoverApproved { .. }))
+        .count();
+    assert_eq!(approvals, 0);
+    d.state.solution.jobs().end(&it.id, None);
+
+    // A close in progress blocks a conversion.
+    let hold = d.state.solution.jobs().reserve(&it.id).unwrap();
+    let (code, _) = it
+        .post(
+            &d,
+            "handover/acme-billing/approve",
+            serde_json::json!({"instructionHash": hash}),
+        )
+        .await;
+    assert_eq!(code, 409);
+    drop(hold);
+
+    // An approval that fails ends its conversion job: the slot is free.
+    let (code, _) = it
+        .post(
+            &d,
+            "handover/acme-billing/approve",
+            serde_json::json!({"instructionHash": "stale"}),
+        )
+        .await;
+    assert!(code >= 400);
+    assert!(!d.state.solution.jobs().is_running(&it.id));
+    // A running conversion holds close off just as the other jobs do.
+    d.state
+        .solution
+        .jobs()
+        .begin_with(&it.id, "convert", "convert", None)
+        .unwrap();
+    let (code, v2) = it.post(&d, "solution/close", serde_json::json!({})).await;
+    assert_eq!((code, v2["code"].as_str()), (409, Some("busy")), "{v2}");
+    d.state.solution.jobs().end(&it.id, None);
+    assert_eq!(
+        it.post(&d, "solution/close", serde_json::json!({})).await.0,
+        200
+    );
 }

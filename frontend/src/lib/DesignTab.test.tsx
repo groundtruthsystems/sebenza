@@ -105,6 +105,29 @@ describe("DesignTab", () => {
     expect(screen.queryByRole("button", { name: "Approve design" })).toBeNull();
   });
 
+  // TS-54: a closed solution's design reads but offers no action or edit.
+  it("offers no actions when read-only", async () => {
+    const escalated = view(
+      { documents: { "solution-design.md": "h2" } },
+      {
+        phase: "escalated",
+        round: 3,
+        problems: [{ problemId: "c1-P-1", requestId: "r1", title: "IdP", status: "open" }],
+      },
+    );
+    const api = fakeApi({
+      view: vi.fn().mockResolvedValue(escalated),
+      doc: vi.fn().mockResolvedValue({ name: "solution-design.md", content: "# D", hash: "h2" }),
+    });
+    render(<DesignTab draftId="01ID" api={api} pollMs={60_000} readOnly />);
+    await userEvent.click(await screen.findByRole("button", { name: "solution-design.md" }));
+    await screen.findByLabelText("Document solution-design.md");
+    for (const name of ["Edit", "New review cycle", "Force resolve all", "Resolve", "Save agents"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.getByLabelText("Problem c1-P-1")).toBeInTheDocument();
+  });
+
   // An escalated problem can be forced closed, one at a time or all at once.
   it("force-resolves one problem or every open one", async () => {
     const escalated = view(

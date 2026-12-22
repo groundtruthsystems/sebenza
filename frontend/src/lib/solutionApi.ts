@@ -348,3 +348,110 @@ export const solutionApi = {
 };
 
 export type SolutionApi = typeof solutionApi;
+
+// --- Solution workspaces: rail, workspace, close and reopen -----------------
+
+/** An accepted solution as the rail and the archive list it. */
+export interface SolutionSummary {
+  id: string;
+  title: string;
+  phase: string;
+  projects: string[];
+  openRequests: number;
+  updatedAt: string;
+  closedAt: string | null;
+}
+
+export interface SolutionClosure {
+  at: string;
+  by: string;
+  note: string | null;
+  eventId: string;
+}
+
+export type WorkspaceEntryState =
+  | "live"
+  | "creating"
+  | "failed"
+  | "missing"
+  | "unavailable"
+  | "pending";
+
+export interface WorkspaceEntry {
+  project: string;
+  projectName: string;
+  prefix: string | null;
+  branch: string;
+  state: WorkspaceEntryState;
+  worktreePath: string | null;
+  handover: HandoverCard["status"] | null;
+  error: string | null;
+  agentStatus: string | null;
+  dirty: boolean;
+  unpushed: boolean;
+  openPrs: number;
+}
+
+export interface SolutionWorkspaceView {
+  id: string;
+  title: string;
+  phase: string;
+  accepted: boolean;
+  projects: string[];
+  closure: SolutionClosure | null;
+  entries: WorkspaceEntry[];
+}
+
+export interface ClosureWarning {
+  code:
+    | "busy"
+    | "agent_running"
+    | "dirty"
+    | "unpushed"
+    | "open_pr"
+    | "pending_handover"
+    | "open_request"
+    | "unknown";
+  project: string | null;
+  branch: string | null;
+  detail: string;
+}
+
+export async function fetchSolutions(state: "active" | "closed"): Promise<SolutionSummary[]> {
+  const res = await call<{ solutions: SolutionSummary[] }>(
+    "GET",
+    `/api/inbox/solutions?state=${state}`,
+  );
+  return res.solutions;
+}
+
+export function fetchSolutionWorkspace(id: string): Promise<SolutionWorkspaceView> {
+  return call("GET", `${item(id)}/solution/workspace`);
+}
+
+export async function fetchClosureCheck(id: string): Promise<ClosureWarning[]> {
+  const res = await call<{ warnings: ClosureWarning[] }>(
+    "GET",
+    `${item(id)}/solution/closure-check`,
+    undefined,
+    true,
+  );
+  return res.warnings;
+}
+
+export function closeSolution(
+  id: string,
+  note: string,
+  confirmWarnings = false,
+): Promise<{ recorded: boolean; closure: SolutionClosure | null }> {
+  return call(
+    "POST",
+    `${item(id)}/solution/close`,
+    { note: note.trim() || undefined, confirmWarnings },
+    true,
+  );
+}
+
+export function reopenSolution(id: string): Promise<{ recorded: boolean; phase: string }> {
+  return call("POST", `${item(id)}/solution/reopen`, {}, true);
+}
