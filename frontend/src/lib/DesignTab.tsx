@@ -88,10 +88,13 @@ export default function DesignTab({
   draftId,
   api = solutionApi,
   pollMs = POLL_MS,
+  readOnly = false,
 }: {
   draftId: string;
   api?: SolutionApi;
   pollMs?: number;
+  /** A closed solution: documents and handovers to read, no actions. */
+  readOnly?: boolean;
 }) {
   const [view, setView] = useState<SolutionView | null>(null);
   const [error, setError] = useState("");
@@ -186,7 +189,7 @@ export default function DesignTab({
           </span>
         )}
         {pending && !running && <span className="text-muted">Sending…</span>}
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex gap-2" hidden={readOnly}>
           {(phase === "requirements" || (phase === "designing" && !running)) && (
             <button type="button" disabled={pending} className="px-2 py-1 rounded border border-edge" onClick={() => void act(() => api.startDesign(draftId))}>
               Start design
@@ -305,9 +308,11 @@ export default function DesignTab({
             ) : (
               <>
                 <DocView html={doc.html} />
-                <button type="button" className="mt-2 px-2 py-1 rounded border border-edge" onClick={() => setEditing(doc.name)}>
-                  Edit
-                </button>
+                {!readOnly && (
+                  <button type="button" className="mt-2 px-2 py-1 rounded border border-edge" onClick={() => setEditing(doc.name)}>
+                    Edit
+                  </button>
+                )}
               </>
             )}
           </article>
@@ -322,7 +327,7 @@ export default function DesignTab({
               <span className="font-semibold">{p.problemId}</span>
               <span>{p.title}</span>
               <span className={p.status === "open" ? "text-warning" : "text-success"}>{p.status}</span>
-              {p.status === "open" && (
+              {p.status === "open" && !readOnly && (
                 <>
                   <button
                     type="button"
@@ -357,11 +362,13 @@ export default function DesignTab({
               api={api}
               designApprovalValid={view.designApprovalValid}
               onchanged={load}
+              readOnly={readOnly}
             />
           ))}
         </section>
       )}
 
+      {!readOnly && (
       <section aria-label="Agents for this item" className="flex flex-col gap-2 border-t border-edge pt-3">
         <h3 className="m-0 text-sm font-semibold">Agents for this item</h3>
         <AgentPicker label="Coordinator" agents={agents} value={overrides.coordinator} onChange={(p) => setRole("coordinator", p)} />
@@ -389,7 +396,8 @@ export default function DesignTab({
           {settingsMsg && <span role="status">{settingsMsg}</span>}
         </div>
       </section>
-      <GlobalAgents api={api} agents={agents} />
+      )}
+      {!readOnly && <GlobalAgents api={api} agents={agents} />}
     </div>
   );
 }

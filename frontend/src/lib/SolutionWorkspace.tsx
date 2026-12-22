@@ -236,7 +236,7 @@ function SolutionWorkspace({
           {selected ? (
             <EntryView entry={selected} closed={closed} onOpenHandover={() => navigate(workspaceHref(id, "design"))} />
           ) : (
-            <PageView id={id} page={page} entries={view.entries} />
+            <PageView id={id} page={page} entries={view.entries} closed={closed} />
           )}
         </section>
       </div>
@@ -256,7 +256,17 @@ function SolutionWorkspace({
   );
 }
 
-function PageView({ id, page, entries }: { id: string; page: WorkspacePage; entries: WorkspaceEntry[] }) {
+function PageView({
+  id,
+  page,
+  entries,
+  closed,
+}: {
+  id: string;
+  page: WorkspacePage;
+  entries: WorkspaceEntry[];
+  closed: boolean;
+}) {
   const worktrees = useMemo(
     () =>
       entries
@@ -268,7 +278,7 @@ function PageView({ id, page, entries }: { id: string; page: WorkspacePage; entr
     case "design":
       return (
         <div className="flex-1 overflow-y-auto">
-          <DesignTab key={id} draftId={id} />
+          <DesignTab key={id} draftId={id} readOnly={closed} />
         </div>
       );
     case "coordinator":

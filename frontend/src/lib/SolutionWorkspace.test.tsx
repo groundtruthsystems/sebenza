@@ -15,7 +15,14 @@ import {
 import { createProjectClient } from "./projectClient";
 
 vi.mock("./NavRail", () => ({ default: () => <nav data-testid="rail" /> }));
-vi.mock("./DesignTab", () => ({ default: ({ draftId }: { draftId: string }) => <div>design {draftId}</div> }));
+vi.mock("./DesignTab", () => ({
+  default: ({ draftId, readOnly }: { draftId: string; readOnly?: boolean }) => (
+    <div>
+      design {draftId}
+      {readOnly ? " read-only" : ""}
+    </div>
+  ),
+}));
 vi.mock("./GraphTab", () => ({ default: () => <div>graph page</div> }));
 vi.mock("./CoordinatorTab", () => ({ default: () => <div>coordinator page</div> }));
 vi.mock("./InboxActivity", () => ({
@@ -232,6 +239,8 @@ describe("SolutionWorkspace", () => {
     expect(screen.getByRole("note")).toHaveTextContent("“Done”");
     expect(screen.queryByTestId("pane")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close as complete" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Design" }));
+    expect(screen.getByText("design 01S read-only")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reopen" }));
     expect(vi.mocked(reopenSolution)).toHaveBeenCalledWith("01S");
   });
