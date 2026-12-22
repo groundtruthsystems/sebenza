@@ -13,7 +13,7 @@ import Terminal from "./Terminal";
 import TracksBoard from "./TracksBoard";
 import { getTheme } from "./themes";
 import { useStore } from "../store";
-import { errorMessage } from "./utils";
+import { errorMessage, worktreeCreationPhaseLabel } from "./utils";
 import type { ProjectClient } from "./projectClient";
 import type { WorktreeInfo } from "./types";
 
@@ -127,22 +127,104 @@ export default function WorktreePane({ client, branch }: WorktreePaneProps) {
             onrefreshagentterminal={() => setRevision((r) => r + 1)}
           />
         </div>
-      ) : view === "terminal" ? (
-        <Centered>
-          {worktree.creating ? (
-            <span>Creating the worktree…</span>
+      ) : view !== "terminal" ? null : worktree.creating ? (
+        <CreatingPlaceholder worktree={worktree} />
+      ) : (
+        <OpenSessionPrompt
+          worktree={worktree}
+          terminalOnly={false}
+          opening={busy}
+          onOpen={() => void run("open worktree", () => client.openWorktree(branch))}
+        />
+      )}
+    </div>
+  );
+}
+
+/** A worktree still being created: its name and the creation phase. */
+export function CreatingPlaceholder({ worktree }: { worktree: WorktreeInfo }) {
+  return (
+    <div className="flex-1 flex items-center justify-center px-6">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <span
+          className="spinner"
+          style={{ width: "24px", height: "24px", borderWidth: "2px" }}
+        ></span>
+        <WorktreeName worktree={worktree} />
+        <p className="text-xs text-muted">{worktreeCreationPhaseLabel(worktree.creationPhase)}</p>
+      </div>
+    </div>
+  );
+}
+
+/** A worktree with no tmux session: what it will run, and Open Session. */
+export function OpenSessionPrompt({
+  worktree,
+  terminalOnly,
+  opening,
+  onOpen,
+}: {
+  worktree: WorktreeInfo;
+  /** The agent has no in-app chat, so the terminal is its only surface. */
+  terminalOnly: boolean;
+  opening: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <div className="flex-1 flex items-center justify-center px-6">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <WorktreeName worktree={worktree} />
+        <div className="flex flex-col items-center gap-1">
+          {worktree.kind === "main" ? (
+            <>
+              {/* No profile or agent applies to the repo checkout — show
+                  where it lives instead. */}
+              <span className="text-xs text-muted">{worktree.path}</span>
+              <span className="text-xs text-muted">Opens a terminal in the main repository.</span>
+            </>
           ) : (
-            <button
-              type="button"
-              className="px-5 py-2 rounded-md bg-accent text-white text-sm font-medium cursor-pointer border-none hover:opacity-90 disabled:opacity-50"
-              disabled={busy}
-              onClick={() => void run("open worktree", () => client.openWorktree(branch))}
-            >
-              {busy ? "Opening…" : "Open Session"}
-            </button>
+            <>
+              {worktree.profile && (
+                <span className="text-xs text-muted">Profile: {worktree.profile}</span>
+              )}
+              {(worktree.agentLabel ?? worktree.agentName) && (
+                <span className="text-xs text-muted">
+                  Agent: {worktree.agentLabel ?? worktree.agentName}
+                </span>
+              )}
+              {worktree.agentName && terminalOnly && (
+                <span className="text-xs text-muted">This agent runs in the terminal only.</span>
+              )}
+            </>
           )}
-        </Centered>
-      ) : null}
+        </div>
+        <button
+          className="mt-2 px-5 py-2 rounded-md bg-accent text-white text-sm font-medium cursor-pointer border-none hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+          onClick={onOpen}
+          disabled={opening}
+        >
+          {opening ? (
+            <>
+              <span
+                className="spinner"
+                style={{ width: "14px", height: "14px", borderWidth: "1.5px" }}
+              ></span>{" "}
+              Opening...
+            </>
+          ) : (
+            "Open Session"
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function WorktreeName({ worktree }: { worktree: WorktreeInfo }) {
+  return (
+    <div>
+      <p className="text-sm text-primary font-medium">{worktree.label ?? worktree.branch}</p>
+      {worktree.label && <p className="text-[10px] text-muted">{worktree.branch}</p>}
     </div>
   );
 }

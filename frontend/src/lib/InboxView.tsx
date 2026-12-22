@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   convertInboxDraft,
   fetchConversionJob,
@@ -8,9 +8,7 @@ import {
   fetchInboxDrafts,
   loadInboxControlToken,
   patchInboxDraft,
-  saveInboxDraftBody,
   setInboxPriority,
-  connectInboxAgentStream,
   fetchInboxAgentJob,
   requestInboxDraftHelp,
   updateInboxNote,
@@ -42,7 +40,8 @@ import {
 import Toggle from "./Toggle";
 import ConvertDraftDialog, { type ConvertTarget } from "./ConvertDraftDialog";
 import { fetchProjects } from "./api";
-import { createDebouncer, saveDraftBody, type DraftLike } from "./inbox-editor";
+import { saveDraftBody, type DraftLike } from "./inbox-editor";
+import { draftSaveDeps, useDraftEditor, useInboxAgentJobs } from "./useInboxItem";
 import type { ProjectSummary } from "./types";
 import PriorityControl, { PriorityBadge } from "./InboxPriority";
 import {
@@ -51,8 +50,6 @@ import {
   type Priority,
   type PrioritySource,
 } from "./inbox-collab";
-
-const AUTOSAVE_MS = 800;
 
 type DraftStatus = "Draft" | "Promoted" | "Dropped";
 
@@ -137,13 +134,9 @@ export default function InboxView() {
   const [drafts, setDrafts] = useState<Summary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [body, setBody] = useState("");
   const [search, setSearch] = useState("");
   const [includeDropped, setIncludeDropped] = useState(false);
   const [status, setStatus] = useState("");
-  const [conflict, setConflict] = useState<{ theirs: string; theirHash: string } | null>(
-    null,
-  );
 
   // The rail's project-scoped destinations need a project to point at; with
   // none registered they are hidden rather than linking nowhere.
@@ -160,9 +153,6 @@ export default function InboxView() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
 
-  /** The newest agent-job frame for the open item. */
-  const [lastJob, setLastJob] = useState<InboxAgentJob | null>(null);
-  const [streamDown, setStreamDown] = useState(false);
 
   // Draft help: the job we are waiting on, its result, and — when the body
   // moved underneath it — the merge the operator must resolve.
@@ -177,8 +167,6 @@ export default function InboxView() {
   const [helpError, setHelpError] = useState("");
   const [helpProposal, setHelpProposal] = useState<InboxDraftHelpOutput | null>(null);
   const helpJobRef = useRef<string | null>(null);
-  /** Finished jobs seen on the stream, in case one lands before its id. */
-  const finishedJobs = useRef(new Map<string, InboxAgentJob>());
   const [merge, setMerge] = useState<{
     theirs: string;
     label: string;
@@ -188,8 +176,6 @@ export default function InboxView() {
   } | null>(null);
   const [mergeSaving, setMergeSaving] = useState(false);
 
-  const loadedRef = useRef<DraftLike>({ body: "", bodyHash: "" });
-  const debouncer = useMemo(() => createDebouncer(AUTOSAVE_MS), []);
 
   const route = useInboxRoute();
   const listRef = useRef<HTMLUListElement>(null);
@@ -232,30 +218,14 @@ export default function InboxView() {
       });
   }, []);
 
-  useEffect(() => () => debouncer.cancel(), [debouncer]);
+  const editor = useDraftEditor({ id: selectedId, setStatus, onSaved: () => void refresh() });
+  const { body, setBody, conflict, setConflict, loadedRef, debouncer } = editor;
+  const { persist, onBodyChange, takeTheirs, keepMine } = editor;
 
   // Follow the open item's system-agent jobs: triage results refresh the
   // requests, a draft-help result fills the proposal.
   const parsedId = draft && !draft.raw ? draft.id : null;
-  useEffect(() => {
-    if (!parsedId) return;
-    setLastJob(null);
-    setStreamDown(false);
-    finishedJobs.current.clear();
-    return connectInboxAgentStream(parsedId, {
-      onJob: (job) => {
-        if (job.status === "succeeded" || job.status === "failed") {
-          finishedJobs.current.set(job.jobId, job);
-        }
-        setLastJob(job);
-      },
-      onError: (message) => {
-        setStatus(message);
-        setStreamDown(true);
-      },
-      onClose: () => setStreamDown(true),
-    });
-  }, [parsedId]);
+  const { lastJob, streamDown, finishedJobs } = useInboxAgentJobs(parsedId, setStatus);
 
   /** Settle the pending draft-help job from a finished frame. */
   const settleHelp = useCallback((job: InboxAgentJob) => {
@@ -314,13 +284,14 @@ export default function InboxView() {
     try {
       const d = (await fetchInboxDraft(id)) as Draft;
       setDraft(d);
-      setBody(d.body);
-      loadedRef.current = { body: d.body, bodyHash: d.bodyHash };
+      editor.load(d);
       setStatus("");
     } catch (err) {
       setStatus((err as Error).message);
     }
-  }, [debouncer]);
+    // `editor.load` is stable; `editor` itself is a new object every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncer, setConflict]);
 
   useEffect(() => {
     setOriginProvider(() => ({
@@ -369,11 +340,11 @@ export default function InboxView() {
     try {
       const d = (await fetchInboxDraft(selectedId)) as Draft;
       setDraft(d);
-      setBody(d.body);
-      loadedRef.current = { body: d.body, bodyHash: d.bodyHash };
+      editor.load(d);
     } catch (err) {
       setStatus((err as Error).message);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
   const activeTab: PageTab = tabsFor(draft).includes(pageTab) ? pageTab : tabsFor(draft)[0];
@@ -409,46 +380,6 @@ export default function InboxView() {
     if (item) void open(item);
   }, [open]);
 
-  /** The hash-gated PUT, for autosave, draft help and merges alike. */
-  const saveDeps = useCallback(
-    (id: string) => ({
-      save: async (expectedHash: string, b: string) => {
-        const saved = (await saveInboxDraftBody(id, expectedHash, b)) as Draft;
-        return { bodyHash: saved.bodyHash };
-      },
-      reload: async () => (await fetchInboxDraft(id)) as Draft,
-    }),
-    [],
-  );
-
-  const persist = useCallback(
-    async (next: string) => {
-      if (!selectedId) return;
-      const outcome = await saveDraftBody(
-        saveDeps(selectedId),
-        loadedRef.current,
-        next,
-      );
-      switch (outcome.kind) {
-        case "saved":
-          loadedRef.current = { body: next, bodyHash: outcome.bodyHash };
-          setStatus("Saved");
-          void refresh();
-          break;
-        case "unchanged":
-          break;
-        case "conflict":
-          setConflict({ theirs: outcome.theirs, theirHash: outcome.theirHash });
-          setStatus("This draft changed on disk.");
-          break;
-        case "error":
-          setStatus(outcome.message);
-          break;
-      }
-    },
-    [selectedId, refresh, saveDeps],
-  );
-
   const requestHelp = async (instruction: string) => {
     if (!draft) return;
     setHelpPending(true);
@@ -470,7 +401,7 @@ export default function InboxView() {
   /** Write `next` against `base`; a 409 (re)opens the merge. */
   const applyBody = async (base: DraftLike, next: string, mine: string) => {
     if (!selectedId) return;
-    const outcome = await saveDraftBody(saveDeps(selectedId), base, next);
+    const outcome = await saveDraftBody(draftSaveDeps(selectedId), base, next);
     switch (outcome.kind) {
       case "saved":
       case "unchanged": {
@@ -538,29 +469,6 @@ export default function InboxView() {
     } finally {
       setMergeSaving(false);
     }
-  };
-
-  const onBodyChange = (next: string) => {
-    setBody(next);
-    setStatus("");
-    debouncer.schedule(() => void persist(next));
-  };
-
-  const takeTheirs = () => {
-    if (!conflict) return;
-    setBody(conflict.theirs);
-    loadedRef.current = { body: conflict.theirs, bodyHash: conflict.theirHash };
-    setConflict(null);
-    setStatus("Reloaded from disk.");
-  };
-
-  const keepMine = async () => {
-    if (!conflict || !selectedId) return;
-    // Adopt their hash, then write our body over it. Only the body moves —
-    // the conversion history in frontmatter is the server's to keep.
-    loadedRef.current = { body: conflict.theirs, bodyHash: conflict.theirHash };
-    setConflict(null);
-    await persist(body);
   };
 
   const onCreate = async (title: string) => {
