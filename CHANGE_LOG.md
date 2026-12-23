@@ -1,5 +1,9 @@
 ## Change Log
 
+### 2026-12-22 — UML activity and deployment diagrams with a shared component library (uml_diagram_library_20261222)
+
+Solution items can now hold `uml` notes: full UML activity diagrams with swimlanes and deployment diagrams, drawn on a canvas and stored as Mermaid text with `%% sebenza:` comment lines for layout and properties, so agents read them as plain text and anything the canvas cannot parse opens as source. Any element can be saved to a component library shared by every solution (`~/.ai/sebenza/diagram-library`), then searched for and placed from the canvas; placed copies are independent, show when the library version has changed, and stay in notes after a component is deleted. Library writes from the dashboard or `sebenza-cli` need the operator token, while reads need none, and the coordinator can propose `uml` notes that are stored only once the operator confirms them. The diagram preview shows text instead of drawing anything that could load content from another site (threat T-063), and the minimum Rust version is now 1.89.
+
 ### 2026-12-22 — UML deployment diagrams (uml_deployment_diagrams_20261222)
 
 The diagram editor can now draw UML deployment diagrams: nodes, devices and execution environments nested to any depth, the artifacts, components, databases, interfaces and notes in them, and communication paths, «deploy» and «use» links between any of these. They are saved in the note as a Mermaid flowchart with a `%% sebenza:kind deployment` line and a UML type in every label, and the skill references now tell agents to write that form, so their deployment diagrams open on the canvas. A diagram carrying a `%% sebenza:` comment this version does not know now opens as source, where before the comment was lost on save. The format is the one designed for the wider UML library track, which can build on it.
