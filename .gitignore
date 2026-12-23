@@ -7,4 +7,6 @@ frontend/dist/
 .ai/sebenza/inbox-origin.json
 .ai/sebenza/inbox-notes.json
 .ai/sebenza/inbox-note.md
+.ai/sebenza/solution-handover.md
+.ai/sebenza/solution/
 __pycache__/

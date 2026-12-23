@@ -222,7 +222,8 @@ When the Sebenza daemon converts an inbox item into a worktree, it writes per-wo
 `.ai/sebenza/`:
 - `inbox-origin.json`, which links the worktree to its item;
 - `inbox-notes.json`, which holds every note;
-- `inbox-note.md`, the notes as Markdown.
+- `inbox-note.md`, the notes as Markdown;
+- `solution-handover.md` and `solution/`, the approved handover and design documents of a solution item.
 
 They are the operator's notes and this worktree's link, not project context, so they must never be
 committed. That matters most because §6 stages the whole `.ai/sebenza/` directory.
@@ -235,6 +236,8 @@ absent):
 .ai/sebenza/inbox-origin.json
 .ai/sebenza/inbox-notes.json
 .ai/sebenza/inbox-note.md
+.ai/sebenza/solution-handover.md
+.ai/sebenza/solution/
 ```
 
 If one of them is already tracked (`git ls-files .ai/sebenza/inbox-*`), tell the user and offer

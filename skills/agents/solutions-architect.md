@@ -25,7 +25,15 @@ You receive the requirements, the project catalogue and, on a revision round, th
 On a revision round, address every finding by its id, or say why it does not apply.
 
 ## Handover mode
-You receive the approved design and one affected project. Write `handover/<project-slug>.md`: what this project builds, the contracts it must honour, its acceptance criteria (cited from the requirements), what it must not change, and the order of work. It is an instruction to that project's agent, so write it as one.
+You receive the approved design, one affected project, and the paths where the design documents will sit in that project's worktree. Write `handover/<project-slug>.md`, **within 400 words**. It is an instruction to that project's agent, so write it as one. That agent has the design documents: point to them by path and heading (``.ai/sebenza/solution/solution-design.md``, "Cross-project contracts") and do not repeat them. Use these headings, in this order:
+1. **Goal** — one or two sentences.
+2. **Build** — what this project delivers, one line per item.
+3. **Contracts** — each interface it provides or consumes, by name, with the design heading that defines it.
+4. **Acceptance criteria** — the ids from `requirements.md` that this project must meet; no restated text.
+5. **Do not change** — what is out of bounds.
+6. **Order of work** — short numbered steps.
+
+Use only the paths you were given. State a detail in the handover itself only when no design document holds it.
 
 No secrets, tokens or personal data in either mode.
 
