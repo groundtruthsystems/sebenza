@@ -61,10 +61,29 @@ export function parseInboxRoute(search: string): InboxRoute {
 
 /** A solution workspace keeps its own path under full screen, so Close,
  *  Back and a reload all come back to the workspace, not the inbox list. */
-function workspaceHome(): { path: string; page: string | null } | null {
+function workspaceHome(): { path: string; page: string | null; request: string | null } | null {
   const { pathname, search } = window.location;
   if (!/^\/inbox\/solutions\/[^/]+\/?$/.test(pathname)) return null;
-  return { path: pathname, page: new URLSearchParams(search).get("page") };
+  const q = new URLSearchParams(search);
+  return { path: pathname, page: q.get("page"), request: q.get("request") };
+}
+
+/** A workspace page's URL, with the request selected on it, if any. */
+function workspaceUrl(path: string, page: string | null, request: string | null): string {
+  const q = new URLSearchParams();
+  if (page) q.set("page", page);
+  if (request) q.set("request", request);
+  const s = q.toString();
+  return s ? `${path}?${s}` : path;
+}
+
+/** Select a request on a solution workspace's Requests page, or none. Each
+ *  change is a history entry, so Back walks through what was read. */
+export function selectRequest(requestId: string | null): void {
+  const home = workspaceHome();
+  if (!home || home.request === requestId) return;
+  window.history.pushState(null, "", workspaceUrl(home.path, home.page, requestId));
+  notify();
 }
 
 /** The full-screen URL for an item, one of its documents, a handover, or one request card. */
@@ -124,7 +143,7 @@ export function closeFullscreen(item: string): void {
     null,
     "",
     home
-      ? `${home.path}${home.page ? `?page=${encodeURIComponent(home.page)}` : ""}`
+      ? workspaceUrl(home.path, home.page, home.request)
       : `/inbox?item=${encodeURIComponent(item)}`,
   );
   notify();

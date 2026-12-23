@@ -6,7 +6,7 @@ import { renderCommentMarkdown } from "./inboxMarkdown";
 import { WarningBadges } from "./InboxComments";
 import Btn from "./Btn";
 
-const statusTone: Record<InboxRequest["status"], string> = {
+export const statusTone: Record<InboxRequest["status"], string> = {
   open: "border-accent text-accent",
   proposed: "border-warning text-warning",
   confirmed: "border-edge text-muted",

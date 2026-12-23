@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   archiveInboxRequest,
   confirmInboxRequest,
@@ -21,9 +21,11 @@ import type {
   InboxRequestFilter,
 } from "./api-contract";
 import { isStale, type WorktreeRef } from "./inbox-collab";
-import { closeFullscreen, openFullscreen, useInboxRoute } from "./fullscreenRoute";
+import { closeFullscreen, openFullscreen, selectRequest, useInboxRoute } from "./fullscreenRoute";
 import InboxComments from "./InboxComments";
 import InboxRequestCard from "./InboxRequestCard";
+import InboxRequestRow from "./InboxRequestRow";
+import Btn from "./Btn";
 import OperatorSignInDialog from "./OperatorSignInDialog";
 import RequestItemFullscreen from "./RequestItemFullscreen";
 import { isOperatorRequired } from "./operator";
@@ -44,6 +46,9 @@ const FILTERS: { id: InboxRequestFilter; label: string }[] = [
  * The open item's requests and comment threads, side by side with the
  * editor. Owns their loading and the operator's decisions; the agent stream
  * lives in the view and arrives here as `lastJob`.
+ *
+ * With `split` it fills its parent like a mail client: the list holds one row
+ * per request, and the one named by the URL's `request` opens beside it.
  */
 export default function InboxActivity({
   draftId,
@@ -51,6 +56,7 @@ export default function InboxActivity({
   lastJob,
   onchanged,
   readOnly = false,
+  split = false,
 }: {
   draftId: string;
   worktrees: WorktreeRef[];
@@ -61,10 +67,15 @@ export default function InboxActivity({
   /** A closed solution: requests and threads read, nothing is decided or
    *  posted, and redaction needs the operator. */
   readOnly?: boolean;
+  /** List and reading pane side by side, for a solution workspace. */
+  split?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("requests");
   const [groups, setGroups] = useState<InboxCommentGroups>(EMPTY);
   const [requests, setRequests] = useState<InboxRequest[]>([]);
+  /** Every request whatever the filter, for the reading pane: a request that
+   *  is answered while open may leave the filtered list. Null until loaded. */
+  const [all, setAll] = useState<InboxRequest[] | null>(null);
   const [filter, setFilter] = useState<InboxRequestFilter>("all");
   const [error, setError] = useState("");
   /** A confirm the server refused until the operator signs in. */
@@ -79,21 +90,28 @@ export default function InboxActivity({
   changed.current = onchanged;
 
   const load = useCallback(async () => {
-    const [c, r] = await Promise.allSettled([
+    const [c, r, a] = await Promise.allSettled([
       fetchInboxComments(draftId),
       fetchInboxRequests(draftId, filter),
+      split && filter !== "all" ? fetchInboxRequests(draftId, "all") : null,
     ]);
     if (c.status === "fulfilled") setGroups(c.value);
     if (r.status === "fulfilled") setRequests(r.value.requests);
-    const failed = [c, r].find((x) => x.status === "rejected");
+    const every = filter === "all" ? r : a;
+    if (split && every.status === "fulfilled" && every.value) setAll(every.value.requests);
+    const failed = [c, r, a].find((x) => x.status === "rejected");
     setError(failed ? ((failed as PromiseRejectedResult).reason as Error).message : "");
-  }, [draftId, filter]);
+  }, [draftId, filter, split]);
 
   useEffect(() => {
     setGroups(EMPTY);
-    setRequests([]);
+    setAll(null);
     setTriaging(new Set());
     setSignIn(null);
+  }, [draftId]);
+
+  useEffect(() => {
+    setRequests([]);
     void load();
   }, [load]);
 
@@ -129,6 +147,7 @@ export default function InboxActivity({
   };
 
   const route = useInboxRoute();
+  const selectedId = split ? route.request : null;
   const fullRequestId = route.full && route.item === draftId ? route.request : null;
 
   /** Confirm, using the operator token for a solution problem. A missing
@@ -172,7 +191,11 @@ export default function InboxActivity({
   const actions = (requestId: string) => ({
     onconfirm: (c: { contentHash: string; body?: string }) =>
       decide(() =>
-        submitConfirm(requestId, c, requests.find((r) => r.requestId === requestId)?.origin),
+        submitConfirm(
+          requestId,
+          c,
+          (all ?? requests).find((r) => r.requestId === requestId)?.origin,
+        ),
       ),
     onreject: (reason: string) => decide(() => rejectInboxRequest(draftId, requestId, reason)),
     onredeliver: () => decide(() => redeliverInboxRequest(draftId, requestId)),
@@ -199,8 +222,8 @@ export default function InboxActivity({
         : "border-transparent text-muted hover:text-primary"
     }`;
 
-  return (
-    <aside className="w-[360px] shrink-0 border-l border-edge bg-sidebar flex flex-col min-h-0">
+  const overlays = (
+    <>
       {fullRequestId && (
         <RequestItemFullscreen
           draftId={draftId}
@@ -210,6 +233,18 @@ export default function InboxActivity({
           {...actions(fullRequestId)}
         />
       )}
+      {signIn && (
+        <OperatorSignInDialog onclose={() => setSignIn(null)} onsignedin={resubmitAfterSignIn} />
+      )}
+    </>
+  );
+
+  const list = (
+    <aside
+      className={`w-[360px] shrink-0 border-edge bg-sidebar flex flex-col min-h-0 ${
+        split ? `border-r max-md:w-full ${selectedId ? "max-md:hidden" : ""}` : "border-l"
+      }`}
+    >
       <div role="tablist" className="flex border-b border-edge">
         <button
           type="button"
@@ -272,17 +307,29 @@ export default function InboxActivity({
               )}
             </p>
           )}
-          <fieldset disabled={readOnly} className="contents">
-            {requests.map((r) => (
-              <InboxRequestCard
+          {split ? (
+            requests.map((r) => (
+              <InboxRequestRow
                 key={r.requestId}
                 request={r}
+                selected={r.requestId === selectedId}
                 triaging={triaging.has(r.requestId)}
-                onOpenFullscreen={() => openFullscreen(draftId, { request: r.requestId })}
-                {...actions(r.requestId)}
+                onselect={() => selectRequest(r.requestId)}
               />
-            ))}
-          </fieldset>
+            ))
+          ) : (
+            <fieldset disabled={readOnly} className="contents">
+              {requests.map((r) => (
+                <InboxRequestCard
+                  key={r.requestId}
+                  request={r}
+                  triaging={triaging.has(r.requestId)}
+                  onOpenFullscreen={() => openFullscreen(draftId, { request: r.requestId })}
+                  {...actions(r.requestId)}
+                />
+              ))}
+            </fieldset>
+          )}
         </div>
       ) : (
         <div className="flex-1 min-h-0">
@@ -311,9 +358,104 @@ export default function InboxActivity({
           />
         </div>
       )}
-      {signIn && (
-        <OperatorSignInDialog onclose={() => setSignIn(null)} onsignedin={resubmitAfterSignIn} />
-      )}
+      {!split && overlays}
     </aside>
+  );
+  if (!split) return list;
+
+  // The overlays sit outside the list, which is hidden on a narrow screen.
+  return (
+    <div className="flex-1 min-w-0 min-h-0 flex">
+      {list}
+      <ReadingPane
+        requests={all}
+        selectedId={selectedId}
+        error={error}
+        renderCard={(r) => (
+          <fieldset disabled={readOnly} className="contents">
+            <InboxRequestCard
+              reading
+              request={r}
+              triaging={triaging.has(r.requestId)}
+              onOpenFullscreen={() => openFullscreen(draftId, { request: r.requestId })}
+              {...actions(r.requestId)}
+            />
+          </fieldset>
+        )}
+      />
+      {overlays}
+    </div>
+  );
+}
+
+/**
+ * The selected request at reading width. A request opened once stays mounted,
+ * hidden, so an unsent answer survives a look at another one.
+ */
+function ReadingPane({
+  requests,
+  selectedId,
+  error,
+  renderCard,
+}: {
+  requests: InboxRequest[] | null;
+  selectedId: string | null;
+  error: string;
+  renderCard: (request: InboxRequest) => ReactNode;
+}) {
+  const [opened, setOpened] = useState<string[]>([]);
+  if (selectedId && !opened.includes(selectedId)) setOpened([...opened, selectedId]);
+
+  // On a narrow screen the list and the pane replace each other, which would
+  // drop the keyboard focus: move it to the control that is now visible.
+  const backRef = useRef<HTMLButtonElement>(null);
+  const previous = useRef(selectedId);
+  useEffect(() => {
+    const from = previous.current;
+    previous.current = selectedId;
+    if (from === selectedId) return;
+    if (selectedId) {
+      if (!from && backRef.current?.offsetParent) backRef.current.focus();
+    } else if (from) {
+      document.querySelector<HTMLElement>(`[data-request-row="${CSS.escape(from)}"]`)?.focus();
+    }
+  }, [selectedId]);
+
+  const found = requests?.some((r) => r.requestId === selectedId);
+  return (
+    <section
+      aria-label="Selected request"
+      className={`flex-1 min-w-0 min-h-0 flex flex-col ${selectedId ? "" : "max-md:hidden"}`}
+    >
+      {selectedId && (
+        <div className="md:hidden px-3 py-2 border-b border-edge">
+          <Btn small type="button" ref={backRef} onClick={() => selectRequest(null)}>
+            Back to list
+          </Btn>
+        </div>
+      )}
+      {!selectedId && (
+        <p className="m-auto px-6 text-sm text-muted">Select a request to read it here.</p>
+      )}
+      {selectedId && !requests && !error && (
+        <p className="m-auto px-6 text-sm text-muted">Loading…</p>
+      )}
+      {selectedId && !found && (requests || error) && (
+        <p role="alert" className="m-auto px-6 text-sm text-danger">
+          {requests ? "This request was not found." : error}
+        </p>
+      )}
+      {requests
+        ?.filter((r) => opened.includes(r.requestId))
+        .map((r) => (
+          <div
+            key={r.requestId}
+            hidden={r.requestId !== selectedId}
+            className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6"
+          >
+            <div className="max-w-3xl mx-auto w-full">{renderCard(r)}</div>
+          </div>
+        ))}
+    </section>
   );
 }

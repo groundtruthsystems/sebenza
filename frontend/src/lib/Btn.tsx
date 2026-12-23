@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 
 type Variant = "default" | "cta" | "danger" | "accent-outline" | "danger-outline";
 
@@ -23,7 +23,7 @@ export default function Btn({
   className = "",
   children,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: ComponentPropsWithRef<"button"> & {
   variant?: Variant;
   small?: boolean;
   children: ReactNode;

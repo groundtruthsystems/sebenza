@@ -32,7 +32,9 @@ import {
   type WorkspaceEntry,
   type WorkspaceEntryState,
 } from "./solutionApi";
+import type { WorktreeRef } from "./inbox-collab";
 import { errorMessage } from "./utils";
+import { useInboxAgentJobs } from "./useInboxItem";
 import type { InboxNote } from "./api";
 
 /** How often the workspace re-reads its entries while visible. */
@@ -316,17 +318,7 @@ function PageView({
     case "coordinator":
       return <CoordinatorPage id={id} closed={closed} />;
     case "requests":
-      return (
-        <div className="flex-1 overflow-y-auto">
-          <InboxActivity
-            draftId={id}
-            worktrees={worktrees}
-            lastJob={null}
-            onchanged={() => {}}
-            readOnly={closed}
-          />
-        </div>
-      );
+      return <RequestsPage key={id} id={id} worktrees={worktrees} closed={closed} />;
     case "graph":
       return (
         <div className="flex-1 overflow-y-auto">
@@ -334,6 +326,39 @@ function PageView({
         </div>
       );
   }
+}
+
+const ignore = () => {};
+
+/** Requests as an inbox: the list, and the selected request beside it. */
+function RequestsPage({
+  id,
+  worktrees,
+  closed,
+}: {
+  id: string;
+  worktrees: WorktreeRef[];
+  closed: boolean;
+}) {
+  // A closed solution runs no agent work, so there is nothing to stream.
+  const { lastJob, streamDown } = useInboxAgentJobs(closed ? null : id, ignore);
+  return (
+    <>
+      {streamDown && !closed && (
+        <p role="status" className="m-0 px-4 py-1 text-xs text-muted border-b border-edge">
+          Live updates stopped. Reload the page to see new activity.
+        </p>
+      )}
+      <InboxActivity
+        split
+        draftId={id}
+        worktrees={worktrees}
+        lastJob={lastJob}
+        onchanged={ignore}
+        readOnly={closed}
+      />
+    </>
+  );
 }
 
 /** The coordinator page needs the item's notes, which the workspace view omits. */
