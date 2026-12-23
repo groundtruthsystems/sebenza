@@ -11,6 +11,7 @@ pub mod grok_session_log;
 pub mod hooks;
 pub mod inbox_store;
 pub mod instance_registry;
+pub mod json_dir_store;
 pub mod lxc;
 pub mod opencode_session_log;
 pub mod projects_registry;
