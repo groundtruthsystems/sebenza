@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InboxRequest } from "./api-contract";
 import { OperatorRequired } from "./operator";
@@ -298,5 +298,141 @@ describe("solution problem sign-in", () => {
 
     expect(api.confirmInboxRequest).toHaveBeenCalledWith("01D", "R-wt", { contentHash: "ph" });
     expect(screen.queryByRole("heading", { name: "Sign in as the operator" })).toBeNull();
+  });
+});
+
+describe("split layout (solution workspace)", () => {
+  const HOME = "/inbox/solutions/01D?page=requests";
+  const where = () => window.location.pathname + window.location.search;
+  const pane = () => screen.getByRole("region", { name: "Selected request" });
+  const row = (id: string) => screen.findByRole("button", { name: new RegExp(`^Title ${id}`) });
+  const openCard = (id: string) => within(pane()).findByRole("article", { name: `Request: Title ${id}` });
+
+  beforeEach(() => window.history.replaceState(null, "", HOME));
+
+  function split(readOnly = false) {
+    return render(
+      <InboxActivity split draftId="01D" worktrees={[]} lastJob={null} onchanged={() => {}} readOnly={readOnly} />,
+    );
+  }
+
+  it("lists rows, with nothing selected on arrival", async () => {
+    split();
+    expect(await row("R-open")).not.toHaveAttribute("aria-current");
+    expect(shown()).toEqual([]);
+    expect(pane()).toHaveTextContent("Select a request");
+  });
+
+  it("opens the clicked request in the pane and in the URL", async () => {
+    const user = userEvent.setup();
+    split();
+    await user.click(await row("R-open"));
+    expect(await openCard("R-open")).toBeInTheDocument();
+    expect(where()).toBe(`${HOME}&request=R-open`);
+    expect(await row("R-open")).toHaveAttribute("aria-current", "true");
+    await user.click(await row("R-failed"));
+    expect(shown()).toEqual(["Request: Title R-failed"]);
+  });
+
+  it("restores the selection from the URL and follows Back", async () => {
+    window.history.replaceState(null, "", `${HOME}&request=R-failed`);
+    split();
+    expect(await openCard("R-failed")).toBeInTheDocument();
+    act(() => {
+      window.history.replaceState(null, "", HOME);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(shown()).toEqual([]);
+    expect(pane()).toHaveTextContent("Select a request");
+  });
+
+  it("says when the request in the URL does not exist", async () => {
+    window.history.replaceState(null, "", `${HOME}&request=nope`);
+    split();
+    expect(await within(pane()).findByRole("alert")).toHaveTextContent(/not found/i);
+  });
+
+  it("shows a load failure in the pane, not not-found", async () => {
+    window.history.replaceState(null, "", `${HOME}&request=R-open`);
+    api.fetchInboxRequests.mockRejectedValue(new Error("daemon down"));
+    split();
+    expect(await within(pane()).findByRole("alert")).toHaveTextContent("daemon down");
+  });
+
+  it("keeps the open request, with its new status, when the filter drops it", async () => {
+    const user = userEvent.setup();
+    let list = ALL;
+    api.fetchInboxRequests.mockImplementation(async (_id: string, f?: string) => ({
+      requests: !f || f === "all" ? list : list.filter((r) => MAP[f].includes(r.status)),
+    }));
+    api.dismissInboxRequest.mockImplementation(async () => {
+      list = list.map((r) => (r.requestId === "R-open" ? { ...r, status: "dismissed" as const } : r));
+    });
+    split();
+    await user.click(await screen.findByRole("button", { name: "Unanswered" }));
+    await user.click(await row("R-open"));
+    await user.click(within(await openCard("R-open")).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Title R-open/ })).toBeNull());
+    expect(within(await openCard("R-open")).getByText("dismissed")).toBeInTheDocument();
+  });
+
+  it("keeps unsent text while another request or filter is shown", async () => {
+    const user = userEvent.setup();
+    split();
+    await user.click(await row("R-open"));
+    await user.type(within(await openCard("R-open")).getByLabelText("Resolution"), "half an answer");
+    await user.click(await row("R-failed"));
+    await user.click(screen.getByRole("button", { name: "Answered" }));
+    await user.click(screen.getByRole("button", { name: "All" }));
+    await user.click(await row("R-open"));
+    expect(within(await openCard("R-open")).getByLabelText("Resolution")).toHaveValue("half an answer");
+  });
+
+  it("keeps the request open beside the Comments tab, and goes back to the list", async () => {
+    const user = userEvent.setup();
+    split();
+    await user.click(await row("R-open"));
+    await user.click(screen.getByRole("tab", { name: /Comments/ }));
+    expect(await openCard("R-open")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to list" }));
+    expect(where()).toBe(HOME);
+    expect(shown()).toEqual([]);
+  });
+
+  it("opens rows of a closed solution but decides nothing", async () => {
+    const user = userEvent.setup();
+    split(true);
+    await user.click(await row("R-open"));
+    const card = await openCard("R-open");
+    expect(within(card).getByRole("button", { name: "Dismiss" })).toBeDisabled();
+    expect(within(card).getByLabelText("Resolution")).toBeDisabled();
+  });
+
+  it("asks for a sign-in from the pane and keeps the card", async () => {
+    const user = userEvent.setup();
+    const problem = req("R-prob", "proposed", {
+      origin: "solution_problem",
+      worktree: undefined,
+      proposal: "Use OIDC.",
+      proposalHash: "ph",
+    });
+    api.fetchInboxRequests.mockResolvedValue({ requests: [problem] });
+    api.confirmInboxRequest.mockRejectedValue(new OperatorRequired());
+    split();
+    await user.click(await row("R-prob"));
+    await user.click(within(await openCard("R-prob")).getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByRole("heading", { name: "Sign in as the operator" })).toBeInTheDocument();
+    expect(await openCard("R-prob")).toBeInTheDocument();
+  });
+
+  it("goes full screen and returns to the selected request", async () => {
+    const user = userEvent.setup();
+    split();
+    await user.click(await row("R-open"));
+    await user.click(within(await openCard("R-open")).getByRole("button", { name: "Open Title R-open full screen" }));
+    expect(await screen.findByRole("region", { name: "Full-screen request Title R-open" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(where()).toBe(`${HOME}&request=R-open`));
+    expect(await openCard("R-open")).toBeInTheDocument();
   });
 });

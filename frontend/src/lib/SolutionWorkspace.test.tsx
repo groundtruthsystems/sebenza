@@ -30,10 +30,24 @@ vi.mock("./CoordinatorTab", () => ({
   ),
 }));
 vi.mock("./InboxActivity", () => ({
-  default: ({ worktrees, readOnly }: { worktrees: unknown[]; readOnly?: boolean }) => (
+  default: ({
+    worktrees,
+    readOnly,
+    split,
+    lastJob,
+  }: {
+    worktrees: unknown[];
+    readOnly?: boolean;
+    split?: boolean;
+    lastJob: { jobId: string } | null;
+  }) => (
     <div>
-      requests for {worktrees.length}
-      {readOnly ? " read-only" : ""}
+      <div>
+        requests for {worktrees.length}
+        {readOnly ? " read-only" : ""}
+      </div>
+      {split && <div>split layout</div>}
+      {lastJob && <div>job {lastJob.jobId}</div>}
     </div>
   ),
 }));
@@ -52,7 +66,9 @@ vi.mock("./WorktreePane", () => ({
 vi.mock("./projectClient", () => ({
   createProjectClient: vi.fn((base: string) => ({ base })),
 }));
+const stream = vi.hoisted(() => ({ connect: vi.fn() }));
 vi.mock("./api", () => ({
+  connectInboxAgentStream: stream.connect,
   fetchInboxDraft: vi.fn(async () => ({ notes: [], listHash: "" })),
   fetchProjects: vi.fn(async () => []),
 }));
@@ -136,6 +152,7 @@ function at(path: string) {
 
 beforeEach(() => {
   token.value = "op-token";
+  stream.connect.mockReturnValue(() => {});
   workspace.mockResolvedValue(view());
 });
 
@@ -338,8 +355,30 @@ describe("SolutionWorkspace", () => {
     // As after a reload: no in-app origin to go back to.
     window.history.replaceState(null, "", window.location.href);
     act(() => closeFullscreen("01S"));
-    expect(window.location.pathname + window.location.search).toBe("/inbox/solutions/01S?page=requests");
+    expect(window.location.pathname + window.location.search).toBe(
+      "/inbox/solutions/01S?page=requests&request=R1",
+    );
     expect(screen.getByText("requests for 1")).toBeInTheDocument();
+  });
+
+  it("shows requests in the split layout, fed by the item's job stream", async () => {
+    at("/inbox/solutions/01S?page=requests");
+    render(<SolutionsPage />);
+    expect(await screen.findByText("split layout")).toBeInTheDocument();
+    expect(stream.connect).toHaveBeenCalledWith("01S", expect.anything());
+    const { onJob, onClose } = stream.connect.mock.calls[0][1];
+    act(() => onJob({ jobId: "J1", status: "succeeded" }));
+    expect(screen.getByText("job J1")).toBeInTheDocument();
+    act(() => onClose());
+    expect(screen.getByRole("status")).toHaveTextContent(/live updates stopped/i);
+  });
+
+  it("opens no job stream for a closed solution", async () => {
+    workspace.mockResolvedValue(view({ closure: { at: "2026-12-01T00:00:00Z", note: null } as never }));
+    at("/inbox/solutions/01S?page=requests");
+    render(<SolutionsPage />);
+    expect(await screen.findByText("requests for 1 read-only")).toBeInTheDocument();
+    expect(stream.connect).not.toHaveBeenCalled();
   });
 
   // TS-20, TS-23: one pane at a time, keyed by (project, branch): picking
