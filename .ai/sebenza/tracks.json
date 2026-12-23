@@ -27,7 +27,7 @@
       "track_id": "shared_diagram_space_20261223",
       "type": "feature",
       "description": "Shared diagram space: a Diagrams page and sebenza-cli diagrams commands that keep an inventory of UML (Mermaid) and BPMN diagrams, created on their own and imported as independent copies into any inbox item or solution.",
-      "status": "backlog",
+      "status": "doing",
       "design_path": "./tracks/shared_diagram_space_20261223/design.md",
       "test_plan_path": "./tracks/shared_diagram_space_20261223/test-plan.md",
       "created_at": "2026-12-23T00:00:00Z",
@@ -36,7 +36,7 @@
         {
           "id": "phase-1",
           "name": "Shared helpers from existing code",
-          "status": "backlog"
+          "status": "doing"
         },
         {
           "id": "phase-2",

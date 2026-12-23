@@ -5,14 +5,14 @@
     {
       "id": "phase-1",
       "name": "Shared helpers from existing code",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-1-task-1",
           "name": "Extract JsonDirStore",
           "description": "Move folder, lock, atomic write and symlink checks out of the component library store, with a size cap, a decoder, single-file reads and name listing.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/adapters/"
           ]
@@ -75,7 +75,7 @@
         {
           "id": "phase-2-task-2",
           "name": "Implement the shared diagram domain, store and service",
-          "description": "Store one JSON file per diagram and apply the note checks, naming every field with a scan hit.",
+          "description": "Store one JSON file per diagram and apply the note checks, naming every field with a scan hit and returning confirmed hits to log.",
           "status": "backlog",
           "files": [
             "crates/common/src/"
@@ -99,6 +99,7 @@
             "crates/common/src/"
           ],
           "test_scenarios": [
+            "TS-01",
             "TS-05",
             "TS-06",
             "TS-09",
@@ -133,7 +134,7 @@
         {
           "id": "phase-3-task-2",
           "name": "Implement the diagram routes",
-          "description": "Serve /api/diagrams and its BPMN check with route-table entries, the operator guard and body limits.",
+          "description": "Serve /api/diagrams and its BPMN check, and add the service to AppState and its test fixtures with a temporary folder.",
           "status": "backlog",
           "files": [
             "crates/sebenza-server/src/"
@@ -314,7 +315,7 @@
         {
           "id": "phase-5-task-7",
           "name": "Execute page and editor scenarios",
-          "description": "Run the component and static scenarios for the page and editors.",
+          "description": "Run the component and static scenarios for the page and editors. TS-08 covers only the page here.",
           "status": "backlog",
           "files": [
             "frontend/src/"
@@ -357,7 +358,7 @@
         {
           "id": "phase-6-task-1",
           "name": "Write tests for import and Save to shared",
-          "description": "Add failing tests for the picker, refusals, closed solutions, component links and saving a note to shared.",
+          "description": "Add failing tests for the picker, refusals, closed solutions, component links and saving a note to shared, and narrow the note card's no-save-button assertion.",
           "status": "backlog",
           "files": [
             "frontend/src/lib/**/*.test.ts",
@@ -367,11 +368,12 @@
         {
           "id": "phase-6-task-2",
           "name": "Report a closed solution as closed",
-          "description": "Treat a 409 solution_closed on note writes as a refusal rather than changed notes.",
+          "description": "Treat a 409 solution_closed on note writes as a refusal with its own wording rather than changed notes.",
           "status": "backlog",
           "files": [
             "frontend/src/lib/api.ts",
-            "frontend/src/lib/diagram/bpmn/noteWrites.ts"
+            "frontend/src/lib/diagram/bpmn/noteWrites.ts",
+            "frontend/src/lib/diagram/bpmn/refusals.ts"
           ]
         },
         {
@@ -408,6 +410,7 @@
             "frontend/src/"
           ],
           "test_scenarios": [
+            "TS-08",
             "TS-19",
             "TS-20",
             "TS-21",

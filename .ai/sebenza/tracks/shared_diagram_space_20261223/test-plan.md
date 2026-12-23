@@ -65,7 +65,7 @@ labels actually stop prompt injection.
 | TS-31 | Older daemon | C | P1 | Given a daemon answering 200 with HTML, when any command runs, then it fails and never claims success | Test |
 | TS-32 | UC-08a, T-024, T-001 | S | P1 | Given only the control token, when writing, then refused before body or store is read; import succeeds | Test |
 | TS-33 | T-001, T-020 | S | P1 | Given a foreign `Host` or `Origin`, when calling any route, then 403; a write or `validate` without a token is 401 | Test |
-| TS-34 | T-024, audit | S | P1 | Given allowed and refused writes, then the audit has id, revision and credential class, plus field and category if confirmed; never content | Test |
+| TS-34 | T-024, audit | S | P1 | Given allowed and refused writes, then the audit has id, revision and credential class, a confirmed save also logs field and category; never content | Test |
 | TS-35 | T-006 | C | P1 | Given instruction-like, multi-line text in every field, when listed or read, then output is labelled data; description and body are fenced | Test |
 | TS-36 | T-063 | F | P1 | Given UML naming a remote address, when previewed on page or picker, then no element carries it | Test |
 | TS-37 | T-004, T-063 | T | P1 | Given the page, picker and wrappers, then no raw-HTML sink; previews use only the guarded viewers | Static test |

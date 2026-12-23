@@ -42,7 +42,7 @@ and imported into any item or solution as an independent note.
 
 - NFR-01: Listing 500 maximum-size files takes at most 1 second in a release build with a warm cache; a miss is raised with the operator.
 - NFR-02: Editors, Mermaid and BPMN libraries stay out of the core bundle.
-- NFR-03: Changes to existing code keep behaviour; existing test files pass unedited.
+- NFR-03: Moves of existing code (phase 1 and the BPMN save) keep behaviour, with existing test files unedited. Later tasks may add the new service to test fixtures, extend the rail and static tests, and narrow the note card's "no save button" assertion.
 - NFR-04: No new crates, npm packages or settings.
 - NFR-05: Previews load nothing from remote addresses and use only the guarded viewers.
 
