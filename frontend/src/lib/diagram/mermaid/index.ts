@@ -1,7 +1,9 @@
 import type { AnyDoc, DiagramKind } from "../model";
+import { activityFromMermaid, activityToMermaid } from "./activity";
 import { classFromMermaid, classToMermaid } from "./classDiagram";
+import { deploymentFromMermaid, deploymentToMermaid } from "./deployment";
 import { erFromMermaid, erToMermaid } from "./er";
-import { flowchartFromMermaid, flowchartToMermaid } from "./flowchart";
+import { flowchartToMermaid, plainFlowchartFromMermaid } from "./flowchart";
 import { sequenceFromMermaid, sequenceToMermaid } from "./sequence";
 import { stateFromMermaid, stateToMermaid } from "./state";
 import { USECASE_MARKER, usecaseFromMermaid, usecaseToMermaid } from "./usecase";
@@ -16,9 +18,7 @@ export function detectKind(src: string): DiagramKind | null {
       return "class";
     case "flowchart":
     case "graph":
-      return lines.some((l) => new RegExp(`^%%\\s*sebenza:kind\\s+${USECASE_MARKER}\\b`).test(l))
-        ? "usecase"
-        : "flowchart";
+      return markedKind(lines);
     case "stateDiagram":
     case "stateDiagram-v2":
       return "state";
@@ -29,6 +29,13 @@ export function detectKind(src: string): DiagramKind | null {
     default:
       return null;
   }
+}
+
+/** A flowchart's kind marker; one we do not know is a flowchart that will not parse. */
+function markedKind(lines: string[]): DiagramKind {
+  const marker = lines.map((l) => /^%%\s*sebenza:kind\s+(\S+)$/.exec(l)?.[1]).find(Boolean);
+  if (marker === USECASE_MARKER || marker === "activity" || marker === "deployment") return marker;
+  return "flowchart";
 }
 
 export interface Parsed {
@@ -43,7 +50,11 @@ export function parseDiagram(src: string): Parsed {
     case "class":
       return { kind, doc: classFromMermaid(src) };
     case "flowchart":
-      return { kind, doc: flowchartFromMermaid(src)?.doc ?? null };
+      return { kind, doc: plainFlowchartFromMermaid(src) };
+    case "activity":
+      return { kind, doc: activityFromMermaid(src) };
+    case "deployment":
+      return { kind, doc: deploymentFromMermaid(src) };
     case "usecase":
       return { kind, doc: usecaseFromMermaid(src) };
     case "state":
@@ -63,6 +74,10 @@ export function serializeDiagram(doc: AnyDoc): string {
       return classToMermaid(doc);
     case "flowchart":
       return flowchartToMermaid(doc);
+    case "activity":
+      return activityToMermaid(doc);
+    case "deployment":
+      return deploymentToMermaid(doc);
     case "usecase":
       return usecaseToMermaid(doc);
     case "state":

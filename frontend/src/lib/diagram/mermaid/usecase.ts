@@ -1,5 +1,5 @@
 import type { GraphDoc, GraphEdge, GraphNode } from "../model";
-import { flowchartFromMermaid, flowchartToMermaid } from "./flowchart";
+import { flowchartFromMermaid, flowchartToMermaid, hasUmlMeta } from "./flowchart";
 
 /**
  * Use case diagrams. Mermaid has no use case type, so these are written as a
@@ -9,7 +9,7 @@ import { flowchartFromMermaid, flowchartToMermaid } from "./flowchart";
  * comment lets the editor reopen it as a use case diagram.
  */
 
-export const USECASE_MARKER = "usecase";
+export const USECASE_MARKER = "usecase" as const;
 const ACTOR_PREFIX = "«actor» ";
 
 const TO_FLOW_SHAPE: Record<string, string> = {
@@ -36,12 +36,12 @@ export function usecaseToMermaid(doc: GraphDoc): string {
         return { ...e, rel: "open" };
     }
   });
-  return flowchartToMermaid({ ...doc, nodes, edges }, USECASE_MARKER);
+  return flowchartToMermaid({ ...doc, nodes, edges }, [`kind ${USECASE_MARKER}`]);
 }
 
 export function usecaseFromMermaid(src: string): GraphDoc | null {
   const parsed = flowchartFromMermaid(src);
-  if (!parsed || parsed.meta.kind !== USECASE_MARKER) return null;
+  if (!parsed || parsed.meta.kind !== USECASE_MARKER || hasUmlMeta(parsed.meta)) return null;
   const flow = parsed.doc;
   const nodes: GraphNode[] = [];
   for (const n of flow.nodes) {
