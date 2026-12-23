@@ -384,7 +384,7 @@
     {
       "id": "phase-6",
       "name": "Import and Save to shared",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
@@ -401,12 +401,13 @@
           "id": "phase-6-task-2",
           "name": "Report a closed solution as closed",
           "description": "Treat a 409 solution_closed on note writes as a refusal with its own wording rather than changed notes.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/api.ts",
             "frontend/src/lib/diagram/bpmn/noteWrites.ts",
             "frontend/src/lib/diagram/bpmn/refusals.ts"
-          ]
+          ],
+          "commit_sha": "6bd3792"
         },
         {
           "id": "phase-6-task-3",
