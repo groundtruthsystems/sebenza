@@ -9,7 +9,11 @@ import {
 } from "./api-contract";
 import type {
   DeletedNoteSchema,
+  CreateLibraryComponentRequestSchema,
+  DiagramLibrarySchema,
   ExistingCheck,
+  LibraryComponentSchema,
+  LibraryRefusalSchema,
   InboxAgentJob,
   NoteRefusalSchema,
   NoteVersionBodySchema,
@@ -18,7 +22,7 @@ import type {
   SaveTrackFileResponse,
   SubmitReviewRunRequest,
 } from "./api-contract";
-import { isOperatorRequired, OperatorRequired, operatorToken } from "./operator";
+import { clearOperatorToken, isOperatorRequired, OperatorRequired, operatorToken } from "./operator";
 import type {
   ActiveProjectWorktrees,
   AgentDetails,
@@ -957,6 +961,70 @@ export async function fetchInboxRequests(
 async function operatorHeaders(): Promise<Record<string, string>> {
   const token = await operatorToken();
   return token ? { authorization: `Bearer ${token}` } : {};
+}
+
+// --- Diagram component library ------------------------------------------
+
+export type LibraryComponent = z.infer<typeof LibraryComponentSchema>;
+export type DiagramLibrary = z.infer<typeof DiagramLibrarySchema>;
+export type LibraryInput = z.infer<typeof CreateLibraryComponentRequestSchema>;
+export type LibraryRefusal = z.infer<typeof LibraryRefusalSchema>;
+
+/** A library write the daemon refused; `refusal.code` names the reason. */
+export class LibraryRefused extends Error {
+  constructor(
+    readonly status: number,
+    readonly refusal: LibraryRefusal,
+  ) {
+    super(refusal.error);
+    this.name = "LibraryRefused";
+  }
+}
+
+export async function fetchDiagramLibrary(): Promise<DiagramLibrary> {
+  return hubApi.fetchDiagramLibrary();
+}
+
+const libraryClient = createApiClient("");
+type LibraryResponse = { status: number; body: unknown };
+
+/** Send a library write as the operator, once more after a restarted daemon voids the token. */
+async function libraryWrite<T>(send: (headers: Record<string, string>) => Promise<LibraryResponse>): Promise<T> {
+  let res = await send(await requiredOperatorHeaders());
+  if (res.status === 401) {
+    clearOperatorToken();
+    res = await send(await requiredOperatorHeaders());
+  }
+  if (res.status >= 200 && res.status < 300) return res.body as T;
+  const refusal = refusalOf(res.status, res.body) as LibraryRefusal;
+  if (res.status === 401 || refusal.code === "operator_required") throw new OperatorRequired();
+  throw new LibraryRefused(res.status, refusal);
+}
+
+async function requiredOperatorHeaders(): Promise<Record<string, string>> {
+  const headers = await operatorHeaders();
+  if (!headers.authorization) throw new OperatorRequired();
+  return headers;
+}
+
+export async function createLibraryComponent(input: LibraryInput): Promise<LibraryComponent> {
+  return libraryWrite((extraHeaders) => libraryClient.createLibraryComponent({ body: input, extraHeaders }));
+}
+
+export async function updateLibraryComponent(
+  id: string,
+  input: LibraryInput,
+  expectedRevision: string,
+): Promise<LibraryComponent> {
+  return libraryWrite((extraHeaders) =>
+    libraryClient.updateLibraryComponent({ params: { id }, body: { ...input, expectedRevision }, extraHeaders }),
+  );
+}
+
+export async function deleteLibraryComponent(id: string, expectedRevision: string): Promise<void> {
+  await libraryWrite((extraHeaders) =>
+    libraryClient.deleteLibraryComponent({ params: { id }, query: { expectedRevision }, body: {}, extraHeaders }),
+  );
 }
 
 /** Dismiss an open, proposed or delivery_failed request (operator only). */
