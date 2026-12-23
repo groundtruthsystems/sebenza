@@ -5,7 +5,7 @@
     {
       "id": "phase-1",
       "name": "Prerequisites and baselines",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -52,9 +52,10 @@
           "id": "phase-1-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "doing"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "83ca3f6"
     },
     {
       "id": "phase-2",
