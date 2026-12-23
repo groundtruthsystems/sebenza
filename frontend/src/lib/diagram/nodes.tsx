@@ -31,14 +31,14 @@ const SIDES = [
  * attachment point, so the canvas picks the sides facing each other
  * (`sideHandles` in edges.tsx); these are what it picks from.
  */
-function Handles() {
+function Handles({ isConnectable }: { isConnectable: boolean }) {
   return (
     <>
       {SIDES.map(([id, pos]) => (
-        <Handle key={`s-${id}`} id={`s-${id}`} type="source" position={pos} className="diagram-handle" />
+        <Handle key={`s-${id}`} id={`s-${id}`} type="source" position={pos} isConnectable={isConnectable} className="diagram-handle" />
       ))}
       {SIDES.map(([id, pos]) => (
-        <Handle key={`t-${id}`} id={`t-${id}`} type="target" position={pos} className="diagram-handle" />
+        <Handle key={`t-${id}`} id={`t-${id}`} type="target" position={pos} isConnectable={isConnectable} className="diagram-handle" />
       ))}
     </>
   );
@@ -193,7 +193,7 @@ function Actor({ node, selected }: { node: GraphNode; selected: boolean }) {
   );
 }
 
-export function ShapeNode({ data, selected }: NodeProps<ShapeNodeType>) {
+export function ShapeNode({ data, selected, isConnectable }: NodeProps<ShapeNodeType>) {
   const { node, kind, direction } = data;
   const sel = !!selected;
   let body: ReactNode;
@@ -241,14 +241,14 @@ export function ShapeNode({ data, selected }: NodeProps<ShapeNodeType>) {
   }
   return (
     <>
-      <Handles />
+      <Handles isConnectable={isConnectable} />
       {body}
     </>
   );
 }
 
 /** Subgraphs, composite states and system boundaries: resizable containers. */
-export function GroupNode({ id, data, selected }: NodeProps<GroupNodeType>) {
+export function GroupNode({ id, data, selected, isConnectable }: NodeProps<GroupNodeType>) {
   const actions = useContext(CanvasActionsContext);
   return (
     <>
@@ -260,7 +260,7 @@ export function GroupNode({ id, data, selected }: NodeProps<GroupNodeType>) {
         handleClassName="diagram-resize-handle"
         onResizeEnd={(_e, p) => actions?.resize(id, { x: p.x, y: p.y }, p.width, p.height)}
       />
-      <Handles />
+      <Handles isConnectable={isConnectable} />
       {isUml(data.kind) ? (
         <UmlContainer node={data.node} selected={!!selected} direction={data.direction} />
       ) : (

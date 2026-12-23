@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { fetchInboxDraft, type InboxNote } from "./api";
 import { useEscLayer } from "./escStack";
 import LazyBpmnViewer from "./diagram/bpmn/LazyBpmnViewer";
+import { LazyUmlViewer } from "./diagram/LazyUml";
+import { UML_NOTE_TYPE } from "./diagram/umlNote";
 import { renderDraftMarkdown } from "./inboxMarkdown";
 import { DIAGRAM_NOTE_TYPE, isDefaultOnly } from "./NotesPanel";
 import { solutionApi } from "./solutionApi";
@@ -84,6 +86,7 @@ function NotFound({ children }: { children: string }) {
 /** A diagram goes to the read-only viewer and never to markdown (UC-06, T-004). */
 function SectionBody({ section }: { section: Section }) {
   if (section.type === DIAGRAM_NOTE_TYPE) return <LazyBpmnViewer xml={section.markdown} label={section.heading} />;
+  if (section.type === UML_NOTE_TYPE) return <LazyUmlViewer source={section.markdown} label={section.heading} />;
   return <Markdown source={section.markdown} />;
 }
 

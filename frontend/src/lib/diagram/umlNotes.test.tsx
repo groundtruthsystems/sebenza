@@ -233,7 +233,7 @@ describe("TS-16 a saved diagram is drawn read-only", () => {
 
   it("in a full-screen request", async () => {
     fakeDaemon(() => ({ status: 200, body: { id: "01D", title: "T", body: "", raw: null, notes: [TEXT, uml()], listHash: "lh", bodyHash: "b" } }));
-    render(<RequestFullscreen item="01D" doc={null} onExit={vi.fn()} />);
+    render(<RequestFullscreen item="01D" doc={null} onClose={vi.fn()} />);
     await expectReadOnlyDrawing();
   });
 
