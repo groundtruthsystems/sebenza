@@ -96,16 +96,16 @@
       "track_id": "uml_diagram_library_20261222",
       "type": "feature",
       "description": "UML activity (with swimlanes) and deployment diagrams in inbox and solution notes, and one shared library of reusable diagram components that can be saved from, searched for and placed on those diagrams, from the dashboard and sebenza-cli.",
-      "status": "backlog",
+      "status": "doing",
       "created_at": "2026-12-22T22:20:45Z",
-      "updated_at": "2026-12-23T02:40:11Z",
+      "updated_at": "2026-12-23T02:49:59Z",
       "phases_summary": [
         {
           "id": "phase-1",
           "name": "Prerequisites and baselines",
-          "status": "backlog",
+          "status": "doing",
           "task_count": 4,
-          "completed_tasks": 0
+          "completed_tasks": 3
         },
         {
           "id": "phase-2",
@@ -152,8 +152,8 @@
       ],
       "progress": {
         "total_tasks": 40,
-        "completed_tasks": 0,
-        "percentage": 0
+        "completed_tasks": 3,
+        "percentage": 8
       },
       "design_path": "./tracks/uml_diagram_library_20261222/design.md",
       "test_plan_path": "./tracks/uml_diagram_library_20261222/test-plan.md",

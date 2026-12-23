@@ -5,51 +5,54 @@
     {
       "id": "phase-1",
       "name": "Prerequisites and baselines",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-1-task-1",
           "name": "Declare the Rust minimum",
           "description": "State Rust 1.89 in the tech stack, workflow, README and workspace manifests.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             ".ai/sebenza/tech-stack.md",
             ".ai/sebenza/workflow.md",
             "README.md",
             "Cargo.toml",
             "crates/*/Cargo.toml"
-          ]
+          ],
+          "commit_sha": "61e2282"
         },
         {
           "id": "phase-1-task-2",
           "name": "Capture goldens for existing diagram kinds",
           "description": "Add golden sources and outputs for the five graph kinds from the unchanged code.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/**/*.test.ts",
             "frontend/src/lib/diagram/**/*.test.tsx",
             "frontend/src/lib/diagram/fixtures/"
-          ]
+          ],
+          "commit_sha": "83ca3f6"
         },
         {
           "id": "phase-1-task-3",
           "name": "Execute baseline scenarios",
           "description": "Run the golden and existing BPMN suites against unchanged product code.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/"
           ],
           "test_scenarios": [
             "TS-21",
             "TS-22"
-          ]
+          ],
+          "commit_sha": "83ca3f6"
         },
         {
           "id": "phase-1-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "doing"
         }
       ]
     },
