@@ -131,26 +131,28 @@
     {
       "id": "phase-3",
       "name": "API",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-3-task-1",
           "name": "Write tests for the diagram routes",
           "description": "Add failing HTTP tests for access, refusals, audit, validation and independent imports.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/"
-          ]
+          ],
+          "commit_sha": "4330cd8"
         },
         {
           "id": "phase-3-task-2",
           "name": "Implement the diagram routes",
           "description": "Serve /api/diagrams and its BPMN check, and add the service to AppState and its test fixtures with a temporary folder.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/"
-          ]
+          ],
+          "commit_sha": "4330cd8"
         },
         {
           "id": "phase-3-task-3",
