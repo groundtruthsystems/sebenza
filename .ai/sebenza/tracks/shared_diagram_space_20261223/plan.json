@@ -213,35 +213,37 @@
     {
       "id": "phase-4",
       "name": "CLI",
-      "status": "backlog",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-4-task-1",
           "name": "Write tests for sebenza-cli diagrams",
           "description": "Add failing tests against a fake daemon for all five commands, refusals, labels and an older daemon.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/"
-          ]
+          ],
+          "commit_sha": "3cb0633"
         },
         {
           "id": "phase-4-task-2",
           "name": "Implement sebenza-cli diagrams",
           "description": "Add list, get, put, delete and import with the behaviour in the CLI table.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/"
           ],
           "depends_on": [
             "phase-3-task-2"
-          ]
+          ],
+          "commit_sha": "3cb0633"
         },
         {
           "id": "phase-4-task-3",
           "name": "Execute CLI scenarios",
           "description": "Run the CLI scenarios.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/"
           ],
@@ -251,15 +253,18 @@
             "TS-31",
             "TS-35",
             "TS-48"
-          ]
+          ],
+          "commit_sha": "3cb0633"
         },
         {
           "id": "phase-4-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "3cb0633"
         }
-      ]
+      ],
+      "checkpoint_sha": "3cb0633"
     },
     {
       "id": "phase-5",
