@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
+import type { ComponentStatus } from "./library";
 import type { Direction, GraphKind, GraphNode } from "./model";
 import { isUml } from "./uml";
 import { UmlContainer, UmlShape } from "./umlNodes";
@@ -15,6 +16,8 @@ export interface NodeData extends Record<string, unknown> {
   node: GraphNode;
   kind: GraphKind;
   direction: Direction;
+  /** How a placed library component stands to its entry. */
+  status: ComponentStatus | null;
 }
 export type ShapeNodeType = Node<NodeData, "shape">;
 export type GroupNodeType = Node<NodeData, "group">;
@@ -41,6 +44,24 @@ function Handles({ isConnectable }: { isConnectable: boolean }) {
         <Handle key={`t-${id}`} id={`t-${id}`} type="target" position={pos} isConnectable={isConnectable} className="diagram-handle" />
       ))}
     </>
+  );
+}
+
+const STATUS_MARKS: Record<ComponentStatus, { sign: string; title: string; look: string }> = {
+  current: { sign: "⧉", title: "From the library", look: "border-edge text-muted" },
+  update: { sign: "↻ update", title: "Update available: the library component changed", look: "border-warning text-warning" },
+  unlinked: { sign: "unlinked", title: "Its library component was deleted", look: "border-edge text-muted" },
+  unavailable: { sign: "unavailable", title: "Its library component cannot be read", look: "border-warning text-warning" },
+};
+
+/** A tag on the corner of an element that came from the library. */
+function LibraryMark({ status }: { status: ComponentStatus | null }) {
+  if (!status) return null;
+  const { sign, title, look } = STATUS_MARKS[status];
+  return (
+    <span data-library={status} title={title} className={`absolute -top-2 -left-2 z-10 px-1 rounded border bg-surface text-[9px] leading-[14px] whitespace-nowrap ${look}`}>
+      {sign}
+    </span>
   );
 }
 
@@ -241,6 +262,7 @@ export function ShapeNode({ data, selected, isConnectable }: NodeProps<ShapeNode
   }
   return (
     <>
+      <LibraryMark status={data.status} />
       <Handles isConnectable={isConnectable} />
       {body}
     </>
@@ -260,6 +282,7 @@ export function GroupNode({ id, data, selected, isConnectable }: NodeProps<Group
         handleClassName="diagram-resize-handle"
         onResizeEnd={(_e, p) => actions?.resize(id, { x: p.x, y: p.y }, p.width, p.height)}
       />
+      <LibraryMark status={data.status} />
       <Handles isConnectable={isConnectable} />
       {isUml(data.kind) ? (
         <UmlContainer node={data.node} selected={!!selected} direction={data.direction} />

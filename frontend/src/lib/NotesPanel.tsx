@@ -242,8 +242,16 @@ function DiagramNoteCard({
   listHash,
   onsaved,
   coordinator,
+  readOnly,
   ...controls
-}: ListControlProps & { draftId: string; note: InboxNote; listHash: string; onsaved: Changed; coordinator: boolean }) {
+}: ListControlProps & {
+  draftId: string;
+  note: InboxNote;
+  listHash: string;
+  onsaved: Changed;
+  coordinator: boolean;
+  readOnly: boolean;
+}) {
   const [versions, setVersions] = useState(false);
   const [editing, setEditing] = useState(false);
   const uml = note.type === UML_NOTE_TYPE;
@@ -270,7 +278,7 @@ function DiagramNoteCard({
           <VersionsToggle open={versions} ontoggle={() => setVersions(!versions)} />
         </NoteListControls>
       </div>
-      {uml && <LazyUmlViewer source={note.body} label={note.title} expandable />}
+      {uml && <LazyUmlViewer source={note.body} label={note.title} expandable library={!readOnly} />}
       {uml && editing && <LazyUmlNoteEditor {...target} />}
       {!uml && editing && <LazyBpmnEditor {...target} />}
       {!uml && !editing && <LazyBpmnViewer xml={note.body} label={note.title} expandable />}
@@ -437,6 +445,7 @@ export default function NotesPanel({
   onhelp,
   onstale,
   coordinatorNotes,
+  readOnly = false,
 }: {
   draftId: string;
   notes: InboxNote[];
@@ -447,6 +456,8 @@ export default function NotesPanel({
   onstale?: () => void;
   /** note id -> hash of the coordinator's write; the badge shows while it matches. */
   coordinatorNotes?: Record<string, string>;
+  /** The solution is closed: its diagrams say nothing about the library. */
+  readOnly?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -504,6 +515,7 @@ export default function NotesPanel({
         return n.type === DIAGRAM_NOTE_TYPE || n.type === UML_NOTE_TYPE ? (
           <DiagramNoteCard
             key={n.id}
+            readOnly={readOnly}
             draftId={draftId}
             note={n}
             listHash={listHash}

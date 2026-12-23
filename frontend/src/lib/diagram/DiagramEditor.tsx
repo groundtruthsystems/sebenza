@@ -4,7 +4,7 @@ import Btn from "../Btn";
 import MermaidPreview from "./MermaidPreview";
 import GraphCanvas, { type ChangeOpts } from "./GraphCanvas";
 import SequenceEditor from "./SequenceEditor";
-import { isUml } from "./uml";
+import { diagramProblem, isUml } from "./uml";
 import { placeMissing } from "./layout";
 import {
   emptyGraph,
@@ -100,6 +100,8 @@ export interface DiagramHost {
   blocked: boolean;
   /** Something outside the diagram has unsaved changes. */
   changed: boolean;
+  /** Offer the component library on the kinds it covers. */
+  library: boolean;
 }
 
 export interface DiagramEditorProps {
@@ -176,6 +178,9 @@ export default function DiagramEditor({ initialSource, onSave, onCancel, kinds =
     onCancel();
   };
 
+  // The canvas refuses such values as they are typed; typed source can hold them.
+  const problem = present?.doc && present.doc.kind !== "sequence" ? diagramProblem(present.doc) : null;
+
   const kindTitle = (() => {
     const k = present?.doc?.kind ?? parseDiagram(present?.source ?? "").kind;
     if (!k) return "Diagram";
@@ -240,11 +245,16 @@ export default function DiagramEditor({ initialSource, onSave, onCancel, kinds =
             </Btn>
           )}
           {present && (
-            <Btn small variant="cta" disabled={!present.source.trim() || host?.busy || host?.blocked} onClick={() => onSave(present.source)}>
+            <Btn small variant="cta" disabled={!present.source.trim() || !!problem || host?.busy || host?.blocked} onClick={() => onSave(present.source)}>
               {host?.saveLabel ?? (initialSource === null ? "Insert diagram" : "Update diagram")}
             </Btn>
           )}
         </header>
+        {problem && (
+          <p role="alert" className="m-0 px-4 py-2 text-xs border-b border-edge bg-warning/10 text-warning">
+            {problem}
+          </p>
+        )}
         {host && <div className="flex flex-col gap-2 px-4 empty:hidden [&>*]:my-1">{host.notices}</div>}
 
         {!present ? (
@@ -254,7 +264,7 @@ export default function DiagramEditor({ initialSource, onSave, onCancel, kinds =
             <SequenceEditor doc={present.doc} onChange={onDocChange} />
           ) : (
             <ReactFlowProvider key={present.doc.kind}>
-              <GraphCanvas doc={present.doc} onChange={onDocChange} />
+              <GraphCanvas doc={present.doc} onChange={onDocChange} library={host?.library} />
             </ReactFlowProvider>
           )
         ) : tab === "preview" ? (

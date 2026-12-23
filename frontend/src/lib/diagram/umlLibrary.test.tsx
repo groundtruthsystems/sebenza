@@ -107,11 +107,14 @@ describe("saving to the library", () => {
     await user.type(form.getByLabelText("Component name"), "Sangoma");
     await user.type(form.getByLabelText("Description"), "Healer");
     await user.type(form.getByLabelText("Tags"), "people, clinic");
+    await user.click(form.getByRole("button", { name: "+ Property" }));
+    await user.type(form.getByLabelText("Property 1 name"), "site");
+    await user.type(form.getByLabelText("Property 1 value"), "Demo");
     await user.click(form.getByRole("button", { name: "Save component" }));
     await waitFor(() => expect(within(inspector()).getByText(/linked to the library/i)).toBeInTheDocument());
     const sent = writes(calls, "/api/diagram-library");
     expect(sent).toHaveLength(1);
-    expect(sent[0].body).toEqual({ umlType: "swimlane", name: "Sangoma", stereotype: "", description: "Healer", tags: ["people", "clinic"], properties: {} });
+    expect(sent[0].body).toEqual({ umlType: "swimlane", name: "Sangoma", stereotype: "", description: "Healer", tags: ["people", "clinic"], properties: { site: "Demo" } });
     const body = await savedBody(user, calls);
     expect(body).toContain("«swimlane» Sangoma");
     expect(body).toContain(`"component":{"id":"${NEW_ID}","valuesRevision":"${rev("e")}"}`);

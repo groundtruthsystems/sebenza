@@ -620,7 +620,12 @@ export default function InboxView() {
     <div className="flex h-dvh bg-surface text-primary">
       <NavRail active="inbox" projectBase={projectBase} />
       {fullItem && (
-        <RequestFullscreen item={fullItem} doc={route.doc} onClose={() => closeFullscreen(fullItem)} />
+        <RequestFullscreen
+          item={fullItem}
+          doc={route.doc}
+          onClose={() => closeFullscreen(fullItem)}
+          open={drafts.some((d) => d.id === fullItem && !d.closedAt)}
+        />
       )}
       {showNewDialog && (
         <NewDraftDialog
@@ -1053,6 +1058,7 @@ export default function InboxView() {
                 ) : (
                   <NotesPanel
                     draftId={draft.id}
+                    readOnly={itemClosed}
                     notes={draft.notes ?? []}
                     listHash={draft.listHash ?? ""}
                     onchange={onNotesChanged}

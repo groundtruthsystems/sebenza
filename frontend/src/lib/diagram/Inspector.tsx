@@ -119,7 +119,7 @@ export function PropertiesField({ value, onChange }: { value: string[]; onChange
           {problem} The last valid properties are kept until this is fixed.
         </p>
       )}
-      <Btn small onClick={() => setRows([...rows, ["", ""]])}>
+      <Btn small type="button" onClick={() => setRows([...rows, ["", ""]])}>
         + Property
       </Btn>
     </div>
@@ -127,7 +127,7 @@ export function PropertiesField({ value, onChange }: { value: string[]; onChange
 }
 
 /** What a read-only diagram shows about the element that is selected. */
-export function ElementDetails({ doc, node }: { doc: GraphDoc; node: GraphNode }) {
+export function ElementDetails({ doc, node, children }: { doc: GraphDoc; node: GraphNode; children?: ReactNode }) {
   const type = KIND_SPECS[doc.kind].shapes.find((s) => s.value === node.shape)?.label ?? node.shape;
   return (
     <div className="flex flex-col gap-2 text-xs break-words">
@@ -149,6 +149,7 @@ export function ElementDetails({ doc, node }: { doc: GraphDoc; node: GraphNode }
           })}
         </dl>
       )}
+      {children}
     </div>
   );
 }
@@ -159,6 +160,8 @@ export interface GraphInspectorProps {
   edge: GraphEdge | null;
   /** Why the last typed value was refused. */
   problem?: string | null;
+  /** Shown with a selected node. */
+  nodeExtra?: ReactNode;
   onNode(id: string, patch: Partial<Omit<GraphNode, "id">>, coalesce?: string): void;
   onParent(id: string, parent: string | undefined): void;
   onEdge(id: string, patch: Partial<Omit<GraphEdge, "id">>, coalesce?: string): void;
@@ -270,6 +273,7 @@ export default function GraphInspector(p: GraphInspectorProps) {
             </select>
           </Field>
         )}
+        {p.nodeExtra}
         <Btn small variant="danger-outline" onClick={p.onDelete}>
           Delete
         </Btn>

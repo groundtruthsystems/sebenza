@@ -14,6 +14,8 @@ export interface UmlViewerProps {
   label: string;
   /** Offer a control that shows the diagram full screen. */
   expandable?: boolean;
+  /** Mark components whose library entry changed; not on a closed solution. */
+  library?: boolean;
 }
 
 /** The diagram as the canvas draws it, or null when only Mermaid can. */
@@ -23,7 +25,7 @@ function drawable(source: string): GraphDoc | null {
 }
 
 /** A saved UML note, drawn read-only. Loaded only through LazyUmlViewer. */
-export default function UmlViewer({ source, label, expandable = false }: UmlViewerProps) {
+export default function UmlViewer({ source, label, expandable = false, library = false }: UmlViewerProps) {
   const doc = useMemo(() => drawable(source), [source]);
   const screen = useCanvasFullscreen(() => {});
   const height = screen.full ? "flex-1 min-h-0" : "h-[360px]";
@@ -43,7 +45,7 @@ export default function UmlViewer({ source, label, expandable = false }: UmlView
         <div className={`flex rounded-md border border-edge overflow-hidden text-primary ${height}`}>
           {/* Remounted on each switch or new text, so the diagram is fitted again. */}
           <ReactFlowProvider key={`${screen.full}:${source}`}>
-            <GraphCanvas doc={doc} />
+            <GraphCanvas doc={doc} library={library} />
           </ReactFlowProvider>
         </div>
       ) : (

@@ -84,26 +84,26 @@ function NotFound({ children }: { children: string }) {
 }
 
 /** A diagram goes to the read-only viewer and never to markdown (UC-06, T-004). */
-function SectionBody({ section }: { section: Section }) {
+function SectionBody({ section, open }: { section: Section; open: boolean }) {
   if (section.type === DIAGRAM_NOTE_TYPE) return <LazyBpmnViewer xml={section.markdown} label={section.heading} />;
-  if (section.type === UML_NOTE_TYPE) return <LazyUmlViewer source={section.markdown} label={section.heading} />;
+  if (section.type === UML_NOTE_TYPE) return <LazyUmlViewer source={section.markdown} label={section.heading} library={open} />;
   return <Markdown source={section.markdown} />;
 }
 
-function SectionList({ sections }: { sections: Section[] }) {
+function SectionList({ sections, open }: { sections: Section[]; open: boolean }) {
   return (
     <>
       {sections.map((s) => (
         <section key={s.key} aria-label={s.heading} className="flex flex-col gap-2">
           <h3 className="m-0 text-sm font-semibold">{s.heading}</h3>
-          <SectionBody section={s} />
+          <SectionBody section={s} open={open} />
         </section>
       ))}
     </>
   );
 }
 
-function Body({ request, doc, item }: { request: FullscreenRequest; doc: string | null; item: string }) {
+function Body({ request, doc, item, open }: { request: FullscreenRequest; doc: string | null; item: string; open: boolean }) {
   const isRequirements = doc === "requirements";
   const requirements = useLoaded(
     isRequirements ? () => solutionApi.doc(item, REQUIREMENTS_DOC) : null,
@@ -112,11 +112,11 @@ function Body({ request, doc, item }: { request: FullscreenRequest; doc: string 
   if (isRequirements) {
     if (requirements.kind === "loading") return <p className="m-0 text-xs text-muted">Loading…</p>;
     if (requirements.kind === "missing") return <NotFound>This document was not found in the request.</NotFound>;
-    return <SectionList sections={[{ key: "requirements", heading: "Requirements", markdown: requirements.value.content }]} />;
+    return <SectionList sections={[{ key: "requirements", heading: "Requirements", markdown: requirements.value.content }]} open={open} />;
   }
   const sections = sectionsFor(request, doc);
   if (!sections) return <NotFound>This document was not found in the request.</NotFound>;
-  return <SectionList sections={sections} />;
+  return <SectionList sections={sections} open={open} />;
 }
 
 const openerClass =
@@ -163,10 +163,13 @@ export default function RequestFullscreen({
   item,
   doc,
   onClose,
+  open = false,
 }: {
   item: string;
   doc: string | null;
   onClose: () => void;
+  /** Known not to be a closed solution: its diagrams show library updates. */
+  open?: boolean;
 }) {
   const request = useLoaded(() => fetchInboxDraft(item) as Promise<FullscreenRequest>, [item]);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -196,7 +199,7 @@ export default function RequestFullscreen({
       <div className="flex-1 min-h-0 overflow-y-auto p-6 flex flex-col gap-4 max-w-4xl w-full mx-auto">
         {request.kind === "loading" && <p className="m-0 text-xs text-muted">Loading…</p>}
         {request.kind === "missing" && <NotFound>This request was not found, or you cannot open it.</NotFound>}
-        {request.kind === "ok" && <Body request={request.value} doc={doc} item={item} />}
+        {request.kind === "ok" && <Body request={request.value} doc={doc} item={item} open={open} />}
       </div>
     </div>
   );

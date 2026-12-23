@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   applyNodeChanges,
   Background,
@@ -13,8 +13,12 @@ import {
   type NodeChange,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import type { DiagramLibrary, LibraryComponent } from "../api";
 import Btn from "../Btn";
+import ComponentSection from "./ComponentSection";
 import GraphInspector, { ElementDetails } from "./Inspector";
+import { componentStatus, copiedValues, placedShape } from "./library";
+import LibraryPanel, { COMPONENT_DRAG } from "./LibraryPanel";
 import { autoLayout, estimateSize, type Size } from "./layout";
 import { canContain, isGroup, KIND_SPECS, parentsFirst, type GraphDoc, type GraphEdge, type GraphNode } from "./model";
 import { CanvasActionsContext, NODE_TYPES, type CanvasActions, type NodeData } from "./nodes";
@@ -34,6 +38,7 @@ import {
   updateNode,
 } from "./ops";
 import { edgeProblem, isUml, nodeProblem } from "./uml";
+import { useDiagramLibrary } from "./useDiagramLibrary";
 
 export interface ChangeOpts {
   /** Successive changes with the same key fold into one undo step. */
@@ -46,6 +51,8 @@ interface Props {
   doc: GraphDoc;
   /** Left out for a read-only canvas: elements can be selected, nothing else. */
   onChange?(doc: GraphDoc, opts?: ChangeOpts): void;
+  /** Show how placed components stand to the library and, when editing, the library itself. */
+  library?: boolean;
 }
 
 const ignoreChange = () => {};
@@ -53,7 +60,7 @@ const ignoreChange = () => {};
 type RfNode = Node<NodeData>;
 
 /** Doc nodes as React Flow nodes, keeping what React Flow measured last time. */
-function toRfNodes(doc: GraphDoc, prev: RfNode[], select: Set<string> | null): RfNode[] {
+function toRfNodes(doc: GraphDoc, prev: RfNode[], select: Set<string> | null, library: DiagramLibrary | null): RfNode[] {
   const old = new Map(prev.map((n) => [n.id, n]));
   return parentsFirst(doc.nodes).map((n) => {
     const was = old.get(n.id);
@@ -63,7 +70,7 @@ function toRfNodes(doc: GraphDoc, prev: RfNode[], select: Set<string> | null): R
       type: !group ? "shape" : isUml(doc.kind) ? "container" : "group",
       position: n.pos ?? { x: 0, y: 0 },
       parentId: n.parent,
-      data: { node: n, kind: doc.kind, direction: doc.direction },
+      data: { node: n, kind: doc.kind, direction: doc.direction, status: componentStatus(n, library) },
       selected: select ? select.has(n.id) : was?.selected ?? false,
       measured: was?.measured,
       ...(group ? { style: { width: n.size?.w ?? 280, height: n.size?.h ?? 180 }, zIndex: -1 } : {}),
@@ -71,13 +78,17 @@ function toRfNodes(doc: GraphDoc, prev: RfNode[], select: Set<string> | null): R
   });
 }
 
-export default function GraphCanvas({ doc, onChange: report }: Props) {
+export default function GraphCanvas({ doc, onChange: report, library: withLibrary = false }: Props) {
   const readOnly = !report;
   const onChange = report ?? ignoreChange;
   const flow = useReactFlow();
+  const umlKind = isUml(doc.kind) ? doc.kind : null;
+  const { library, failed: libraryFailed } = useDiagramLibrary(
+    withLibrary && !!umlKind && (!readOnly || doc.nodes.some((n) => n.component)),
+  );
   const wrapper = useRef<HTMLDivElement>(null);
   const spec = KIND_SPECS[doc.kind];
-  const [rfNodes, setRfNodes] = useState<RfNode[]>(() => toRfNodes(doc, [], null));
+  const [rfNodes, setRfNodes] = useState<RfNode[]>(() => toRfNodes(doc, [], null, library));
   const [selectedEdges, setSelectedEdges] = useState<Set<string>>(new Set());
   /** Why the last value typed for `id` was refused. */
   const [refused, setRefused] = useState<{ id: string; problem: string } | null>(null);
@@ -88,8 +99,8 @@ export default function GraphCanvas({ doc, onChange: report }: Props) {
     // Read before clearing: the updater runs later, during the next render.
     const select = pendingSelect.current;
     pendingSelect.current = null;
-    setRfNodes((prev) => toRfNodes(doc, prev, select));
-  }, [doc]);
+    setRfNodes((prev) => toRfNodes(doc, prev, select, library));
+  }, [doc, library]);
 
   const measured = useMemo(() => {
     const m = new Map<string, Size>();
@@ -241,7 +252,7 @@ export default function GraphCanvas({ doc, onChange: report }: Props) {
     [doc, onChange, changeNode],
   );
 
-  const add = (shape: string) => {
+  const add = (shape: string, values?: Partial<Omit<GraphNode, "id">>) => {
     // New nodes go into a selected group, or the middle of the view.
     const fits = (g: GraphNode) => (isUml(doc.kind) ? canContain(doc.kind, g.shape, shape) : !spec.groupShapes.includes(shape));
     const group = selectedNode && isGroup(doc, selectedNode) && fits(selectedNode) ? selectedNode : null;
@@ -261,9 +272,36 @@ export default function GraphCanvas({ doc, onChange: report }: Props) {
     const added = addNode(doc, shape, pos, group?.id);
     const { id } = added;
     const next = lane ? resizeNode(added.doc, id, lane.pos, lane.size.w, lane.size.h) : added.doc;
+    finishAdd(next, id, values);
+  };
+
+  const finishAdd = (next: GraphDoc, id: string, values?: Partial<Omit<GraphNode, "id">>) => {
     pendingSelect.current = new Set([id]);
     setSelectedEdges(new Set());
-    onChange(next);
+    onChange(values ? updateNode(next, id, values).doc : next);
+  };
+
+  const place = (entry: LibraryComponent) => {
+    const shape = umlKind && placedShape(umlKind, entry.umlType);
+    if (shape) add(shape, copiedValues(entry));
+  };
+
+  const dropComponent = (e: DragEvent) => {
+    const entry = library?.entries.find((c) => c.id === e.dataTransfer.getData(COMPONENT_DRAG));
+    const shape = entry && umlKind && placedShape(umlKind, entry.umlType);
+    if (!entry || !shape) return;
+    e.preventDefault();
+    // A further lane lines up with the others, wherever it is dropped.
+    if (shape === "swimlane" && nextLane(doc)) {
+      place(entry);
+      return;
+    }
+    const at = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const added = addNode(doc, shape, at);
+    const node = added.doc.nodes.find((n) => n.id === added.id)!;
+    const size = estimateSize(added.doc, node);
+    const centred = moveNodes(added.doc, new Map([[added.id, { x: at.x - size.width / 2, y: at.y - size.height / 2 }]]));
+    finishAdd(setParent(centred, added.id, dropTarget(centred, added.id, at)).doc, added.id, copiedValues(entry));
   };
 
   const deleteSelected = () => {
@@ -291,6 +329,9 @@ export default function GraphCanvas({ doc, onChange: report }: Props) {
   return (
     <CanvasActionsContext.Provider value={readOnly ? null : actions}>
       <div className="flex-1 min-h-0 flex">
+        {withLibrary && !readOnly && umlKind && (
+          <LibraryPanel kind={umlKind} library={library} failed={libraryFailed} onPlace={place} />
+        )}
         <div className="flex-1 min-w-0 flex flex-col">
           {!readOnly && (
           <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-edge bg-sidebar" role="toolbar" aria-label="Diagram tools">
@@ -308,7 +349,16 @@ export default function GraphCanvas({ doc, onChange: report }: Props) {
             </Btn>
           </div>
           )}
-          <div ref={wrapper} className="flex-1 min-h-0 relative diagram-canvas">
+          <div
+            ref={wrapper}
+            className="flex-1 min-h-0 relative diagram-canvas"
+            onDragOver={(e) => {
+              if (!readOnly && e.dataTransfer.types.includes(COMPONENT_DRAG)) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              if (!readOnly) dropComponent(e);
+            }}
+          >
             <MarkerDefs />
             <ReactFlow
               nodes={rfNodes}
@@ -343,7 +393,9 @@ export default function GraphCanvas({ doc, onChange: report }: Props) {
         </div>
         {readOnly && selectedNode && isUml(doc.kind) && (
           <aside className="w-56 shrink-0 border-l border-edge bg-sidebar p-3 overflow-y-auto" aria-label="Details">
-            <ElementDetails doc={doc} node={selectedNode} />
+            <ElementDetails doc={doc} node={selectedNode}>
+              {withLibrary && <ComponentSection node={selectedNode} library={library} />}
+            </ElementDetails>
           </aside>
         )}
         {!readOnly && (
@@ -353,6 +405,17 @@ export default function GraphCanvas({ doc, onChange: report }: Props) {
             node={selectedNode}
             edge={selectedEdge}
             problem={problemFor(selectedNode?.id ?? selectedEdge?.id)}
+            nodeExtra={
+              withLibrary && umlKind && selectedNode ? (
+                <ComponentSection
+                  // Afresh for each element, and once it is linked.
+                  key={`${selectedNode.id}:${selectedNode.component?.id ?? ""}`}
+                  node={selectedNode}
+                  library={library}
+                  onChange={(patch) => changeNode(selectedNode.id, patch)}
+                />
+              ) : null
+            }
             onNode={(id, patch, coalesce) => changeNode(id, patch, { coalesce })}
             onParent={(id, parent) => {
               const r = setParent(doc, id, parent);

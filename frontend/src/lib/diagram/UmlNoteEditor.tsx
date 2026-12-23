@@ -49,6 +49,7 @@ export default function UmlNoteEditor({ onclose, onbpmn, ...target }: UmlNoteEdi
       kinds={KINDS}
       onPick={picked}
       host={{
+        library: true,
         saveLabel: "Save diagram",
         busy: saving.writer.busy,
         blocked: !title.trim(),
