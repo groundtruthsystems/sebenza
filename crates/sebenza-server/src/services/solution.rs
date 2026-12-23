@@ -56,6 +56,8 @@ pub mod closure;
 pub mod dispatch;
 #[cfg(test)]
 mod golden_tests;
+#[cfg(test)]
+mod uml_note_tests;
 use briefs::{Ask, SolutionBriefs};
 use dispatch::{DispatchBook, DispatchMode, authorise};
 

@@ -35,3 +35,5 @@ pub mod worktree_service;
 mod admission_tests;
 #[cfg(test)]
 mod brief_tests;
+#[cfg(test)]
+mod uml_note_tests;
