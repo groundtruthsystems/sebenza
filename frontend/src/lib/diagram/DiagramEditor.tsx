@@ -92,8 +92,11 @@ const FENCE_KINDS = MERMAID_KINDS.filter((k) => k.kind !== "activity");
 /** What the view that opened the editor adds to it. */
 export interface DiagramHost {
   titleField: ReactNode;
-  /** Shown under the header: what a save ran into. */
-  notices: ReactNode;
+  /** More inputs beside the title, shown under the header. */
+  fields?: ReactNode;
+  /** Shown under the header: what a save ran into. A function is given the
+   *  diagram as it is now, so saving again keeps edits made since. */
+  notices: ReactNode | ((source: string) => ReactNode);
   saveLabel: string;
   busy: boolean;
   /** Something outside the diagram stops a save. */
@@ -255,7 +258,12 @@ export default function DiagramEditor({ initialSource, onSave, onCancel, kinds =
             {problem}
           </p>
         )}
-        {host && <div className="flex flex-col gap-2 px-4 empty:hidden [&>*]:my-1">{host.notices}</div>}
+        {present && host?.fields}
+        {host && (
+          <div className="flex flex-col gap-2 px-4 empty:hidden [&>*]:my-1">
+            {typeof host.notices === "function" ? host.notices(present?.source ?? "") : host.notices}
+          </div>
+        )}
 
         {!present ? (
           <KindPicker kinds={kinds} onPick={start} />

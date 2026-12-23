@@ -2,7 +2,7 @@
 // one line naming its code, plus the daemon's detail and schema reasons.
 // Category and location name a sensitive hit; the matched text is never
 // sent, so it is never shown.
-import { LibraryRefused, NoteRefused, type NoteRefusal } from "../../api";
+import { LibraryRefused, NoteRefused, SharedDiagramRefused, type NoteRefusal } from "../../api";
 import { isOperatorRequired, OPERATOR_REQUIRED_MESSAGE } from "../../operator";
 
 /** A failure as the UI shows it. */
@@ -38,6 +38,15 @@ const LIBRARY_TEXT: Record<string, string> = {
   library_unavailable: "The library could not be read or written.",
 };
 
+/** Where a shared-diagram refusal needs words of its own. */
+const SHARED_TEXT: Record<string, string> = {
+  invalid_diagram: "The diagram has a value that is not accepted.",
+  stale_revision: "The diagram changed since it was opened.",
+  diagram_not_found: "The diagram is no longer there, or its file cannot be used.",
+  space_full: "There is no room for another shared diagram. Delete one first.",
+  diagrams_unavailable: "The shared diagrams could not be read or written.",
+};
+
 function sensitiveText(refusal: NoteRefusal): string {
   const where = [refusal.category, refusal.location].filter(Boolean).join(", ");
   return `This looks like sensitive content${where ? ` (${where})` : ""}.`;
@@ -51,6 +60,10 @@ export function describeRefusal(refusal: NoteRefusal): Failure {
   return { code, text, detail: refusal.error, reasons: refusal.reasons ?? [] };
 }
 
+function reworded(failure: Failure, words: Record<string, string>): Failure {
+  return { ...failure, text: (failure.code && words[failure.code]) ?? failure.text };
+}
+
 /** A client-side refusal, named by `code` like a daemon one. */
 export function clientFailure(code: string, detail?: string): Failure {
   return { code, text: TEXT[code] ?? detail ?? code, detail, reasons: [] };
@@ -59,10 +72,8 @@ export function clientFailure(code: string, detail?: string): Failure {
 /** Any error a note write or import can throw, as the UI shows it. */
 export function describeFailure(err: unknown): Failure {
   if (err instanceof NoteRefused) return describeRefusal(err.refusal);
-  if (err instanceof LibraryRefused) {
-    const failure = describeRefusal(err.refusal);
-    return { ...failure, text: (failure.code && LIBRARY_TEXT[failure.code]) ?? failure.text };
-  }
+  if (err instanceof LibraryRefused) return reworded(describeRefusal(err.refusal), LIBRARY_TEXT);
+  if (err instanceof SharedDiagramRefused) return reworded(describeRefusal(err.refusal), SHARED_TEXT);
   if (isOperatorRequired(err)) return { code: "operator_required", text: OPERATOR_REQUIRED_MESSAGE, reasons: [] };
   return { text: err instanceof Error ? err.message : String(err), reasons: [] };
 }
