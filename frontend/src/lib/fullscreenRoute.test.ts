@@ -5,6 +5,7 @@ import {
   inAppOrigin,
   openFullscreen,
   parseInboxRoute,
+  selectRequest,
   setOriginProvider,
 } from "./fullscreenRoute";
 
@@ -68,5 +69,28 @@ describe("openFullscreen and closeFullscreen", () => {
     const origin = { route: "/inbox", selection: null, scroll: 0 };
     window.history.pushState({ fullscreen: origin, fullscreenKey: "from-before-reload" }, "", "/inbox?item=req-a&view=full");
     expect(inAppOrigin()).toBeNull();
+  });
+});
+
+describe("request selection in a solution workspace", () => {
+  const home = "/inbox/solutions/01S?page=requests";
+
+  it("adds, moves and clears the selection, one history entry each", () => {
+    window.history.replaceState(null, "", home);
+    const before = window.history.length;
+    selectRequest("R1");
+    expect(window.location.pathname + window.location.search).toBe(`${home}&request=R1`);
+    selectRequest("R1");
+    expect(window.history.length).toBe(before + 1);
+    selectRequest("R2");
+    expect(window.location.search).toBe("?page=requests&request=R2");
+    selectRequest(null);
+    expect(window.location.pathname + window.location.search).toBe(home);
+  });
+
+  it("closes full screen after a direct load onto the selected request", () => {
+    window.history.replaceState(null, "", "/inbox/solutions/01S?item=01S&page=requests&request=R1&view=full");
+    closeFullscreen("01S");
+    expect(window.location.pathname + window.location.search).toBe(`${home}&request=R1`);
   });
 });
