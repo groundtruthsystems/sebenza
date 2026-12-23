@@ -400,6 +400,34 @@ sebenza-cli inbox diagram get <draft-id> <note-id> > flow.mmd
 sebenza-cli inbox diagram put <draft-id> flow.mmd --note <note-id>
 ```
 
+### Shared diagrams
+
+A diagram does not need an inbox item. **Diagrams** in the nav rail (`/inbox/diagrams`) keeps
+UML and BPMN diagrams on their own, each with a title, description and tags. Search or filter
+the list, preview a diagram, and create, edit, duplicate or delete one there.
+
+To use one, choose **Import diagram** beside **New diagram** on any item or solution. To go the
+other way, choose **Save to shared** on a diagram note. Both make a copy: later changes to
+either one, or deleting it, leave the other alone.
+
+```bash
+sebenza-cli diagrams list                           # add --json for scripts
+sebenza-cli diagrams get <id> --json > flow.json
+sebenza-cli diagrams put flow.json                  # a new diagram
+sebenza-cli diagrams put flow.json --id <id>        # over the revision flow.json was read at
+sebenza-cli diagrams import <id> <item-id> --title 'Call handling'
+sebenza-cli diagrams delete <id> --expected-revision <revision>
+```
+
+- Reading needs no login. Saving and deleting are operator-only: run `sebenza-cli login` first.
+  Importing is an ordinary note write, so agents may do it.
+- A diagram may be 128 KiB and there may be 500. An import must also fit the item's own budget.
+- Text that looks like a secret or PHI is refused until you confirm it (`--confirm-sensitive`).
+  Shared diagrams are visible from every project and are not encrypted, so keep both out.
+- The daemon keeps one JSON file per diagram in `~/.ai/sebenza/diagrams/`. Nothing else holds a
+  copy, so include that folder in your backups. A file that cannot be used is listed with the
+  reason and left as it is.
+
 ### Diagram library
 
 Swimlanes, nodes, devices and other UML elements you reuse can be saved once as **library

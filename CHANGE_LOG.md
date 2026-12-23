@@ -1,5 +1,9 @@
 ## Change Log
 
+### 2026-12-23 — A shared space for UML and BPMN diagrams (shared_diagram_space_20261223)
+
+Diagrams can now be made and kept outside any inbox item: a Diagrams page at `/inbox/diagrams` lists, searches, previews, creates, edits, duplicates and deletes UML and BPMN diagrams, stored one JSON file each in `~/.ai/sebenza/diagrams/` (at most 500, 128 KiB each), and **Import diagram** and **Save to shared** copy them into and out of any item or solution as independent copies. `sebenza-cli diagrams` does the same from the command line; reads need no token, saving and deleting need the operator, and importing is an ordinary note write that agents may make. The UML and BPMN canvases are the ones notes use, and every save is validated and scanned as a note is. Adding a note to a solution closed in another tab now says that it is closed, where before it said that the notes had changed.
+
 ### 2026-12-22 — UML activity and deployment diagrams with a shared component library (uml_diagram_library_20261222)
 
 Solution items can now hold `uml` notes: full UML activity diagrams with swimlanes and deployment diagrams, drawn on a canvas and stored as Mermaid text with `%% sebenza:` comment lines for layout and properties, so agents read them as plain text and anything the canvas cannot parse opens as source. Any element can be saved to a component library shared by every solution (`~/.ai/sebenza/diagram-library`), then searched for and placed from the canvas; placed copies are independent, show when the library version has changed, and stay in notes after a component is deleted. Library writes from the dashboard or `sebenza-cli` need the operator token, while reads need none, and the coordinator can propose `uml` notes that are stored only once the operator confirms them. The diagram preview shows text instead of drawing anything that could load content from another site (threat T-063), and the minimum Rust version is now 1.89.

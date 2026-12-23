@@ -63,6 +63,10 @@ vendored in `crates/common/resources/bpmn/` (sources and SHA-256s in its `README
 declared as `rust-version`. `std::fs::File::lock` was already used by `tracks_projection.rs`, so
 the old figure was out of date; the diagram library's cross-process lock uses it too.
 
+**Shared diagrams (2026-12-23, track `shared_diagram_space_20261223`).** No new crates or
+packages. `common::adapters::json_dir_store` holds the one-JSON-file-per-entry storage (lock,
+bounded reads, atomic writes) that the component library and the shared diagrams both use.
+
 ## External dependencies
 
 - **Required:** `git`, `tmux`.
