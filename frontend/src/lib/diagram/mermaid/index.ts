@@ -31,11 +31,11 @@ export function detectKind(src: string): DiagramKind | null {
   }
 }
 
-/** A flowchart's kind marker; one we do not know is a flowchart that will not parse. */
-function markedKind(lines: string[]): DiagramKind {
+/** A flowchart's kind marker; one we do not know is another editor's kind, not a flowchart. */
+function markedKind(lines: string[]): DiagramKind | null {
   const marker = lines.map((l) => /^%%\s*sebenza:kind\s+(\S+)$/.exec(l)?.[1]).find(Boolean);
   if (marker === USECASE_MARKER || marker === "activity" || marker === "deployment") return marker;
-  return "flowchart";
+  return marker ? null : "flowchart";
 }
 
 export interface Parsed {

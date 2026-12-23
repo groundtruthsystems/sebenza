@@ -84,3 +84,10 @@ it("arranges an edited diagram whose layout line was left out, as the roles are 
   for (const kid of [a, b]) expect(kid.r <= inner.width && kid.b <= inner.height).toBe(true);
   expect(a.r <= b.x || b.r <= a.x || a.b <= b.y || b.b <= a.y).toBe(true);
 });
+
+it.each(["agents/technical-architect.md", "shared/diagrams.md"])("opens the deployment diagram %s shows", (file) => {
+  const text = readFileSync(resolve(__dirname, "../../../../skills", file), "utf8");
+  const drawn = [...text.matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]).filter((s) => s.includes("sebenza:kind"));
+  expect(drawn.length).toBeGreaterThan(0);
+  for (const source of drawn) expect(parseDiagram(source).doc?.kind).toBe("deployment");
+});

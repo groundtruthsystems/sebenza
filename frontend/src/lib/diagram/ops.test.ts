@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyGraph, type GraphDoc } from "./model";
-import { addEdge, addNode, deleteItems, reverseEdge, setParent, updateNode } from "./ops";
+import { absolutePositions, addEdge, addNode, deleteItems, dropTarget, reverseEdge, setParent, updateNode } from "./ops";
 import { serializeDiagram } from "./mermaid";
 
 const at = { x: 0, y: 0 };
@@ -95,4 +95,81 @@ describe("graph ops", () => {
     ({ doc } = addEdge(doc, "ENTITY", "ENTITY2"));
     expect(serializeDiagram(doc)).toContain('ENTITY ||--o{ ENTITY2 : "has"');
   });
+});
+
+describe("deployment containers", () => {
+  const build = () => {
+    let doc = emptyGraph("deployment");
+    let host: string, vm: string, env: string, war: string;
+    ({ doc, id: host } = addNode(doc, "node", at));
+    ({ doc, id: vm } = addNode(doc, "device", { x: 24, y: 44 }, host));
+    ({ doc, id: env } = addNode(doc, "environment", { x: 24, y: 44 }, vm));
+    ({ doc, id: war } = addNode(doc, "artifact", { x: 24, y: 44 }, env));
+    return { doc, host, vm, env, war };
+  };
+  const by = (doc: GraphDoc, id: string) => doc.nodes.find((n) => n.id === id)!;
+
+  it("nests containers, each grown to hold what is added to it", () => {
+    const { doc, host, vm, env } = build();
+    expect(by(doc, env).parent).toBe(vm);
+    for (const [outer, inner] of [[host, vm], [vm, env]]) {
+      const o = by(doc, outer).size!;
+      const i = by(doc, inner);
+      expect(i.pos!.x + i.size!.w).toBeLessThan(o.w);
+      expect(i.pos!.y + i.size!.h).toBeLessThan(o.h);
+    }
+  });
+
+  it("refuses a parent that is not a container", () => {
+    const { doc, war } = build();
+    const { doc: more, id } = addNode(doc, "artifact", at);
+    expect(setParent(more, id, war).doc).toBe(more);
+    expect(addNode(doc, "artifact", at, war).doc).toBe(doc);
+  });
+
+  it("finds the innermost container under a node's centre, never its own contents", () => {
+    const { doc, host, vm, env, war } = build();
+    const abs = absolutePositions(doc);
+    const centreOf = (d: GraphDoc, node: string, w: number, h: number) => {
+      const p = absolutePositions(d).get(node)!;
+      return { x: p.x + w / 2, y: p.y + h / 2 };
+    };
+    const inside = { x: abs.get(env)!.x + 10, y: abs.get(env)!.y + 10 };
+    const { doc: more, id } = addNode(doc, "artifact", inside);
+    expect(dropTarget(more, id, centreOf(more, id, 40, 40))).toBe(env);
+    expect(dropTarget(doc, war, centreOf(doc, war, 40, 40))).toBe(env);
+    expect(dropTarget(doc, vm, centreOf(doc, vm, by(doc, vm).size!.w, by(doc, vm).size!.h))).toBe(host);
+    const { doc: out, id: away } = addNode(doc, "device", { x: 5000, y: 0 });
+    expect(dropTarget(out, away, centreOf(out, away, 40, 40))).toBeUndefined();
+  });
+
+  it("links with a communication path, or an anchor when a note is involved", () => {
+    let { doc } = build();
+    const { host, war } = build();
+    let memo: string;
+    ({ doc, id: memo } = addNode(doc, "note", at));
+    ({ doc } = addEdge(doc, host, war));
+    ({ doc } = addEdge(doc, memo, war));
+    expect(doc.edges.map((x) => x.rel)).toEqual(["path", "anchor"]);
+  });
+
+  it("grows the container something is dropped into, and leaves other drops alone", () => {
+    let doc = emptyGraph("deployment");
+    let small: string, big: string;
+    ({ doc, id: small } = addNode(doc, "device", { x: 0, y: 0 }));
+    ({ doc, id: big } = addNode(doc, "node", { x: 20, y: 40 }));
+    doc = { ...doc, nodes: doc.nodes.map((n) => (n.id === small ? { ...n, size: { w: 200, h: 200 } } : n)) };
+    const target = dropTarget(doc, big, { x: 20 + 140, y: 40 + 90 });
+    const { doc: next } = setParent(doc, big, target);
+    expect(by(next, big).parent).toBe(small);
+    expect(by(next, small).size).toEqual({ w: 324, h: 244 });
+    expect(setParent(next, big, small).doc).toBe(next);
+  });
+});
+
+it("does not grow a swimlane, which would cover the next one", () => {
+  const lane = addNode(emptyGraph("activity"), "swimlane", at);
+  const size = lane.doc.nodes[0].size;
+  const { doc } = addNode(lane.doc, "action", { x: 400, y: 900 }, lane.id);
+  expect(doc.nodes[0].size).toEqual(size);
 });

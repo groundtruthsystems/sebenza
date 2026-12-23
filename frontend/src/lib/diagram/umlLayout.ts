@@ -12,6 +12,8 @@ type SizeOf = (n: GraphNode) => Size;
 interface Link {
   source: string;
   target: string;
+  /** Room for its text between the boxes. */
+  room?: Size;
 }
 /** A box's centre, as dagre reports it. */
 type Placed = Point & Size;
@@ -29,7 +31,9 @@ function rank(direction: GraphDoc["direction"], sizes: Map<string, Size>, links:
   g.setDefaultEdgeLabel(() => ({}));
   for (const [id, s] of sizes) g.setNode(id, { ...s });
   links.forEach((l, i) => {
-    if (l.source !== l.target && sizes.has(l.source) && sizes.has(l.target)) g.setEdge(l.source, l.target, {}, `${i}`);
+    if (l.source !== l.target && sizes.has(l.source) && sizes.has(l.target)) {
+      g.setEdge(l.source, l.target, l.room ? { ...l.room, labelpos: "c" } : {}, `${i}`);
+    }
   });
   dagre.layout(g);
   return new Map([...sizes.keys()].map((id) => [id, g.node(id) as Placed]));
@@ -119,7 +123,7 @@ export function layoutNested(doc: GraphDoc, sizeOf: SizeOf): GraphDoc {
 
   const place = (scope: string | undefined): Size => {
     const members = doc.nodes.filter((n) => parentOf.get(n.id) === scope);
-    const sizes = new Map(members.map((n) => [n.id, isGroup(doc, n) && hasMembers(n.id) ? place(n.id) : sizeOf(n)]));
+    const sizes = new Map(members.map((n) => [n.id, isGroup(doc, n) ? containerSize(n) : sizeOf(n)]));
     const placed = rank(doc.direction, sizes, linksWithin(doc, scope, parentOf));
     const origin = scope === undefined ? { x: 0, y: 0 } : { x: PAD, y: TITLE };
     let size = { width: 0, height: 0 };
@@ -132,6 +136,13 @@ export function layoutNested(doc: GraphDoc, sizeOf: SizeOf): GraphDoc {
     return { width: Math.ceil(size.width), height: Math.ceil(size.height) };
   };
   const hasMembers = (id: string) => [...parentOf.values()].includes(id);
+  /** Big enough for its contents, and for each line of its title. */
+  const containerSize = (n: GraphNode): Size => {
+    // The longest type is written "execution environment"; the stereotype follows it.
+    const title = Math.max(n.label.length * 7.5, (n.stereotype ? n.stereotype.length + 25 : 0) * 6);
+    const inner = hasMembers(n.id) ? place(n.id) : sizeOf(n);
+    return { ...inner, width: Math.max(inner.width, Math.ceil(title + 36)) };
+  };
 
   place(undefined);
   return { ...doc, nodes: doc.nodes.map((n) => out.get(n.id) ?? n) };
@@ -150,6 +161,7 @@ function linksWithin(doc: GraphDoc, scope: string | undefined, parentOf: Map<str
   return doc.edges.flatMap((e) => {
     const source = lift(e.source);
     const target = lift(e.target);
-    return source && target ? [{ source, target }] : [];
+    const room = e.label ? { width: e.label.length * 7 + 8, height: 18 } : undefined;
+    return source && target ? [{ source, target, room }] : [];
   });
 }

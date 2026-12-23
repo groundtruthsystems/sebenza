@@ -86,8 +86,8 @@ export const MERMAID_KINDS: KindOption[] = [
   { kind: "source", title: "Mermaid source", blurb: "Type any Mermaid diagram by hand" },
 ];
 
-/** A fence in Markdown keeps the kinds it had before UML notes existed. */
-const FENCE_KINDS = MERMAID_KINDS.filter((k) => !GRAPH_KINDS.some((g) => g === k.kind && isUml(g)));
+/** A fence in Markdown keeps the kinds it had before UML notes existed, so not activity. */
+const FENCE_KINDS = MERMAID_KINDS.filter((k) => k.kind !== "activity");
 
 /** What the view that opened the editor adds to it. */
 export interface DiagramHost {

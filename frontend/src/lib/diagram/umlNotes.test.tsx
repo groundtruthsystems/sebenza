@@ -278,13 +278,14 @@ describe("TS-17 what the canvas cannot draw", () => {
 });
 
 describe("TS-70 a diagram inside a Markdown note", () => {
-  it("offers today's kinds only, and saves its fence as before", async () => {
+  it("offers deployment but not activity or BPMN, and saves its fence as before", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<MarkdownEditor value="" onChange={onChange} ariaLabel="Body" />);
     await user.click(screen.getByRole("button", { name: "Insert or edit a diagram" }));
     const box = await editor();
-    expect(within(box).queryByRole("button", { name: /UML|BPMN/ })).toBeNull();
+    expect(within(box).queryByRole("button", { name: /activity|BPMN/i })).toBeNull();
+    expect(within(box).getByRole("button", { name: /^UML deployment/ })).toBeInTheDocument();
     expect(within(box).getAllByRole("button", { name: /diagram|chart|machine|relationship|case|source/i })).toHaveLength(7);
     await user.click(within(box).getByRole("button", { name: /^Flowchart/ }));
     expect(screen.queryByLabelText("Diagram title")).toBeNull();

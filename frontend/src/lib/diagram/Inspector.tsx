@@ -370,7 +370,16 @@ export default function GraphInspector(p: GraphInspectorProps) {
         <li>Add shapes from the toolbar.</li>
         <li>Drag from a node's edge dot to another node to connect them.</li>
         <li>Double-click a label to rename it.</li>
-        {spec.groupShapes.length > 0 && <li>Drop a node onto a {spec.shapes.find((s) => s.value === spec.groupShapes[0])?.label.toLowerCase()} to put it inside.</li>}
+        {spec.groupShapes.length > 0 && (
+          <li>
+            Drop a shape onto a{" "}
+            {spec.shapes
+              .filter((s) => spec.groupShapes.includes(s.value))
+              .map((s) => s.label.toLowerCase())
+              .join(" or ")}{" "}
+            to put it inside.
+          </li>
+        )}
         <li>Select something to edit it here; Delete removes it.</li>
       </ul>
     </div>

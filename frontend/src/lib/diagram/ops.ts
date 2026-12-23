@@ -12,6 +12,7 @@ import {
   type GraphNode,
   type Point,
 } from "./model";
+import { estimateSize } from "./layout";
 import { isUml } from "./uml";
 
 /**
@@ -57,7 +58,7 @@ const DEFAULT_LABEL: Record<string, string> = {
   node: "Node",
   device: "Device",
   environment: "Environment",
-  artifact: "artifact",
+  artifact: "Artifact",
   component: "Component",
 };
 
@@ -65,6 +66,9 @@ const ID_PREFIX: Record<string, string> = { flowchart: "n", state: "s", usecase:
 
 export const LANE_SIZE = { w: 240, h: 420 };
 export const LANE_SIZE_ACROSS = { w: 560, h: 160 };
+
+/** Room kept between a container's edge and what was added to it. */
+const GROW_PAD = 24;
 
 /** Add a node; returns the doc and the new node's id. */
 export function addNode(
@@ -98,7 +102,29 @@ export function addNode(
   if (spec.groupShapes.includes(shape)) node.size = { w: 280, h: 180 };
   if (shape === "swimlane") node.size = doc.direction === "TB" ? LANE_SIZE : LANE_SIZE_ACROSS;
   if (doc.kind === "er") node.attributes = ["int id PK"];
-  return { doc: { ...doc, nodes: [...doc.nodes, node] }, id };
+  return { doc: growAround({ ...doc, nodes: [...doc.nodes, node] }, id), id };
+}
+
+/**
+ * Enlarge the deployment containers around a node, right and down, until it
+ * fits. Swimlanes keep their size: a wider lane would cover the next one.
+ */
+function growAround(doc: GraphDoc, id: string): GraphDoc {
+  if (doc.kind !== "deployment") return doc;
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  let child = byId.get(id);
+  let parent = child?.parent ? byId.get(child.parent) : undefined;
+  while (child && parent?.size) {
+    const s = estimateSize(doc, child);
+    const size = {
+      w: Math.max(parent.size.w, (child.pos?.x ?? 0) + s.width + GROW_PAD),
+      h: Math.max(parent.size.h, (child.pos?.y ?? 0) + s.height + GROW_PAD),
+    };
+    child = { ...parent, size };
+    byId.set(child.id, child);
+    parent = child.parent ? byId.get(child.parent) : undefined;
+  }
+  return { ...doc, nodes: doc.nodes.map((n) => byId.get(n.id) ?? n) };
 }
 
 function mayHold(doc: GraphDoc, parent: string, shape: string): boolean {
@@ -232,7 +258,8 @@ function add(a: Point, b: Point): Point {
 
 /**
  * Move a node into a group (or out to the top level) without it jumping on
- * screen. Refuses to nest a group inside itself. A state's `[*]` is re-keyed
+ * screen; a deployment container grows to hold it. Refuses to nest a group
+ * inside itself. A state's `[*]` is re-keyed
  * to its new scope's canonical id.
  */
 export function setParent(doc: GraphDoc, id: string, parent: string | undefined): { doc: GraphDoc; id: string } {
@@ -254,7 +281,7 @@ export function setParent(doc: GraphDoc, id: string, parent: string | undefined)
     if (next.nodes.some((n) => n.id === nextId && n !== node)) return { doc, id };
     next = rekey(next, id, nextId);
   }
-  return { doc: next, id: nextId };
+  return { doc: growAround(next, nextId), id: nextId };
 }
 
 /**
