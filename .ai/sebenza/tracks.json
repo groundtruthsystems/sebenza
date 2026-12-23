@@ -56,7 +56,7 @@
         {
           "id": "phase-5",
           "name": "Editors and Diagrams page",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "phase-6",
@@ -71,12 +71,12 @@
       ],
       "progress": {
         "total_tasks": 38,
-        "completed_tasks": 22,
-        "percentage": 58
+        "completed_tasks": 27,
+        "percentage": 71
       },
       "spec_path": "./tracks/shared_diagram_space_20261223/spec.md",
       "plan_path": "./tracks/shared_diagram_space_20261223/plan.json",
-      "current_phase_id": "phase-5"
+      "current_phase_id": "phase-6"
     }
   ]
 }

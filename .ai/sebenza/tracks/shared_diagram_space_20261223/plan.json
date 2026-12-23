@@ -269,7 +269,7 @@
     {
       "id": "phase-5",
       "name": "Editors and Diagrams page",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -311,38 +311,41 @@
           "id": "phase-5-task-4",
           "name": "Write tests for the Diagrams page",
           "description": "Add failing tests for list, search, filter, preview, create, duplicate, delete and failure states.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/NavRail.test.tsx"
-          ]
+          ],
+          "commit_sha": "7d3c064"
         },
         {
           "id": "phase-5-task-5",
           "name": "Implement the Diagrams page and rail icon",
           "description": "Serve the page at /inbox/diagrams and link it from the rail.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/NavRail.tsx",
             "frontend/src/main.tsx",
             "frontend/src/app.css"
-          ]
+          ],
+          "commit_sha": "7d3c064"
         },
         {
           "id": "phase-5-task-6",
           "name": "Extend the static tests to the new files",
           "description": "Cover the page and editors with the raw-HTML and bundle checks.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/**/*.test.ts"
-          ]
+          ],
+          "commit_sha": "7d3c064"
         },
         {
           "id": "phase-5-task-7",
           "name": "Execute page and editor scenarios",
           "description": "Run the component and static scenarios for the page and editors. TS-08 covers only the page here.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/"
           ],
@@ -365,15 +368,18 @@
             "TS-38",
             "TS-41",
             "TS-44"
-          ]
+          ],
+          "commit_sha": "7d3c064"
         },
         {
           "id": "phase-5-task-8",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "7d3c064"
         }
-      ]
+      ],
+      "checkpoint_sha": "7d3c064"
     },
     {
       "id": "phase-6",
