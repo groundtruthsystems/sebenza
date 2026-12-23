@@ -97,7 +97,7 @@
       "description": "UML activity (with swimlanes) and deployment diagrams in inbox and solution notes, and one shared library of reusable diagram components that can be saved from, searched for and placed on those diagrams, from the dashboard and sebenza-cli.",
       "status": "doing",
       "created_at": "2026-12-22T22:20:45Z",
-      "updated_at": "2026-12-23T03:05:29Z",
+      "updated_at": "2026-12-23T03:20:51Z",
       "phases_summary": [
         {
           "id": "phase-1",
@@ -116,49 +116,49 @@
         {
           "id": "phase-3",
           "name": "UML notes in the daemon, CLI and skill",
-          "status": "backlog",
+          "status": "done",
           "task_count": 6,
-          "completed_tasks": 0
+          "completed_tasks": 6
         },
         {
           "id": "phase-4",
           "name": "UML notes in the dashboard",
-          "status": "backlog",
+          "status": "done",
           "task_count": 6,
-          "completed_tasks": 0
+          "completed_tasks": 6
         },
         {
           "id": "phase-5",
           "name": "Library store, routes and CLI",
-          "status": "backlog",
+          "status": "done",
           "task_count": 7,
-          "completed_tasks": 0
+          "completed_tasks": 7
         },
         {
           "id": "phase-6",
           "name": "Library in the dashboard",
-          "status": "backlog",
+          "status": "done",
           "task_count": 6,
-          "completed_tasks": 0
+          "completed_tasks": 6
         },
         {
           "id": "phase-7",
           "name": "Final verification",
-          "status": "backlog",
+          "status": "doing",
           "task_count": 4,
-          "completed_tasks": 0
+          "completed_tasks": 2
         }
       ],
       "progress": {
         "total_tasks": 40,
-        "completed_tasks": 11,
-        "percentage": 28
+        "completed_tasks": 38,
+        "percentage": 95
       },
       "design_path": "./tracks/uml_diagram_library_20261222/design.md",
       "test_plan_path": "./tracks/uml_diagram_library_20261222/test-plan.md",
       "spec_path": "./tracks/uml_diagram_library_20261222/spec.md",
       "plan_path": "./tracks/uml_diagram_library_20261222/plan.json",
-      "current_phase_id": "phase-3"
+      "current_phase_id": "phase-7"
     }
   ]
 }
