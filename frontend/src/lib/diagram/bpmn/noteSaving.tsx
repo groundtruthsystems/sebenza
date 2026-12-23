@@ -36,29 +36,30 @@ function writeFor(target: NoteTarget, type: string, title: string, body: string,
 }
 
 /** `type` is the type a new note gets; replacing one keeps its type. */
-export function useNoteSave(target: NoteTarget, type: string, onstored: () => void = () => {}) {
+export function useNoteSave(target: NoteTarget, type: string) {
   const { note, listHash, onsaved, beforeSave } = target;
   const writer = useNoteWrite();
   const [noteHash, setNoteHash] = useState(note?.hash ?? "");
   const [conflict, setConflict] = useState<Conflict | null>(null);
 
-  const settle = (out: NoteWriteOutcome | null) => {
-    if (!out) return;
+  /** Act on a write's outcome; whether it was stored. */
+  const settle = (out: NoteWriteOutcome | null): boolean => {
+    if (!out) return false;
     if (out.kind === "conflict") {
       setConflict({ current: out.current, against: note ? (out.current?.hash ?? noteHash) : out.listHash });
-      return;
+      return false;
     }
     setConflict(null);
-    onstored();
     const saved = note && out.notes.find((n) => n.id === note.id);
     if (saved) setNoteHash(saved.hash);
     onsaved(out.notes, out.listHash);
+    return true;
   };
 
   const save = async (title: string, body: string, against = note ? noteHash : listHash) => {
     setConflict(null);
     if (!note) await beforeSave?.();
-    settle(await writer.send(writeFor(target, type, title.trim(), body, against)));
+    return settle(await writer.send(writeFor(target, type, title.trim(), body, against)));
   };
 
   /** Take the note as it now is, after the editor has loaded it. */
@@ -113,12 +114,15 @@ export function SaveNotices({
   isNew,
   onkeep,
   ontheirs,
+  onstored,
 }: {
   saving: NoteSave;
   isNew: boolean;
   /** Save again over what is there now. */
   onkeep: (against: string) => void;
   ontheirs: (current: InboxNote) => void;
+  /** A confirmed save was stored. */
+  onstored?: () => void;
 }) {
   const { writer, conflict } = saving;
   return (
@@ -137,7 +141,11 @@ export function SaveNotices({
           pending={writer.pending}
           failure={writer.failure}
           busy={writer.busy}
-          onconfirm={() => void writer.confirm().then(saving.settle)}
+          onconfirm={() =>
+            void writer.confirm().then((out) => {
+              if (saving.settle(out)) onstored?.();
+            })
+          }
           oncancel={writer.cancel}
         />
       ) : (

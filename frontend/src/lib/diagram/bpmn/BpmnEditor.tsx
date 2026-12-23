@@ -1,16 +1,18 @@
 // The BPMN 2.0 editor (UC-01, UC-02, UC-04, UC-05): the design's
-// DiagramEditor. It is only ever loaded through LazyBpmnEditor, so the
-// Modeler, auto-layout and staging stay in their own chunk. The daemon is the authority on validity: a save sends the
+// DiagramEditor. The default export saves to a note; BpmnCanvasEditor saves
+// wherever its DiagramSave does. Both are only ever loaded through a lazy
+// wrapper, so the Modeler, auto-layout and staging stay in their own chunk.
+// The daemon is the authority on validity: a save sends the
 // Modeler's XML as a plain string, and every refusal leaves the canvas, and
 // so the draft, as it was. bpmn-js renders its own bpmn.io watermark; its
 // licence requires it to stay visible, so nothing here styles or overlaps it.
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Modeler from "bpmn-js/lib/Modeler";
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
 import "bpmn-js/dist/assets/bpmn-font/css/bpmn-embedded.css";
 import Btn from "../../Btn";
-import { validateInboxDiagram, type InboxNote } from "../../api";
+import { validateInboxDiagram, type DiagramCheck } from "../../api";
 import { CANVAS_CLASS, FULLSCREEN_CLASS, FullscreenToggle, refit, useCanvasFullscreen } from "./canvasFullscreen";
 import { download, fileName, sanitizeSvg } from "./exportDiagram";
 import FailureNotice from "./FailureNotice";
@@ -22,6 +24,42 @@ import { hasLayout, layout, stage } from "./staging";
 
 /** Props of the BPMN editor. */
 export interface BpmnEditorProps extends NoteTarget {
+  onclose: () => void;
+}
+
+/** What the editor lets a {@link DiagramSave} do from its notices. */
+export interface CanvasActions {
+  /** Save the canvas again, over `against`. */
+  keep: (against: string) => void;
+  /** Replace the title and the canvas with what is stored now. */
+  load: (title: string, xml: string) => void;
+  /** A save the operator confirmed was stored. */
+  stored: () => void;
+}
+
+/** Where the canvas is saved to, and what is saved beside it. */
+export interface DiagramSave {
+  busy: boolean;
+  /** Something beside the title and the canvas has unsaved changes. */
+  changed: boolean;
+  /** The inputs for it, shown under the title. */
+  fields?: ReactNode;
+  clear: () => void;
+  /** Save, over `against` when given; whether it was stored. */
+  save: (title: string, xml: string, against?: string) => Promise<boolean>;
+  /** What the last save left to say. */
+  notices: (actions: CanvasActions) => ReactNode;
+}
+
+/** The BPMN check a loaded file must pass. */
+export type CheckXml = (xml: string) => Promise<DiagramCheck>;
+
+export interface BpmnCanvasEditorProps {
+  start: { title: string; xml: string };
+  /** The stored title; absent for a new diagram. */
+  savedTitle?: string;
+  saving: DiagramSave;
+  check: CheckXml;
   onclose: () => void;
 }
 
@@ -94,8 +132,8 @@ function CloseControl({ dirty, onclose }: { dirty: boolean; onclose: () => void 
 
 type Canvas = ReturnType<typeof useModeler>;
 
-const importSteps = (draftId: string, noteId?: string): ImportSteps => ({
-  dryRun: (xml) => validateInboxDiagram(draftId, xml, noteId),
+const importSteps = (check: CheckXml): ImportSteps => ({
+  dryRun: check,
   hasLayout,
   layout,
   stage,
@@ -107,7 +145,7 @@ const importFailure = (f: ImportFailure): Failure =>
 /** Import into the unsaved draft, and export the canvas. An import is only
  *  swapped in after its staged XML passed the dry-run; anything else leaves
  *  the canvas as it was. */
-function useTransfer(canvas: Canvas, draftId: string, noteId: string | undefined, title: string) {
+function useTransfer(canvas: Canvas, check: CheckXml, title: string) {
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -125,7 +163,7 @@ function useTransfer(canvas: Canvas, draftId: string, noteId: string | undefined
 
   const importFile = (file: File) =>
     attempt(async () => {
-      const result = await importDiagram(new Uint8Array(await file.arrayBuffer()), importSteps(draftId, noteId));
+      const result = await importDiagram(new Uint8Array(await file.arrayBuffer()), importSteps(check));
       if (result.kind === "refused") return importFailure(result.failure);
       await canvas.load(result.xml, true);
       return null;
@@ -178,34 +216,62 @@ function TransferControls({ transfer, onstart }: { transfer: Transfer; onstart: 
   );
 }
 
-/** Saving the canvas as a new or replaced `diagram` note. */
-function useDiagramSave(props: BpmnEditorProps, canvas: Canvas, title: string, setTitle: (t: string) => void) {
-  const saving = useNoteSave(props, DIAGRAM_TYPE, () => canvas.setDirty(false));
+/** Saving to a new or replaced `diagram` note. */
+function useNoteDiagramSave(target: NoteTarget): DiagramSave {
+  const saving = useNoteSave(target, DIAGRAM_TYPE);
+  return {
+    busy: saving.writer.busy,
+    changed: false,
+    clear: saving.writer.clear,
+    save: saving.save,
+    notices: ({ keep, load, stored }) => (
+      <SaveNotices
+        saving={saving}
+        isNew={!target.note}
+        onkeep={keep}
+        ontheirs={(current) => {
+          load(current.title, current.body);
+          saving.adopt(current);
+        }}
+        onstored={stored}
+      />
+    ),
+  };
+}
 
+export default function BpmnEditor({ onclose, ...target }: BpmnEditorProps) {
+  const { draftId, note } = target;
+  return (
+    <BpmnCanvasEditor
+      start={{ title: note?.title ?? "Diagram", xml: note?.body ?? NEW_DIAGRAM_XML }}
+      savedTitle={note?.title}
+      saving={useNoteDiagramSave(target)}
+      check={(xml) => validateInboxDiagram(draftId, xml, note?.id)}
+      onclose={onclose}
+    />
+  );
+}
+
+/** The BPMN canvas with its title, import and export. */
+export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose }: BpmnCanvasEditorProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const canvas = useModeler(host, start.xml);
+  const [title, setTitle] = useState(start.title);
+  const transfer = useTransfer(canvas, check, title);
+  const changed = canvas.dirty || saving.changed || (savedTitle !== undefined && title !== savedTitle);
+
+  const stored = () => canvas.setDirty(false);
   const save = async (against?: string) => {
     const m = canvas.modeler.current;
     if (!m) return;
     const { xml } = await m.saveXML({ format: true });
-    await saving.save(title, xml ?? "", against);
+    if (await saving.save(title, xml ?? "", against)) stored();
+  };
+  const loadStored = (nextTitle: string, xml: string) => {
+    setTitle(nextTitle);
+    void canvas.load(xml, false);
   };
 
-  const loadTheirs = async (current: InboxNote) => {
-    await canvas.load(current.body, false);
-    setTitle(current.title);
-    saving.adopt(current);
-  };
-
-  return { saving, save, loadTheirs };
-}
-
-export default function BpmnEditor(props: BpmnEditorProps) {
-  const { note, onclose } = props;
-  const host = useRef<HTMLDivElement>(null);
-  const canvas = useModeler(host, note?.body ?? NEW_DIAGRAM_XML);
-  const [title, setTitle] = useState(note?.title ?? "Diagram");
-  const { saving, save, loadTheirs } = useDiagramSave(props, canvas, title, setTitle);
-  const transfer = useTransfer(canvas, props.draftId, note?.id, title);
-  const changed = canvas.dirty || (note !== undefined && title !== note.title);
   const screen = useCanvasFullscreen(() => refit(canvas.modeler.current, host.current));
 
   return (
@@ -226,7 +292,7 @@ export default function BpmnEditor(props: BpmnEditorProps) {
         <Btn
           small
           variant="accent-outline"
-          disabled={!changed || saving.writer.busy || transfer.busy || !title.trim()}
+          disabled={!changed || saving.busy || transfer.busy || !title.trim()}
           onClick={() => {
             transfer.clear();
             void save();
@@ -234,10 +300,11 @@ export default function BpmnEditor(props: BpmnEditorProps) {
         >
           Save diagram
         </Btn>
-        <TransferControls transfer={transfer} onstart={saving.writer.clear} />
+        <TransferControls transfer={transfer} onstart={saving.clear} />
         <FullscreenToggle full={screen.full} ontoggle={screen.toggle} />
         <CloseControl dirty={changed} onclose={onclose} />
       </div>
+      {saving.fields}
       <div
         ref={host}
         className={`${CANVAS_CLASS} ${screen.full ? "flex-1 min-h-0" : "h-[480px]"}`}
@@ -248,12 +315,7 @@ export default function BpmnEditor(props: BpmnEditorProps) {
           This diagram could not be opened: {canvas.error}
         </p>
       )}
-      <SaveNotices
-        saving={saving}
-        isNew={!note}
-        onkeep={(against) => void save(against)}
-        ontheirs={(current) => void loadTheirs(current)}
-      />
+      {saving.notices({ keep: (against) => void save(against), load: loadStored, stored })}
       <FailureNotice failure={transfer.failure} />
     </section>
   );
