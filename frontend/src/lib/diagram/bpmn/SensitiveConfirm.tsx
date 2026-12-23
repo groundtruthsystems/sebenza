@@ -1,7 +1,10 @@
 import Btn from "../../Btn";
 import FailureNotice from "./FailureNotice";
-import type { PendingConfirm } from "./noteWrites";
+import type { NoteRefusal } from "../../api";
 import type { Failure } from "./refusals";
+
+const NOTE_CONSEQUENCE =
+  "Saving keeps it in this note's history until the item is deleted, and solution roles will read it. Only the operator can confirm.";
 
 /**
  * The Q7 warn-and-confirm step: the scan found something that looks like
@@ -14,12 +17,15 @@ export default function SensitiveConfirm({
   busy,
   onconfirm,
   oncancel,
+  consequence = NOTE_CONSEQUENCE,
 }: {
-  pending: PendingConfirm;
+  pending: { refusal: NoteRefusal };
   failure: Failure | null;
   busy: boolean;
   onconfirm: () => void;
   oncancel: () => void;
+  /** What saving it anyway leads to. */
+  consequence?: string;
 }) {
   const { category, location } = pending.refusal;
   return (
@@ -36,15 +42,14 @@ export default function SensitiveConfirm({
         <dd className="m-0">{location ?? "unknown"}</dd>
       </dl>
       <p className="m-0 text-muted">
-        Saving keeps it in this note's history until the item is deleted, and solution roles will read it. Only the
-        operator can confirm.
+        {consequence}
       </p>
       <FailureNotice failure={failure} />
       <div className="flex gap-2">
-        <Btn small variant="danger-outline" disabled={busy} onClick={onconfirm}>
+        <Btn small type="button" variant="danger-outline" disabled={busy} onClick={onconfirm}>
           Save anyway
         </Btn>
-        <Btn small disabled={busy} onClick={oncancel}>
+        <Btn small type="button" disabled={busy} onClick={oncancel}>
           Cancel
         </Btn>
       </div>
