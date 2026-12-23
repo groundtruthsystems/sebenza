@@ -508,7 +508,7 @@
     {
       "id": "phase-7",
       "name": "Final verification",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -609,11 +609,12 @@
           "id": "phase-7-task-3",
           "name": "Update user documentation",
           "description": "Describe UML notes, the library and the CLI commands.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "README.md",
             "CHANGE_LOG.md"
-          ]
+          ],
+          "commit_sha": "8873abb"
         },
         {
           "id": "phase-7-task-5",
@@ -632,9 +633,10 @@
           "id": "phase-7-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "c9fccd9"
     }
   ]
 }
