@@ -123,6 +123,13 @@ impl Daemon {
                     base.join("reviews"),
                 ),
             ),
+            library: Arc::new(
+                common::services::diagram_library::DiagramLibraryService::new(
+                    common::adapters::diagram_library_store::LibraryStore::with_dir(
+                        base.join("diagram-library"),
+                    ),
+                ),
+            ),
             frontend_dist: None,
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

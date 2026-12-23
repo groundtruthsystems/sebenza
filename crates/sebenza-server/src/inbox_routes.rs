@@ -598,19 +598,34 @@ fn rejection_error(rejection: Rejection) -> ApiError {
     }
 }
 
-/// 422 `sensitive_content`: the first hit's category and location, and every
-/// hit's kind; never the matched text.
+/// 422 `sensitive_content` for hits in one `field` of a note.
 fn sensitive_error(field: &str, findings: &[ScanFinding]) -> ApiError {
-    let kinds: Vec<&str> = findings.iter().map(|f| f.kind).collect();
+    let findings: Vec<_> = findings.iter().map(|f| (field, f.clone())).collect();
+    sensitive_refusal("note", &findings)
+}
+
+/// 422 `sensitive_content`: the first hit's category and location, and every
+/// hit's kind; never the matched text. `subject` is what the fields belong to.
+pub(crate) fn sensitive_refusal(subject: &str, findings: &[(&str, ScanFinding)]) -> ApiError {
+    let distinct = |all: Vec<&str>| {
+        let mut out: Vec<&str> = Vec::new();
+        for item in all {
+            if !out.contains(&item) {
+                out.push(item);
+            }
+        }
+        out.join(", ")
+    };
+    let fields = distinct(findings.iter().map(|(field, _)| *field).collect());
+    let kinds = distinct(findings.iter().map(|(_, f)| f.kind).collect());
     let mut err = ApiError::coded(
         422,
         "sensitive_content",
         format!(
-            "the note's {field} looks like it contains sensitive content ({}); the operator must confirm it",
-            kinds.join(", ")
+            "the {subject}'s {fields} looks like it contains sensitive content ({kinds}); the operator must confirm it"
         ),
     );
-    if let Some(first) = findings.first() {
+    if let Some((field, first)) = findings.first() {
         err = err
             .with_detail("category", first.category.as_str())
             .with_detail("location", first.location(field));
@@ -619,7 +634,7 @@ fn sensitive_error(field: &str, findings: &[ScanFinding]) -> ApiError {
         "findings",
         findings
             .iter()
-            .map(|f| {
+            .map(|(field, f)| {
                 serde_json::json!({
                     "category": f.category.as_str(),
                     "kind": f.kind,
@@ -2400,6 +2415,13 @@ mod tests {
             completion: Arc::new(
                 crate::services::track_completion::TrackCompletionService::new(
                     base.join("reviews"),
+                ),
+            ),
+            library: Arc::new(
+                common::services::diagram_library::DiagramLibraryService::new(
+                    common::adapters::diagram_library_store::LibraryStore::with_dir(
+                        base.join("diagram-library"),
+                    ),
                 ),
             ),
             frontend_dist: None,
@@ -4630,7 +4652,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod diagram_tests {
+pub(crate) mod diagram_tests {
     //! Loopback tests for diagram notes, the note-route body limit, the
     //! dry-run route and the Q7 sensitive-content gate (track
     //! `bpmn_diagram_notes_20261210`: TS-01..TS-11, TS-21..TS-23, TS-36,
@@ -4843,7 +4865,7 @@ mod diagram_tests {
 
     /// A process-wide log capture, so lines written on blocking threads are
     /// caught too. Installed once; tests read it under `PIPELINE`.
-    fn logs() -> Arc<Mutex<Vec<u8>>> {
+    pub(crate) fn logs() -> Arc<Mutex<Vec<u8>>> {
         static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
         LOGS.get_or_init(|| {
             #[derive(Clone)]

@@ -404,6 +404,7 @@ impl AuditSink for TracingAuditSink {
             to = %pri(r.to),
             source = %r.source.map(|s| format!("{s:?}")).unwrap_or_default(),
             refusal = r.refusal.unwrap_or(""),
+            hash = %opt(&r.hash_after),
             attempt = r.attempt.unwrap_or(0),
             edited = r.edited.map(|e| if e { "true" } else { "false" }).unwrap_or(""),
             "inbox audit"
