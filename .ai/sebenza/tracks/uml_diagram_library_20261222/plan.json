@@ -612,7 +612,8 @@
           "status": "done",
           "files": [
             "README.md",
-            "CHANGE_LOG.md"
+            "CHANGE_LOG.md",
+            ".ai/sebenza/SECURITY.md"
           ],
           "commit_sha": "8873abb"
         },
