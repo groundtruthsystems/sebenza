@@ -286,24 +286,26 @@
           "id": "phase-5-task-2",
           "name": "Write tests for the shared editors",
           "description": "Add failing tests for saving, details-only edits, conflicts, deleted diagrams, refusals and .bpmn files for both types.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/"
-          ]
+          ],
+          "commit_sha": "26668fc"
         },
         {
           "id": "phase-5-task-3",
           "name": "Implement the shared UML and BPMN editors",
           "description": "Build both on the existing canvases with details fields, shared-save handling, refusal wording and on-demand loading.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/"
           ],
           "depends_on": [
             "phase-3-task-3"
-          ]
+          ],
+          "commit_sha": "26668fc"
         },
         {
           "id": "phase-5-task-4",
