@@ -6,7 +6,7 @@ import {
   type Edge,
   type EdgeProps,
 } from "@xyflow/react";
-import { UNLABELLED_RELS, type GraphEdge, type GraphKind, type Point } from "./model";
+import type { GraphEdge, GraphKind, Point } from "./model";
 
 export interface EdgeData extends Record<string, unknown> {
   edge: GraphEdge;
@@ -21,6 +21,15 @@ interface Look {
   /** Fixed text shown on the line, e.g. «include». */
   tag?: string;
 }
+
+const UML_LOOKS: Record<string, Look> = {
+  control: { end: "dg-open" },
+  object: { end: "dg-open", dashed: true, tag: "«object»" },
+  path: {},
+  deploy: { end: "dg-open", dashed: true, tag: "«deploy»" },
+  use: { end: "dg-open", dashed: true, tag: "«use»" },
+  anchor: { dashed: true },
+};
 
 /** How each relationship is drawn: the UML marker at the target end and the line style. */
 export function lookOf(kind: GraphKind, rel: string): Look {
@@ -52,15 +61,6 @@ export function lookOf(kind: GraphKind, rel: string): Look {
       return { end: "dg-arrow" };
     case "er":
       return rel === "nonIdentifying" ? { dashed: true } : {};
-    case "deployment":
-      return (
-        {
-          path: {},
-          deploy: { end: "dg-open", dashed: true, tag: "«deploy»" },
-          use: { end: "dg-open", dashed: true, tag: "«use»" },
-          anchor: { dashed: true },
-        } as Record<string, Look>
-      )[rel] ?? {};
     case "usecase":
       return (
         {
@@ -70,6 +70,9 @@ export function lookOf(kind: GraphKind, rel: string): Look {
           extend: { end: "dg-open", dashed: true, tag: "«extend»" },
         } as Record<string, Look>
       )[rel] ?? {};
+    case "activity":
+    case "deployment":
+      return UML_LOOKS[rel] ?? {};
   }
 }
 
@@ -100,7 +103,7 @@ export function DiagramEdge(props: EdgeProps<DiagramEdgeType>) {
     kind === "state"
       ? getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
       : getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 6 });
-  const label = UNLABELLED_RELS.has(edge.rel) ? look.tag : [look.tag, edge.label].filter(Boolean).join(" ");
+  const label = [look.tag, edge.label].filter(Boolean).join(" ");
   const card = (c: string) => (kind === "er" ? ER_CARD_TEXT[c] ?? "" : c);
   const near = (t: number) => ({
     x: sourceX + (targetX - sourceX) * t,

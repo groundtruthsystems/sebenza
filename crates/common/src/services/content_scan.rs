@@ -10,6 +10,8 @@
 //! Note writes are the exception (Q7, track `bpmn_diagram_notes_20261210`):
 //! a hit there refuses the write until the operator confirms it.
 //! [`scan_findings`] gives each hit's category and line for that refusal.
+//! Notes go through [`note_scan_findings`], which also reads the text with
+//! Mermaid entity codes decoded, as a `uml` diagram shows it.
 
 use crate::services::inbox_convert::secret_hit_names;
 
@@ -100,6 +102,59 @@ pub fn scan_findings(text: &str) -> Vec<ScanFinding> {
             line: first_line(phi_names, kind),
         }))
         .collect()
+}
+
+/// What Mermaid text writes in place of a reserved character, and `%` as
+/// `%% sebenza:` comment lines escape it in JSON.
+const ENTITY_CODES: &[(&str, char)] = &[
+    ("#35;", '#'),
+    ("#37;", '%'),
+    ("#quot;", '"'),
+    ("#171;", '«'),
+    ("#187;", '»'),
+    ("\\u0025", '%'),
+];
+
+/// `text` with [`ENTITY_CODES`] decoded once, left to right. No code spans or
+/// produces a line end, so line numbers still match `text`.
+fn decode_entities(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['#', '\\']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let code = ENTITY_CODES.iter().find(|(code, _)| rest.starts_with(code));
+        // `#` and `\` are one byte, so an undecoded one is stepped over.
+        let used = match code {
+            Some((code, decoded)) => {
+                out.push(*decoded);
+                code.len()
+            }
+            None => {
+                out.push_str(&rest[..1]);
+                1
+            }
+        };
+        rest = &rest[used..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Every scan hit in a note's `text`, read both as written and with entity
+/// codes decoded: `MRN #35;12345` is the label `MRN #12345`. Hits found as
+/// written come first; each kind is listed once.
+pub fn note_scan_findings(text: &str) -> Vec<ScanFinding> {
+    let mut findings = scan_findings(text);
+    let decoded = decode_entities(text);
+    if decoded != text {
+        for hit in scan_findings(&decoded) {
+            if !findings.iter().any(|f| f.kind == hit.kind) {
+                findings.push(hit);
+            }
+        }
+    }
+    findings
 }
 
 /// The likely-PHI hit names in `text`.
@@ -246,6 +301,28 @@ mod tests {
         let secret = scan_findings("AKIAIOSFODNN7EXAMPLE");
         assert_eq!(secret[0].category.as_str(), "secret");
         assert_eq!(secret[0].line, Some(1));
+    }
+
+    // TS-14: the form a UML label or property is stored in hides nothing.
+    #[test]
+    fn note_text_is_scanned_as_written_and_decoded() {
+        for (text, kind) in [
+            ("MRN #35;12345", PHI_MRN),
+            ("MRN #12345", PHI_MRN),
+            ("#171;MRN 12345#187;", PHI_MRN),
+            ("#quot;dob#quot; and DOB #35;1980-04-02", PHI_DOB),
+        ] {
+            let findings = note_scan_findings(&format!("ok\n{text}"));
+            assert_eq!(findings.len(), 1, "{text}: {findings:?}");
+            assert_eq!((findings[0].kind, findings[0].line), (kind, Some(2)));
+        }
+        assert!(note_scan_findings("a #35; b #37;50 \\u0025 #x; #").is_empty());
+    }
+
+    #[test]
+    fn entity_codes_decode_once() {
+        assert_eq!(decode_entities("#35;35; 50\\u0025 é#187;"), "#35; 50% é»");
+        assert_eq!(decode_entities("\\n #1; #"), "\\n #1; #");
     }
 
     #[test]

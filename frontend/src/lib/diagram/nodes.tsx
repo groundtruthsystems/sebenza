@@ -1,8 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
-import { CONTAINER_STEREOTYPE, type GraphKind, type GraphNode } from "./model";
+import type { ComponentStatus } from "./library";
+import type { Direction, GraphKind, GraphNode } from "./model";
+import { isUml } from "./uml";
+import { UmlContainer, UmlShape } from "./umlNodes";
 
-/** What a node component may ask of the canvas that owns it. */
+/** What a node component may ask of the canvas that owns it; null when read-only. */
 export interface CanvasActions {
   rename(id: string, label: string): void;
   resize(id: string, pos: { x: number; y: number }, w: number, h: number): void;
@@ -12,6 +15,9 @@ export const CanvasActionsContext = createContext<CanvasActions | null>(null);
 export interface NodeData extends Record<string, unknown> {
   node: GraphNode;
   kind: GraphKind;
+  direction: Direction;
+  /** How a placed library component stands to its entry. */
+  status: ComponentStatus | null;
 }
 export type ShapeNodeType = Node<NodeData, "shape">;
 export type GroupNodeType = Node<NodeData, "group">;
@@ -28,21 +34,39 @@ const SIDES = [
  * attachment point, so the canvas picks the sides facing each other
  * (`sideHandles` in edges.tsx); these are what it picks from.
  */
-function Handles() {
+function Handles({ isConnectable }: { isConnectable: boolean }) {
   return (
     <>
       {SIDES.map(([id, pos]) => (
-        <Handle key={`s-${id}`} id={`s-${id}`} type="source" position={pos} className="diagram-handle" />
+        <Handle key={`s-${id}`} id={`s-${id}`} type="source" position={pos} isConnectable={isConnectable} className="diagram-handle" />
       ))}
       {SIDES.map(([id, pos]) => (
-        <Handle key={`t-${id}`} id={`t-${id}`} type="target" position={pos} className="diagram-handle" />
+        <Handle key={`t-${id}`} id={`t-${id}`} type="target" position={pos} isConnectable={isConnectable} className="diagram-handle" />
       ))}
     </>
   );
 }
 
+const STATUS_MARKS: Record<ComponentStatus, { sign: string; title: string; look: string }> = {
+  current: { sign: "⧉", title: "From the library", look: "border-edge text-muted" },
+  update: { sign: "↻ update", title: "Update available: the library component changed", look: "border-warning text-warning" },
+  unlinked: { sign: "unlinked", title: "Its library component was deleted", look: "border-edge text-muted" },
+  unavailable: { sign: "unavailable", title: "Its library component cannot be read", look: "border-warning text-warning" },
+};
+
+/** A tag on the corner of an element that came from the library. */
+function LibraryMark({ status }: { status: ComponentStatus | null }) {
+  if (!status) return null;
+  const { sign, title, look } = STATUS_MARKS[status];
+  return (
+    <span data-library={status} title={title} className={`absolute -top-2 -left-2 z-10 px-1 rounded border bg-surface text-[9px] leading-[14px] whitespace-nowrap ${look}`}>
+      {sign}
+    </span>
+  );
+}
+
 /** Text that turns into an input on double-click; Enter or blur commits. */
-function InlineLabel({ id, value, className = "" }: { id: string; value: string; className?: string }) {
+export function InlineLabel({ id, value, className = "" }: { id: string; value: string; className?: string }) {
   const actions = useContext(CanvasActionsContext);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -51,6 +75,7 @@ function InlineLabel({ id, value, className = "" }: { id: string; value: string;
     if (editing) input.current?.select();
   }, [editing]);
 
+  if (!actions) return <span className={className}>{value || " "}</span>;
   if (!editing) {
     return (
       <span
@@ -87,14 +112,22 @@ function InlineLabel({ id, value, className = "" }: { id: string; value: string;
   );
 }
 
-const frame = (selected: boolean) =>
+export const frame = (selected: boolean) =>
   `diagram-node ${selected ? "diagram-node-selected" : ""}`;
 
 /** An SVG outline behind a label, for shapes CSS borders cannot draw. */
-function Outline({ shape, children, selected }: { shape: string; children: ReactNode; selected: boolean }) {
+export function Outline({ shape, children, selected }: { shape: string; children: ReactNode; selected: boolean }) {
   const path: Record<string, ReactNode> = {
     decision: <polygon points="50,1 99,50 50,99 1,50" />,
     io: <polygon points="12,1 99,1 88,99 1,99" />,
+    send: <polygon points="1,1 86,1 99,50 86,99 1,99" />,
+    receive: <polygon points="1,1 99,1 99,99 1,99 14,50" />,
+    note: (
+      <>
+        <path d="M1,1 L88,1 L99,24 L99,99 L1,99 Z" />
+        <path d="M88,1 L88,24 L99,24" fill="none" />
+      </>
+    ),
     database: (
       <>
         <path d="M1,12 C1,-3 99,-3 99,12 L99,88 C99,103 1,103 1,88 Z" />
@@ -181,53 +214,16 @@ function Actor({ node, selected }: { node: GraphNode; selected: boolean }) {
   );
 }
 
-/** The UML mark in the corner of an artifact (a page) or component (a tabbed box). */
-const CORNER_ICON: Record<string, ReactNode> = {
-  artifact: <path d="M2,1 H8 L12,5 V15 H2 Z M8,1 V5 H12" />,
-  component: <path d="M4,2 H13 V14 H4 Z M1,4 H7 V7 H1 Z M1,9 H7 V12 H1 Z" />,
-};
-
-/** What a deployment container holds, everything but the databases. */
-function DeployedBox({ node, selected }: { node: GraphNode; selected: boolean }) {
-  const label = <InlineLabel id={node.id} value={node.label} className="font-semibold" />;
-  if (node.shape === "interface") {
-    return (
-      <div className="flex flex-col items-center gap-1 px-2 text-xs" title="Interface">
-        <svg width="26" height="26" viewBox="0 0 26 26" className={`diagram-outline ${selected ? "diagram-outline-selected" : ""}`} aria-hidden>
-          <circle cx="13" cy="13" r="11" />
-        </svg>
-        {label}
-      </div>
-    );
-  }
-  if (node.shape === "note") {
-    return (
-      <div className={`${frame(selected)} diagram-note px-3 py-2.5 min-w-[110px] max-w-[260px] text-xs`} title="Note">
-        <InlineLabel id={node.id} value={node.label} />
-      </div>
-    );
-  }
-  return (
-    <div className={`${frame(selected)} relative pl-4 pr-8 py-2 min-w-[120px] text-xs text-center`}>
-      <svg width="14" height="16" viewBox="0 0 14 16" className="absolute top-1.5 right-1.5 diagram-outline" aria-hidden>
-        {CORNER_ICON[node.shape]}
-      </svg>
-      <div className="text-[10px] text-muted">«{node.shape}»</div>
-      {label}
-    </div>
-  );
-}
-
-export function ShapeNode({ data, selected }: NodeProps<ShapeNodeType>) {
-  const { node, kind } = data;
+export function ShapeNode({ data, selected, isConnectable }: NodeProps<ShapeNodeType>) {
+  const { node, kind, direction } = data;
   const sel = !!selected;
   let body: ReactNode;
   if (kind === "class") {
     body = <ClassBox node={node} selected={sel} />;
   } else if (kind === "er") {
     body = <EntityBox node={node} selected={sel} />;
-  } else if (kind === "deployment" && node.shape !== "database") {
-    body = <DeployedBox node={node} selected={sel} />;
+  } else if (isUml(kind)) {
+    body = <UmlShape node={node} selected={sel} direction={direction} />;
   } else if (node.shape === "actor") {
     body = <Actor node={node} selected={sel} />;
   } else if (node.shape === "start") {
@@ -266,38 +262,42 @@ export function ShapeNode({ data, selected }: NodeProps<ShapeNodeType>) {
   }
   return (
     <>
-      <Handles />
+      <LibraryMark status={data.status} />
+      <Handles isConnectable={isConnectable} />
       {body}
     </>
   );
 }
 
-/** Subgraphs, composite states, system boundaries and deployment nodes: resizable containers. */
-export function GroupNode({ id, data, selected }: NodeProps<GroupNodeType>) {
+/** Subgraphs, composite states and system boundaries: resizable containers. */
+export function GroupNode({ id, data, selected, isConnectable }: NodeProps<GroupNodeType>) {
   const actions = useContext(CanvasActionsContext);
-  const stereotype = CONTAINER_STEREOTYPE[data.node.shape];
-  const box = data.kind === "deployment" ? "diagram-cube" : `diagram-group ${data.kind === "state" ? "rounded-xl" : "rounded-md"}`;
   return (
     <>
       <NodeResizer
-        isVisible={!!selected}
+        isVisible={!!selected && !!actions}
         minWidth={140}
         minHeight={90}
         lineClassName="diagram-resize-line"
         handleClassName="diagram-resize-handle"
         onResizeEnd={(_e, p) => actions?.resize(id, { x: p.x, y: p.y }, p.width, p.height)}
       />
-      <Handles />
+      <LibraryMark status={data.status} />
+      <Handles isConnectable={isConnectable} />
+      {isUml(data.kind) ? (
+        <UmlContainer node={data.node} selected={!!selected} direction={data.direction} />
+      ) : (
       <div
-        className={`w-full h-full ${box} ${selected ? "diagram-node-selected" : ""}`}
+        className={`w-full h-full diagram-group ${data.kind === "state" ? "rounded-xl" : "rounded-md"} ${selected ? "diagram-node-selected" : ""}`}
       >
         <div className="px-3 py-1.5 text-xs font-semibold text-muted">
-          {stereotype && <span className="font-normal text-[10px]">{stereotype} </span>}
           <InlineLabel id={data.node.id} value={data.node.label} />
         </div>
       </div>
+      )}
     </>
   );
 }
 
-export const NODE_TYPES = { shape: ShapeNode, group: GroupNode };
+/** `container` is a group without the frame React Flow gives its own `group` type. */
+export const NODE_TYPES = { shape: ShapeNode, group: GroupNode, container: GroupNode };

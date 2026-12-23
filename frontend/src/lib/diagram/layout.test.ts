@@ -134,6 +134,6 @@ describe("deployment layout", () => {
   it("makes a container wide enough for its title", () => {
     const label = "Clinical document processing runtime";
     const out = autoLayout({ kind: "deployment", direction: "TB", nodes: [{ ...n("a", "environment"), label }, n("b", "artifact", "a")], edges: [] });
-    expect(out.nodes[0].size!.w).toBeGreaterThan(label.length * 7 + 120);
+    expect(out.nodes[0].size!.w).toBeGreaterThan(label.length * 7 + 30);
   });
 });

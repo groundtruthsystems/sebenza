@@ -2,6 +2,10 @@
 members = ["crates/common", "crates/sebenza-server", "crates/sebenza-cli", "crates/libxml2-sys"]
 resolver = "2"
 
+# `std::fs::File::lock` (tracks_projection.rs) needs 1.89.
+[workspace.package]
+rust-version = "1.89"
+
 [workspace.dependencies]
 # Internal crate
 common = { path = "crates/common" }

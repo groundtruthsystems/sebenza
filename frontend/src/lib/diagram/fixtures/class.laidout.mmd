@@ -1,0 +1,21 @@
+classDiagram
+  direction LR
+  class Order {
+    +String id
+    -Money total
+    +submit() bool
+  }
+  class Payable {
+    <<interface>>
+    +pay()
+  }
+  class Status {
+    <<enumeration>>
+    OPEN
+    CLOSED
+  }
+  class Line
+  Order "1" *-- "many" Line : lines
+  Payable <|.. Order
+  Order --> Status
+  %% sebenza:layout {"Order":[210,67],"Payable":[417,20],"Status":[417,140],"Line":[20,85]}

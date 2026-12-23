@@ -49,23 +49,41 @@ const META = /^\s*%%\s*sebenza:(\w+)\s*(.*)$/;
 export interface Meta {
   kind?: string;
   layout?: Record<string, number[]>;
+  /** The layout line held something that was dropped. */
+  layoutDamaged?: boolean;
+  format?: string;
+  /** Raw JSON of each `element` line, by element id. */
+  elements?: Map<string, string>;
 }
 
+/** The `sebenza:` keys that only diagrams written as a flowchart carry. */
+export const FLOW_META = ["layout", "kind", "format", "element"];
+
 /**
- * Read a `%% sebenza:<key> <value>` line into `into`; false if it is not one
- * we know. Something a newer editor wrote is then an ordinary comment, which
- * leaves the diagram as source instead of losing the line on the next save.
+ * Read a `%% sebenza:<key> <value>` line into `into`. False when it is not one,
+ * or when it is one this diagram does not use: callers then treat it as a plain
+ * comment, which keeps the diagram in source mode rather than losing the line.
  */
-export function readMeta(line: string, into: Meta): boolean {
+export function readMeta(line: string, into: Meta, keys: string[] = ["layout"]): boolean {
   const m = META.exec(line);
-  if (!m) return false;
-  if (m[1] === "kind") {
-    into.kind = m[2].trim();
-  } else if (m[1] === "layout") {
-    into.layout = parseLayout(m[2]);
-  } else {
-    return false;
+  if (!m || !keys.includes(m[1])) return false;
+  const [, key, value] = m;
+  if (key === "layout") {
+    into.layout = parseLayout(value, into);
+    return true;
   }
+  if (key === "element") return readElementLine(value, into);
+  if (key !== "kind" && key !== "format") return false;
+  if (into[key] !== undefined) return false;
+  into[key] = value.trim();
+  return true;
+}
+
+function readElementLine(value: string, into: Meta): boolean {
+  const m = /^(\w+)\s+(.*)$/.exec(value);
+  into.elements ??= new Map();
+  if (!m || into.elements.has(m[1])) return false;
+  into.elements.set(m[1], m[2]);
   return true;
 }
 
@@ -73,24 +91,35 @@ export function readMeta(line: string, into: Meta): boolean {
  * The layout comment is part of a draft anyone may have edited, so it is
  * validated rather than trusted: only arrays of finite numbers survive.
  */
-function parseLayout(json: string): Record<string, number[]> {
+function parseLayout(json: string, meta: Meta): Record<string, number[]> {
   try {
     const raw: unknown = JSON.parse(json);
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-    const out: Record<string, number[]> = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      meta.layoutDamaged = true;
+      return {};
+    }
+    const out = byIdRecord();
     for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
       if (Array.isArray(v) && v.length >= 2 && v.every((x) => Number.isFinite(x))) {
         out[k] = v as number[];
+      } else {
+        meta.layoutDamaged = true;
       }
     }
     return out;
   } catch {
+    meta.layoutDamaged = true;
     return {};
   }
 }
 
+/** No prototype, so an element called `__proto__` or `constructor` is only a key. */
+function byIdRecord(): Record<string, number[]> {
+  return Object.create(null) as Record<string, number[]>;
+}
+
 export function layoutLine(nodes: GraphNode[]): string | null {
-  const layout: Record<string, number[]> = {};
+  const layout = byIdRecord();
   for (const n of nodes) {
     if (!n.pos) continue;
     const xy = [Math.round(n.pos.x), Math.round(n.pos.y)];

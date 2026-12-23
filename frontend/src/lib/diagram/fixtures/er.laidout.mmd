@@ -1,0 +1,12 @@
+erDiagram
+  CUSTOMER {
+    string name
+    int id PK
+  }
+  ORDER {
+  }
+  ADDRESS {
+  }
+  CUSTOMER ||--o{ ORDER : "places"
+  ORDER }|..|| ADDRESS : "ships to"
+  %% sebenza:layout {"CUSTOMER":[20,20],"ORDER":[20,162],"ADDRESS":[20,286]}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyGraph, type GraphDoc } from "./model";
-import { absolutePositions, addEdge, addNode, containerAt, deleteItems, dropNode, reverseEdge, setParent, updateNode } from "./ops";
+import { absolutePositions, addEdge, addNode, deleteItems, dropTarget, reverseEdge, setParent, updateNode } from "./ops";
 import { serializeDiagram } from "./mermaid";
 
 const at = { x: 0, y: 0 };
@@ -124,20 +124,23 @@ describe("deployment containers", () => {
     const { doc, war } = build();
     const { doc: more, id } = addNode(doc, "artifact", at);
     expect(setParent(more, id, war).doc).toBe(more);
-    expect(addNode(doc, "artifact", at, war).doc.nodes.at(-1)!.parent).toBeUndefined();
+    expect(addNode(doc, "artifact", at, war).doc).toBe(doc);
   });
 
   it("finds the innermost container under a node's centre, never its own contents", () => {
     const { doc, host, vm, env, war } = build();
     const abs = absolutePositions(doc);
-    const size = { width: 40, height: 40 };
+    const centreOf = (d: GraphDoc, node: string, w: number, h: number) => {
+      const p = absolutePositions(d).get(node)!;
+      return { x: p.x + w / 2, y: p.y + h / 2 };
+    };
     const inside = { x: abs.get(env)!.x + 10, y: abs.get(env)!.y + 10 };
     const { doc: more, id } = addNode(doc, "artifact", inside);
-    expect(containerAt(more, id, size)).toBe(env);
-    expect(containerAt(doc, war, size)).toBe(env);
-    expect(containerAt(doc, vm, { width: by(doc, vm).size!.w, height: by(doc, vm).size!.h })).toBe(host);
+    expect(dropTarget(more, id, centreOf(more, id, 40, 40))).toBe(env);
+    expect(dropTarget(doc, war, centreOf(doc, war, 40, 40))).toBe(env);
+    expect(dropTarget(doc, vm, centreOf(doc, vm, by(doc, vm).size!.w, by(doc, vm).size!.h))).toBe(host);
     const { doc: out, id: away } = addNode(doc, "device", { x: 5000, y: 0 });
-    expect(containerAt(out, away, size)).toBeUndefined();
+    expect(dropTarget(out, away, centreOf(out, away, 40, 40))).toBeUndefined();
   });
 
   it("links with a communication path, or an anchor when a note is involved", () => {
@@ -156,10 +159,17 @@ describe("deployment containers", () => {
     ({ doc, id: small } = addNode(doc, "device", { x: 0, y: 0 }));
     ({ doc, id: big } = addNode(doc, "node", { x: 20, y: 40 }));
     doc = { ...doc, nodes: doc.nodes.map((n) => (n.id === small ? { ...n, size: { w: 200, h: 200 } } : n)) };
-    const size = { width: 280, height: 180 };
-    const { doc: next } = dropNode(doc, big, size);
+    const target = dropTarget(doc, big, { x: 20 + 140, y: 40 + 90 });
+    const { doc: next } = setParent(doc, big, target);
     expect(by(next, big).parent).toBe(small);
     expect(by(next, small).size).toEqual({ w: 324, h: 244 });
-    expect(dropNode(next, big, size).doc).toBe(next);
+    expect(setParent(next, big, small).doc).toBe(next);
   });
+});
+
+it("does not grow a swimlane, which would cover the next one", () => {
+  const lane = addNode(emptyGraph("activity"), "swimlane", at);
+  const size = lane.doc.nodes[0].size;
+  const { doc } = addNode(lane.doc, "action", { x: 400, y: 900 }, lane.id);
+  expect(doc.nodes[0].size).toEqual(size);
 });

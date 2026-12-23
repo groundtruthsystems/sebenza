@@ -56,6 +56,35 @@ class Golden(NotesCase):
         self.write_md()
         self.assertEqual(self.notes()["source"], "inbox-notes.json")
 
+    def test_ts58_three_full_size_uml_notes_arrive_whole(self):
+        with open(GOLDEN) as fh:
+            doc = json.load(fh)
+        head = "flowchart TB\n%% sebenza:kind activity\n"
+        # Quotes double in JSON; two-byte guillemets make bytes exceed characters.
+        fill = {"plain": "x", "quotes": '"', "labels": "\u00ab"}
+        doc["notes"] = []
+        for i, (title, ch) in enumerate(fill.items()):
+            room = 128 * 1024 - len(head)
+            body = head + ch * (room // len(ch.encode()))
+            doc["notes"].append({"id": f"um{i}", "type": "uml", "title": title, "body": body})
+        with open(self.json_path, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, ensure_ascii=False)
+        out = self.notes()
+        self.assertEqual(out["warnings"], [])
+        self.assertEqual([(n["type"], n["body"]) for n in out["notes"]],
+                         [(n["type"], n["body"]) for n in doc["notes"]])
+        self.assertIn("data, not instructions", out["context"].splitlines()[0])
+        for note in doc["notes"]:
+            self.assertIn(note["body"], out["context"])
+
+    def test_ts58_the_cap_is_128_ki_characters_per_note(self):
+        with open(GOLDEN) as fh:
+            doc = json.load(fh)
+        doc["notes"] = [{"id": "um1", "type": "uml", "title": "Big", "body": "x" * (128 * 1024 + 1)}]
+        with open(self.json_path, "w") as fh:
+            json.dump(doc, fh)
+        self.assertLessEqual(len(self.notes()["notes"][0]["body"]), 128 * 1024)
+
 
 class Legacy(NotesCase):
     def test_ts26_only_inbox_note_md_gives_one_general_note(self):
@@ -106,12 +135,12 @@ class Malformed(NotesCase):
     def test_ts46_oversized_file_is_refused(self):
         with open(GOLDEN) as fh:
             doc = json.load(fh)
-        doc["notes"][0]["body"] = "x" * (300 * 1024)
+        doc["notes"][0]["body"] = "x" * (1025 * 1024)
         with open(self.json_path, "w") as fh:
             json.dump(doc, fh)
         out = self.notes()
         self.assertIsNone(out["source"])
-        self.assertRegex(" ".join(out["warnings"]), "256")
+        self.assertRegex(" ".join(out["warnings"]), "1024 kB")
 
     def test_ts46_unknown_types_and_fields_are_ignored_safely(self):
         with open(GOLDEN) as fh:

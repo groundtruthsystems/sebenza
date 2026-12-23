@@ -4,6 +4,8 @@ import DeletedNotes from "./diagram/bpmn/DeletedNotes";
 import FailureNotice from "./diagram/bpmn/FailureNotice";
 import LazyBpmnEditor from "./diagram/bpmn/LazyBpmnEditor";
 import LazyBpmnViewer from "./diagram/bpmn/LazyBpmnViewer";
+import { LazyUmlNoteEditor, LazyUmlViewer } from "./diagram/LazyUml";
+import { UML_NOTE_TYPE } from "./diagram/umlNote";
 import NoteVersions from "./diagram/bpmn/NoteVersions";
 import { useNoteWrite } from "./diagram/bpmn/noteWrites";
 import SensitiveConfirm from "./diagram/bpmn/SensitiveConfirm";
@@ -74,7 +76,8 @@ export function NoteAdder({
   const [title, setTitle] = useState("Acceptance Criteria");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [drawing, setDrawing] = useState(false);
+  /** The open diagram editor: the canvas, with its picker, or the BPMN one. */
+  const [drawing, setDrawing] = useState<"canvas" | "bpmn" | null>(null);
 
   const add = async () => {
     if (!title.trim()) return;
@@ -94,6 +97,17 @@ export function NoteAdder({
     } finally {
       setBusy(false);
     }
+  };
+
+  const target = {
+    draftId,
+    listHash,
+    beforeSave: beforeAdd,
+    onclose: () => setDrawing(null),
+    onsaved: (notes: InboxNote[], lh: string) => {
+      setDrawing(null);
+      onchange(notes, lh);
+    },
   };
 
   return (
@@ -134,7 +148,7 @@ export function NoteAdder({
         <Btn type="submit" small variant="accent-outline" disabled={busy || !title.trim()}>
           Add note
         </Btn>
-        <Btn type="button" small disabled={busy || drawing} onClick={() => setDrawing(true)}>
+        <Btn type="button" small disabled={busy || drawing !== null} onClick={() => setDrawing("canvas")}>
           New diagram
         </Btn>
         <PhiNotice className="basis-full" />
@@ -144,18 +158,8 @@ export function NoteAdder({
           </p>
         )}
       </form>
-      {drawing && (
-        <LazyBpmnEditor
-          draftId={draftId}
-          listHash={listHash}
-          beforeSave={beforeAdd}
-          onclose={() => setDrawing(false)}
-          onsaved={(notes, lh) => {
-            setDrawing(false);
-            onchange(notes, lh);
-          }}
-        />
-      )}
+      {drawing === "canvas" && <LazyUmlNoteEditor {...target} onbpmn={() => setDrawing("bpmn")} />}
+      {drawing === "bpmn" && <LazyBpmnEditor {...target} />}
     </>
   );
 }
@@ -228,19 +232,39 @@ const VersionsToggle = ({ open, ontoggle }: { open: boolean; ontoggle: () => voi
   </Btn>
 );
 
-/** A `diagram` note (UC-06): its body is BPMN XML, drawn by the lazy
- *  read-only viewer and never offered as editable text. "Edit" swaps the
- *  viewer for the editor, whose save replaces this note (UC-02). */
+/** A `diagram` note (UC-06), whose body is BPMN XML, or a `uml` note, whose
+ *  body is Mermaid: drawn by its lazy read-only viewer and never offered as
+ *  Markdown. "Edit" opens the editor whose save replaces this note (UC-02):
+ *  in the viewer's place for BPMN, over the page for UML. */
 function DiagramNoteCard({
   draftId,
   note,
   listHash,
   onsaved,
   coordinator,
+  readOnly,
   ...controls
-}: ListControlProps & { draftId: string; note: InboxNote; listHash: string; onsaved: Changed; coordinator: boolean }) {
+}: ListControlProps & {
+  draftId: string;
+  note: InboxNote;
+  listHash: string;
+  onsaved: Changed;
+  coordinator: boolean;
+  readOnly: boolean;
+}) {
   const [versions, setVersions] = useState(false);
   const [editing, setEditing] = useState(false);
+  const uml = note.type === UML_NOTE_TYPE;
+  const target = {
+    draftId,
+    note,
+    listHash,
+    onclose: () => setEditing(false),
+    onsaved: (notes: InboxNote[], lh: string) => {
+      setEditing(false);
+      onsaved(notes, lh);
+    },
+  };
   return (
     <section aria-label={`Note: ${note.title}`} className="border-b border-edge px-4 py-3 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -254,20 +278,10 @@ function DiagramNoteCard({
           <VersionsToggle open={versions} ontoggle={() => setVersions(!versions)} />
         </NoteListControls>
       </div>
-      {editing ? (
-        <LazyBpmnEditor
-          draftId={draftId}
-          note={note}
-          listHash={listHash}
-          onclose={() => setEditing(false)}
-          onsaved={(notes, lh) => {
-            setEditing(false);
-            onsaved(notes, lh);
-          }}
-        />
-      ) : (
-        <LazyBpmnViewer xml={note.body} label={note.title} expandable />
-      )}
+      {uml && <LazyUmlViewer source={note.body} label={note.title} expandable library={!readOnly} />}
+      {uml && editing && <LazyUmlNoteEditor {...target} />}
+      {!uml && editing && <LazyBpmnEditor {...target} />}
+      {!uml && !editing && <LazyBpmnViewer xml={note.body} label={note.title} expandable />}
       {versions && <NoteVersions draftId={draftId} note={note} onclose={() => setVersions(false)} />}
     </section>
   );
@@ -431,6 +445,7 @@ export default function NotesPanel({
   onhelp,
   onstale,
   coordinatorNotes,
+  readOnly = false,
 }: {
   draftId: string;
   notes: InboxNote[];
@@ -441,6 +456,8 @@ export default function NotesPanel({
   onstale?: () => void;
   /** note id -> hash of the coordinator's write; the badge shows while it matches. */
   coordinatorNotes?: Record<string, string>;
+  /** The solution is closed: its diagrams say nothing about the library. */
+  readOnly?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -495,9 +512,10 @@ export default function NotesPanel({
           ondelete: () => void structural(() => deleteInboxNote(draftId, n.id, listHash)),
         };
         const coordinator = coordinatorNotes?.[n.id] === n.hash;
-        return n.type === DIAGRAM_NOTE_TYPE ? (
+        return n.type === DIAGRAM_NOTE_TYPE || n.type === UML_NOTE_TYPE ? (
           <DiagramNoteCard
             key={n.id}
+            readOnly={readOnly}
             draftId={draftId}
             note={n}
             listHash={listHash}

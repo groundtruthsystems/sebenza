@@ -2,7 +2,7 @@
 // one line naming its code, plus the daemon's detail and schema reasons.
 // Category and location name a sensitive hit; the matched text is never
 // sent, so it is never shown.
-import { NoteRefused, type NoteRefusal } from "../../api";
+import { LibraryRefused, NoteRefused, type NoteRefusal } from "../../api";
 import { isOperatorRequired, OPERATOR_REQUIRED_MESSAGE } from "../../operator";
 
 /** A failure as the UI shows it. */
@@ -27,6 +27,17 @@ const TEXT: Record<string, string> = {
   import_failed: "bpmn-js could not read this file.",
 };
 
+/** Where a library refusal needs words of its own. */
+const LIBRARY_TEXT: Record<string, string> = {
+  too_large: "The component is over the 64 KiB limit.",
+  invalid_component: "The component has a value the library does not accept.",
+  name_taken: "The library already has a component of this type with that name.",
+  stale_revision: "The component changed since it was loaded; the list was read again.",
+  component_not_found: "The component is no longer in the library; the list was read again.",
+  library_full: "The library is full. Delete a component first.",
+  library_unavailable: "The library could not be read or written.",
+};
+
 function sensitiveText(refusal: NoteRefusal): string {
   const where = [refusal.category, refusal.location].filter(Boolean).join(", ");
   return `This looks like sensitive content${where ? ` (${where})` : ""}.`;
@@ -48,6 +59,10 @@ export function clientFailure(code: string, detail?: string): Failure {
 /** Any error a note write or import can throw, as the UI shows it. */
 export function describeFailure(err: unknown): Failure {
   if (err instanceof NoteRefused) return describeRefusal(err.refusal);
+  if (err instanceof LibraryRefused) {
+    const failure = describeRefusal(err.refusal);
+    return { ...failure, text: (failure.code && LIBRARY_TEXT[failure.code]) ?? failure.text };
+  }
   if (isOperatorRequired(err)) return { code: "operator_required", text: OPERATOR_REQUIRED_MESSAGE, reasons: [] };
   return { text: err instanceof Error ? err.message : String(err), reasons: [] };
 }

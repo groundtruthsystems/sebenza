@@ -121,7 +121,7 @@ describe("DiagramEditor", () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
     const { unmount } = render(<DiagramEditor initialSource={null} onSave={onSave} onCancel={vi.fn()} />);
-    await user.click(screen.getByRole("button", { name: /Deployment diagram/ }));
+    await user.click(screen.getByRole("button", { name: /UML deployment/ }));
     expect(screen.getByLabelText("Direction")).toHaveTextContent(/^Top to bottomLeft to right$/);
     await user.click(screen.getByRole("button", { name: "+ Node" }));
     // Each new shape goes into the selected container.
@@ -138,7 +138,7 @@ describe("DiagramEditor", () => {
     unmount();
 
     render(<DiagramEditor initialSource={saved} onSave={onSave} onCancel={vi.fn()} />);
-    expect(screen.getByRole("heading", { level: 2, name: "Deployment diagram" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "UML deployment" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "canvas" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Artifact")).toBeInTheDocument();
   });

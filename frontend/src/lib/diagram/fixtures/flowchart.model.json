@@ -1,0 +1,130 @@
+{
+  "kind": "flowchart",
+  "direction": "LR",
+  "nodes": [
+    {
+      "id": "intake",
+      "shape": "subgraph",
+      "label": "Intake desk",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "a",
+      "shape": "terminal",
+      "label": "Start",
+      "attributes": [],
+      "methods": [],
+      "parent": "intake"
+    },
+    {
+      "id": "b",
+      "shape": "process",
+      "label": "Record \"claim\"",
+      "attributes": [],
+      "methods": [],
+      "parent": "intake"
+    },
+    {
+      "id": "c",
+      "shape": "decision",
+      "label": "Complete?",
+      "attributes": [],
+      "methods": [],
+      "parent": "intake"
+    },
+    {
+      "id": "d",
+      "shape": "database",
+      "label": "Claims",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "e",
+      "shape": "io",
+      "label": "Ask caller",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "f",
+      "shape": "circle",
+      "label": "Done",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "g",
+      "shape": "rounded",
+      "label": "Review",
+      "attributes": [],
+      "methods": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "a",
+      "target": "b",
+      "rel": "arrow",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e2",
+      "source": "b",
+      "target": "c",
+      "rel": "arrow",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e3",
+      "source": "c",
+      "target": "d",
+      "rel": "arrow",
+      "label": "yes",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e4",
+      "source": "c",
+      "target": "e",
+      "rel": "dotted",
+      "label": "no",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e5",
+      "source": "e",
+      "target": "b",
+      "rel": "thick",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e6",
+      "source": "d",
+      "target": "f",
+      "rel": "open",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e7",
+      "source": "f",
+      "target": "g",
+      "rel": "dottedOpen",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    }
+  ]
+}

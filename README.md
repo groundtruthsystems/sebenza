@@ -70,7 +70,7 @@ session survives even if you close the tab or the CLI process.
   the built-in agent CLIs — **`claude`**, **`grok`** (1.0.5+), **`codex`**, **`opencode`** (1.18.7+).
   `sebenza-cli init` lists which it found and at what version.
 
-Building from source additionally needs **Rust 1.85+** (2024 edition) and
+Building from source additionally needs **Rust 1.89+** (2024 edition) and
 **Node.js 20+** with npm — see [Build from source](#build-from-source).
 
 ### 2. Install
@@ -176,7 +176,7 @@ They all appear on the same dashboard, each under `/<prefix>`.
 
 ## Build from source
 
-Needed for Intel macOS, and for hacking on Sebenza. Requires **Rust 1.85+** (2024
+Needed for Intel macOS, and for hacking on Sebenza. Requires **Rust 1.89+** (2024
 edition) and **Node.js 20+** with npm.
 
 ```bash
@@ -374,6 +374,61 @@ kept typing meanwhile you get a merge view rather than an overwrite.
 sebenza-cli inbox draft-help <draft-id> --instruction 'make it a spec' --watch
 sebenza-cli inbox draft-help <draft-id> --apply   # save it, unless the body changed meanwhile
 ```
+
+### Diagrams in the dashboard
+
+**New diagram** on an inbox item offers UML activity (with swimlanes) and UML deployment
+diagrams, the other Mermaid kinds, and BPMN. All but BPMN are saved as `uml` notes: Mermaid
+text that agents read as it is. Text the canvas cannot keep opens as source and is saved
+exactly as typed.
+
+On activity and deployment diagrams, the **Library** panel holds components shared by every
+solution. Select an element and choose **Save to library** to add one; click or drag a result
+to place a linked copy. A component is placed as the nearest type the diagram has: a swimlane
+becomes a node on a deployment diagram. When a component changes, its copies are marked
+*update*. Open the diagram to see what differs, then accept the new values or keep the copy.
+No diagram changes until you accept and save it. Closed solutions show no marks.
+
+### Diagram notes from the command line
+
+A note can be a BPMN diagram (`diagram`) or a UML diagram as Mermaid text (`uml`), up to
+128 KiB each. A new note is BPMN unless `--type uml` is given; replacing one keeps its type:
+
+```bash
+sebenza-cli inbox diagram put <draft-id> flow.mmd --type uml --title 'Call handling'
+sebenza-cli inbox diagram get <draft-id> <note-id> > flow.mmd
+sebenza-cli inbox diagram put <draft-id> flow.mmd --note <note-id>
+```
+
+### Diagram library
+
+Swimlanes, nodes, devices and other UML elements you reuse can be saved once as **library
+components** and placed on any activity or deployment diagram, in every solution. The daemon
+keeps one JSON file per component in `~/.ai/sebenza/diagram-library/`.
+
+```bash
+sebenza-cli diagram-library list                    # add --json for scripts
+sebenza-cli diagram-library get <id> --json > lane.json
+sebenza-cli diagram-library put lane.json           # a new component
+sebenza-cli diagram-library put lane.json --id <id> # over the revision lane.json was read at
+sebenza-cli diagram-library delete <id> --expected-revision <revision>
+```
+
+A component file needs a `umlType` and a `name`; the rest is optional:
+
+```json
+{ "umlType": "swimlane", "name": "Sangoma", "stereotype": "voice",
+  "description": "The demo PBX", "tags": ["pbx"], "properties": { "site": "Demo" } }
+```
+
+- `umlType` is one of `swimlane`, `action`, `object`, `send`, `receive`, `node`, `device`,
+  `environment`, `artifact`, `component`, `database` or `interface`, and cannot change later.
+  Names are unique per type, ignoring case and spacing.
+- Reading needs no login. `put` and `delete` are operator-only: run `sebenza-cli login` first.
+- An edit or delete names the revision it was based on and is refused if the component changed
+  since. Deleting a component does not touch copies already placed in diagrams.
+- Text that looks like a secret or PHI is refused unless you repeat the command with
+  `--confirm-sensitive`. Components are visible from every solution, so keep both out.
 
 ### Converting a draft
 

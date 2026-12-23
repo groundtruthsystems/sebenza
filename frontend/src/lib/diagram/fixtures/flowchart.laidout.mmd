@@ -1,0 +1,18 @@
+flowchart LR
+  subgraph intake ["Intake desk"]
+    a(["Start"])
+    b["Record #quot;claim#quot;"]
+    c{"Complete?"}
+  end
+  d[("Claims")]
+  e[/"Ask caller"/]
+  f(("Done"))
+  g("Review")
+  a --> b
+  b --> c
+  c -->|"yes"| d
+  c -.->|"no"| e
+  e ==> b
+  d --- f
+  f -.- g
+  %% sebenza:layout {"intake":[-4,-16,945,271],"a":[59,125],"b":[389,125],"c":[736,71],"d":[1092,54],"e":[1092,158],"f":[1422,54],"g":[1752,54]}

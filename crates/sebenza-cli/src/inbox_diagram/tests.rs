@@ -113,6 +113,7 @@ fn ts39_each_subcommand_parses_with_its_options() {
             file: "f.bpmn".into(),
             note: Some("n2".into()),
             title: Some("Claims flow".into()),
+            note_type: None,
             confirm_sensitive: true,
         }
     );
@@ -577,5 +578,82 @@ async fn ts39_an_unreachable_daemon_exits_non_zero_with_the_reason() {
         let r = run_on(port, &operator(), &args).await;
         assert_ne!(r.code, 0, "{args:?}");
         assert!(r.err.contains("Could not connect"), "{args:?}: {}", r.err);
+    }
+}
+
+// ── uml notes (track uml_diagram_library_20261222, TS-55) ───────────────
+
+/// A `uml` body with entity codes, comments, trailing blanks and no final
+/// newline, so any rewriting shows.
+const UML: &str = "flowchart TB\n%% sebenza:kind activity\n%% sebenza:element a {\"properties\":[\"site: 50\\u0025\"]}\n  a(\"«action» Ring #35;1\")  \n\n\tb";
+
+#[tokio::test]
+async fn ts55_a_uml_note_is_added_with_type_and_round_trips() {
+    let d = FakeDaemon::start().await;
+    let f = file("uml-add", UML);
+    let r = run(&d, &control_only(), &["put", "item", &f, "--type", "uml"]).await;
+    assert_eq!(r.code, 0, "stderr: {}", r.err);
+    assert_eq!(d.type_of("n2").as_deref(), Some("uml"));
+    assert_eq!(d.body_of("n2").as_deref(), Some(UML));
+    let g = run(&d, &control_only(), &["get", "item", "n2"]).await;
+    assert_eq!(g.code, 0, "stderr: {}", g.err);
+    assert_eq!(g.out, UML.as_bytes(), "byte for byte");
+}
+
+#[tokio::test]
+async fn ts55_replacing_keeps_each_notes_type() {
+    let d = FakeDaemon::start().await;
+    let uml = file("uml-replace", UML);
+    let bpmn = file("bpmn-replace", MINIMAL);
+    for args in [
+        vec!["put", "item", &uml, "--type", "uml"],
+        vec!["put", "item", &bpmn, "--type", "diagram"],
+    ] {
+        assert_eq!(run(&d, &control_only(), &args).await.code, 0);
+    }
+    let changed = UML.replacen("Ring", "Answer", 1);
+    let uml = file("uml-replace-2", &changed);
+    let xml = MINIMAL.replacen("Done", "Closed", 1);
+    let bpmn = file("bpmn-replace-2", &xml);
+    for (note, path, kind, body) in [
+        ("n2", &uml, "uml", changed.as_str()),
+        ("n3", &bpmn, "diagram", xml.as_str()),
+    ] {
+        let r = run(&d, &control_only(), &["put", "item", path, "--note", note]).await;
+        assert_eq!(r.code, 0, "{note}: {}", r.err);
+        assert_eq!(d.type_of(note).as_deref(), Some(kind), "{note}");
+        let g = run(&d, &control_only(), &["get", "item", note]).await;
+        assert_eq!(g.out, body.as_bytes(), "{note}: byte for byte");
+    }
+}
+
+#[tokio::test]
+async fn ts55_a_type_that_would_change_the_note_is_refused() {
+    let d = FakeDaemon::start().await;
+    let f = file("uml-mismatch", UML);
+    run(&d, &control_only(), &["put", "item", &f, "--type", "uml"]).await;
+    let sent = d.writes().len();
+    let args = ["put", "item", &f, "--note", "n2", "--type", "diagram"];
+    let r = run(&d, &control_only(), &args).await;
+    assert_ne!(r.code, 0);
+    assert!(r.err.contains("n2 is a uml note"), "{}", r.err);
+    assert_eq!(d.writes().len(), sent, "nothing sent");
+}
+
+#[tokio::test]
+async fn ts55_get_still_refuses_other_note_types() {
+    let d = FakeDaemon::start().await;
+    let r = run(&d, &control_only(), &["get", "item", "n1"]).await;
+    assert_ne!(r.code, 0);
+    assert!(r.err.contains("text note"), "{}", r.err);
+}
+
+#[test]
+fn ts55_only_the_diagram_types_are_accepted() {
+    for args in [
+        vec!["put", "item", "f.mmd", "--type", "general"],
+        vec!["put", "item", "f.mmd", "--type"],
+    ] {
+        assert!(parse(&a(&args)).is_err(), "{args:?} should be refused");
     }
 }

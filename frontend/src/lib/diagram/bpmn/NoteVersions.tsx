@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import Btn from "../../Btn";
 import { fetchInboxNoteVersion, fetchInboxNoteVersions, type NoteVersion, type NoteVersionBody } from "../../api";
 import { isOperatorRequired, OPERATOR_REQUIRED_MESSAGE } from "../../operator";
+import { LazyUmlViewer } from "../LazyUml";
+import { UML_NOTE_TYPE } from "../umlNote";
 import LazyBpmnViewer from "./LazyBpmnViewer";
 
 /** Props of a note's versions list. */
@@ -72,6 +74,7 @@ function VersionBody({ body }: { body: NoteVersionBody }) {
     );
   }
   if (body.note_type === DIAGRAM_TYPE) return <LazyBpmnViewer xml={body.body} label={label} />;
+  if (body.note_type === UML_NOTE_TYPE) return <LazyUmlViewer source={body.body} label={label} />;
   return (
     <pre aria-label={label} className="m-0 max-h-60 overflow-auto whitespace-pre-wrap rounded border border-edge p-2 text-xs">
       {body.body}

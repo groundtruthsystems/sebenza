@@ -81,6 +81,11 @@ import {
   UpdateInboxNoteRequestSchema,
   ReorderInboxNotesRequestSchema,
   ValidateDiagramRequestSchema,
+  CreateLibraryComponentRequestSchema,
+  DiagramLibrarySchema,
+  LibraryComponentSchema,
+  LibraryRefusalSchema,
+  UpdateLibraryComponentRequestSchema,
   NoteRefusalSchema,
   NoteVersionsSchema,
   NoteVersionBodySchema,
@@ -177,6 +182,11 @@ export const apiPaths = {
   updateInboxNote: "/api/inbox/:id/notes/:nid",
   deleteInboxNote: "/api/inbox/:id/notes/:nid",
   validateInboxDiagram: "/api/inbox/:id/notes/diagram/validate",
+  fetchDiagramLibrary: "/api/diagram-library",
+  fetchLibraryComponent: "/api/diagram-library/:id",
+  createLibraryComponent: "/api/diagram-library",
+  updateLibraryComponent: "/api/diagram-library/:id",
+  deleteLibraryComponent: "/api/diagram-library/:id",
   fetchInboxNoteVersions: "/api/inbox/:id/notes/:nid/versions",
   fetchInboxNoteVersion: "/api/inbox/:id/notes/:nid/versions/:n",
   fetchInboxDeletedNotes: "/api/inbox/:id/deleted-notes",
@@ -236,6 +246,17 @@ const commonErrorResponses = {
   502: ErrorResponseSchema,
   503: ErrorResponseSchema,
 } as const;
+
+const libraryWriteErrors = {
+  400: LibraryRefusalSchema,
+  401: LibraryRefusalSchema,
+  403: LibraryRefusalSchema,
+  404: LibraryRefusalSchema,
+  409: LibraryRefusalSchema,
+  413: LibraryRefusalSchema,
+  422: LibraryRefusalSchema,
+  500: ErrorResponseSchema,
+};
 
 export const apiContract = c.router(
   {
@@ -854,6 +875,41 @@ export const apiContract = c.router(
         413: NoteRefusalSchema,
         422: NoteRefusalSchema,
       },
+    },
+    fetchDiagramLibrary: {
+      method: "GET",
+      path: apiPaths.fetchDiagramLibrary,
+      responses: { 200: DiagramLibrarySchema, 403: ErrorResponseSchema, 500: ErrorResponseSchema },
+    },
+    fetchLibraryComponent: {
+      method: "GET",
+      path: apiPaths.fetchLibraryComponent,
+      responses: {
+        200: LibraryComponentSchema,
+        400: LibraryRefusalSchema,
+        403: ErrorResponseSchema,
+        404: LibraryRefusalSchema,
+        500: ErrorResponseSchema,
+      },
+    },
+    createLibraryComponent: {
+      method: "POST",
+      path: apiPaths.createLibraryComponent,
+      body: CreateLibraryComponentRequestSchema,
+      responses: { ...libraryWriteErrors, 201: LibraryComponentSchema },
+    },
+    updateLibraryComponent: {
+      method: "PUT",
+      path: apiPaths.updateLibraryComponent,
+      body: UpdateLibraryComponentRequestSchema,
+      responses: { ...libraryWriteErrors, 200: LibraryComponentSchema },
+    },
+    deleteLibraryComponent: {
+      method: "DELETE",
+      path: apiPaths.deleteLibraryComponent,
+      query: z.object({ expectedRevision: z.string() }),
+      body: z.object({}).optional(),
+      responses: { ...libraryWriteErrors, 204: z.unknown() },
     },
     fetchInboxNoteVersions: {
       method: "GET",

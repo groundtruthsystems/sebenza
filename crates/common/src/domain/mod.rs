@@ -1,4 +1,5 @@
 pub mod config;
+pub mod diagram_component;
 pub mod events;
 pub mod factory;
 pub mod inbox_events;

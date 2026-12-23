@@ -951,8 +951,8 @@ def cmd_check_blocked(args, stdin, cwd):
 
 NOTES_JSON, NOTES_MD = "inbox-notes.json", "inbox-note.md"
 NOTES_SCHEMA = "sebenza-inbox-notes-v1"
-MAX_NOTES_BYTES = 256 * 1024
-MAX_NOTE_CHARS = 64 * 1024
+MAX_NOTES_BYTES = 1024 * 1024
+MAX_NOTE_CHARS = 128 * 1024
 NOTE_TYPE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 

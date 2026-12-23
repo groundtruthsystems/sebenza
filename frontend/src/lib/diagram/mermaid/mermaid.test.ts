@@ -453,10 +453,10 @@ describe("deployment diagrams", () => {
     ["an untyped box", '  a["Plain"]'],
     ["an unknown type", '  a["«server» X"]'],
     ["a type on the wrong shape", '  a["«device» X"]'],
-    ["a second stereotype", '  a["«artifact, war» X"]'],
+    ["a second stereotype", '  a["«artifact, war, jar» X"]'],
     ["an unknown link", '  a["«artifact» X"]\n  a --> a'],
     ["a dotted link without its stereotype", '  a["«artifact» X"]\n  a -.-> a'],
-    ["details from a newer editor", '  a["«artifact» X"]\n  %% sebenza:element a {}'],
+    ["details from a newer editor", '  a["«artifact» X"]\n  %% sebenza:element a {"future":1}'],
     ["a newer format", '  a["«artifact» X"]\n  %% sebenza:format 2'],
   ])("leaves %s as source", (_name, body) => {
     const parsed = parseDiagram(`flowchart TB\n  %% sebenza:kind deployment\n${body}`);
@@ -470,7 +470,7 @@ describe("deployment diagrams", () => {
 
 describe("the editor's own comments", () => {
   it("does not treat an unknown kind as a plain flowchart", () => {
-    const parsed = parseDiagram("flowchart TB\n  %% sebenza:kind activity\n  a --> b");
+    const parsed = parseDiagram("flowchart TB\n  %% sebenza:kind future\n  a --> b");
     expect(parsed).toEqual({ kind: null, doc: null });
   });
 

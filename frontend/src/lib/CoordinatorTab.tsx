@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import LazyBpmnViewer from "./diagram/bpmn/LazyBpmnViewer";
+import { LazyUmlViewer } from "./diagram/LazyUml";
+import { UML_NOTE_TYPE } from "./diagram/umlNote";
 import { renderCommentMarkdown } from "./inboxMarkdown";
 import { stepLabel } from "./SolutionActivity";
 import NotesPanel, { DIAGRAM_NOTE_TYPE } from "./NotesPanel";
@@ -10,10 +12,11 @@ const POLL_MS = 1500;
 
 type NoteProposal = NonNullable<TranscriptEntry["noteProposals"]>[number];
 
-/** A proposed note's body: a `diagram` proposal's BPMN XML goes to the
- *  read-only viewer, any other body shows as plain text, never markdown. */
+/** A proposed note's body: a `diagram` proposal's BPMN XML and a
+ *  `uml` proposal's Mermaid go to their read-only viewers, any other body shows as plain text, never markdown. */
 function ProposalBody({ proposal }: { proposal: NoteProposal }) {
   if (proposal.type === DIAGRAM_NOTE_TYPE) return <LazyBpmnViewer xml={proposal.body} label={proposal.title} />;
+  if (proposal.type === UML_NOTE_TYPE) return <LazyUmlViewer source={proposal.body} label={proposal.title} />;
   return <pre className="whitespace-pre-wrap m-0 text-[11px]">{proposal.body}</pre>;
 }
 

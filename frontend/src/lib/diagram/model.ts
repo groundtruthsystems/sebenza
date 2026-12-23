@@ -7,7 +7,7 @@
  * in the shapes and relationships `KIND_SPECS` allows.
  */
 
-export type GraphKind = "class" | "flowchart" | "state" | "er" | "usecase" | "deployment";
+export type GraphKind = "class" | "flowchart" | "state" | "er" | "usecase" | "activity" | "deployment";
 export type DiagramKind = GraphKind | "sequence";
 export type Direction = "TB" | "LR" | "BT" | "RL";
 
@@ -31,6 +31,17 @@ export interface GraphNode {
   pos?: Point;
   /** Groups only: their drawn size. */
   size?: { w: number; h: number };
+  /** UML kinds only, as are the two below. */
+  stereotype?: string;
+  /** `key: value` lines. */
+  properties?: string[];
+  /** The library component this was placed from, and the values it was given. */
+  component?: ComponentLink;
+}
+
+export interface ComponentLink {
+  id: string;
+  valuesRevision: string;
 }
 
 export interface GraphEdge {
@@ -95,15 +106,8 @@ export interface KindSpec {
   rels: Choice[];
   defaultShape: string;
   defaultRel: string;
-  /** The shapes that contain other nodes, when the kind has any. */
-  groupShapes?: string[];
-  /**
-   * Containers are elements in their own right: they are added inside each
-   * other and linked to each other, not only drawn around the elements.
-   */
-  nestsContainers?: boolean;
-  /** Directions offered; all four when unset. */
-  directions?: Direction[];
+  /** The shapes that contain other nodes. */
+  groupShapes: string[];
   /**
    * Mermaid uses the name itself as the identifier (classes, ER entities), so
    * the label must be an identifier and renaming re-keys the node.
@@ -144,13 +148,14 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     ],
     defaultShape: "class",
     defaultRel: "association",
+    groupShapes: [],
     namedById: true,
     cards: "free",
     hasAttributes: true,
     hasMethods: true,
   },
   flowchart: {
-    title: "Flowchart / activity",
+    title: "Flowchart",
     blurb: "Steps, decisions and the flow between them",
     shapes: [
       { value: "process", label: "Process" },
@@ -206,6 +211,7 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     ],
     defaultShape: "entity",
     defaultRel: "identifying",
+    groupShapes: [],
     namedById: true,
     cards: "er",
     hasAttributes: true,
@@ -233,8 +239,39 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     hasAttributes: false,
     hasMethods: false,
   },
+  activity: {
+    title: "UML activity",
+    blurb: "Actions, decisions and flows, in swimlanes",
+    shapes: [
+      { value: "swimlane", label: "Swimlane" },
+      { value: "action", label: "Action" },
+      { value: "object", label: "Object" },
+      { value: "send", label: "Send signal" },
+      { value: "receive", label: "Receive signal" },
+      { value: "initial", label: "Initial" },
+      { value: "final", label: "Activity final" },
+      { value: "flow-final", label: "Flow final" },
+      { value: "decision", label: "Decision" },
+      { value: "merge", label: "Merge" },
+      { value: "fork", label: "Fork" },
+      { value: "join", label: "Join" },
+      { value: "note", label: "Note" },
+    ],
+    rels: [
+      { value: "control", label: "Control flow" },
+      { value: "object", label: "Object flow" },
+      { value: "anchor", label: "Note link" },
+    ],
+    defaultShape: "action",
+    defaultRel: "control",
+    groupShapes: ["swimlane"],
+    namedById: false,
+    cards: "none",
+    hasAttributes: false,
+    hasMethods: false,
+  },
   deployment: {
-    title: "Deployment diagram",
+    title: "UML deployment",
     blurb: "Nodes, devices and what runs on them",
     shapes: [
       { value: "node", label: "Node" },
@@ -249,14 +286,12 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     rels: [
       { value: "path", label: "Communication path" },
       { value: "deploy", label: "«deploy»" },
-      { value: "use", label: "«use» dependency" },
-      { value: "anchor", label: "Note anchor" },
+      { value: "use", label: "«use»" },
+      { value: "anchor", label: "Note link" },
     ],
     defaultShape: "node",
     defaultRel: "path",
     groupShapes: ["node", "device", "environment"],
-    nestsContainers: true,
-    directions: ["TB", "LR"],
     namedById: false,
     cards: "none",
     hasAttributes: false,
@@ -269,17 +304,8 @@ export const SEQUENCE_SPEC = {
   blurb: "Participants and the messages between them",
 };
 
-/** UML names the special kinds of node; a plain node has no stereotype. */
-export const CONTAINER_STEREOTYPE: Record<string, string> = {
-  device: "«device»",
-  environment: "«executionEnvironment»",
-};
-
 /** Shapes drawn as fixed glyphs whose label is not shown or edited. */
 export const UNLABELLED_SHAPES = new Set(["start", "end", "choice"]);
-
-/** Relationships whose text is fixed, so no label is offered. */
-export const UNLABELLED_RELS = new Set(["include", "extend", "deploy", "use", "anchor"]);
 
 /** Turn free text into a Mermaid identifier: `Order line` -> `Order_line`. */
 export function toIdentifier(text: string): string {
@@ -310,19 +336,14 @@ export function emptySequence(): SequenceDoc {
   return { kind: "sequence", autonumber: false, participants: [], items: [] };
 }
 
-export function isGroupShape(kind: GraphKind, shape: string): boolean {
-  return KIND_SPECS[kind].groupShapes?.includes(shape) ?? false;
-}
-
 export function isGroup(doc: GraphDoc, node: GraphNode): boolean {
-  return isGroupShape(doc.kind, node.shape);
+  return KIND_SPECS[doc.kind].groupShapes.includes(node.shape);
 }
 
-/** Whether `parentId` is a container that `childId` may go into. */
-export function canContain(doc: GraphDoc, parentId: string, childId?: string): boolean {
-  const parent = doc.nodes.find((n) => n.id === parentId);
-  if (!parent || !isGroup(doc, parent)) return false;
-  return childId === undefined || !descendantsOf(doc, childId).has(parentId);
+/** Whether `child` may sit directly inside `parent`, both given as shapes. */
+export function canContain(kind: GraphKind, parent: string, child: string): boolean {
+  if (!KIND_SPECS[kind].groupShapes.includes(parent)) return false;
+  return !(kind === "activity" && child === "swimlane");
 }
 
 /** Ids of `id` and everything nested inside it. */

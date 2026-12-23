@@ -152,7 +152,8 @@ async fn serve(mut stream: TcpStream, state: Arc<Mutex<State>>) {
     let _ = stream.shutdown().await;
 }
 
-async fn read_request(stream: &mut TcpStream) -> Option<Recorded> {
+/// The next request on `stream`; `None` when it closes first.
+pub async fn read_request(stream: &mut TcpStream) -> Option<Recorded> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 8192];
     let head_end = loop {
@@ -255,6 +256,15 @@ fn authorise(req: &Recorded, confirm: bool) -> Result<(), Reply> {
     }
 }
 
+/// The note's body as its type is checked: BPMN by schema and scan, any
+/// other type by the scan alone.
+fn check_body(note_type: &str, body: &str, confirm: bool) -> Result<(), Reply> {
+    match note_type {
+        "diagram" => check_xml(body, confirm),
+        _ => check_scan(body, confirm),
+    }
+}
+
 /// The stand-in pipeline: schema, then the scan.
 fn check_xml(xml: &str, confirm: bool) -> Result<(), Reply> {
     if !xml.contains("<bpmn:definitions") {
@@ -265,7 +275,11 @@ fn check_xml(xml: &str, confirm: bool) -> Result<(), Reply> {
                     "reasons": ["line 1 (model): no bpmn:definitions root"] }),
         ));
     }
-    if xml.contains(SENSITIVE_MARKER) && !confirm {
+    check_scan(xml, confirm)
+}
+
+fn check_scan(text: &str, confirm: bool) -> Result<(), Reply> {
+    if text.contains(SENSITIVE_MARKER) && !confirm {
         return Err((
             422,
             json!({ "error": "the note's body looks like it contains sensitive content (likely PHI: SSN); the operator must confirm it",
@@ -305,7 +319,8 @@ fn add(s: &mut State, req: &Recorded) -> Reply {
     let confirm = confirm_flag(req);
     let b = &req.body;
     let body = b["body"].as_str().unwrap_or("").to_string();
-    if let Err(r) = authorise(req, confirm).and_then(|_| check_xml(&body, confirm)) {
+    let kind = b["type"].as_str().unwrap_or("");
+    if let Err(r) = authorise(req, confirm).and_then(|_| check_body(kind, &body, confirm)) {
         return r;
     }
     if b["expectedListHash"].as_str() != Some(list_hash(s).as_str()) {
@@ -330,7 +345,12 @@ fn update(s: &mut State, req: &Recorded, nid: &str) -> Reply {
     let confirm = confirm_flag(req);
     let b = &req.body;
     let body = b["body"].as_str().unwrap_or("").to_string();
-    if let Err(r) = authorise(req, confirm).and_then(|_| check_xml(&body, confirm)) {
+    let current = s.notes.iter().find(|n| n.id == nid);
+    let kind = b["type"]
+        .as_str()
+        .or(current.map(|n| n.note_type.as_str()))
+        .unwrap_or("");
+    if let Err(r) = authorise(req, confirm).and_then(|_| check_body(kind, &body, confirm)) {
         return r;
     }
     let Some(i) = s.notes.iter().position(|n| n.id == nid) else {

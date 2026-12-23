@@ -1071,6 +1071,82 @@ impl std::fmt::Display for ApiFailure {
 
 impl std::error::Error for ApiFailure {}
 
+// --- Component library routes ----------------------------------------------
+
+const LIBRARY_PATH: &str = "/api/diagram-library";
+
+impl Http {
+    /// Send one component-library request. A daemon without these routes
+    /// answers with the dashboard's HTML, usually as a 200, so a success or
+    /// a missing route that is not JSON means "unsupported".
+    async fn library_request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        token: Option<&str>,
+    ) -> Result<Value> {
+        let resp = self.send_api(method, path, body, token).await?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::NO_CONTENT {
+            return Ok(Value::Null);
+        }
+        let text = resp.text().await?;
+        let reply = serde_json::from_str(&text).ok().filter(Value::is_object);
+        let unknown_route = status.is_success() || matches!(status.as_u16(), 404 | 405);
+        match reply {
+            Some(body) if status.is_success() => Ok(body),
+            None if unknown_route => Err(anyhow!(
+                "unsupported: this daemon has no diagram library; update it and restart it"
+            )),
+            reply => Err(ApiFailure {
+                status: status.as_u16(),
+                body: reply.unwrap_or(Value::Null),
+            }
+            .into()),
+        }
+    }
+
+    /// `GET /api/diagram-library` — `{entries, unreadable}`.
+    pub async fn library_list(&self) -> Result<Value> {
+        self.library_request(reqwest::Method::GET, LIBRARY_PATH, None, None)
+            .await
+    }
+
+    /// `GET /api/diagram-library/{id}` — one component.
+    pub async fn library_get(&self, id: &str) -> Result<Value> {
+        let path = format!("{LIBRARY_PATH}/{}", urlencode(id));
+        self.library_request(reqwest::Method::GET, &path, None, None)
+            .await
+    }
+
+    /// `POST /api/diagram-library`, or `PUT …/{id}` over an existing
+    /// component (operator token).
+    pub async fn library_save(&self, id: Option<&str>, body: &Value, token: &str) -> Result<Value> {
+        let (method, path) = match id {
+            Some(id) => (
+                reqwest::Method::PUT,
+                format!("{LIBRARY_PATH}/{}", urlencode(id)),
+            ),
+            None => (reqwest::Method::POST, LIBRARY_PATH.to_string()),
+        };
+        self.library_request(method, &path, Some(body), Some(token))
+            .await
+    }
+
+    /// `DELETE /api/diagram-library/{id}?expectedRevision=` (operator token).
+    pub async fn library_delete(&self, id: &str, revision: &str, token: &str) -> Result<()> {
+        let path = format!(
+            "{LIBRARY_PATH}/{}?expectedRevision={}",
+            urlencode(id),
+            urlencode(revision)
+        );
+        self.library_request(reqwest::Method::DELETE, &path, None, Some(token))
+            .await
+            .map(|_| ())
+    }
+}
+
 impl Http {
     /// Like `read_json`, but a refusal keeps its whole body as [`ApiFailure`].
     async fn read_api(&self, resp: reqwest::Response) -> Result<Value> {
@@ -1099,6 +1175,18 @@ impl Http {
         body: Option<&Value>,
         token: Option<&str>,
     ) -> Result<Value> {
+        let resp = self.send_api(method, path, body, token).await?;
+        self.read_api(resp).await
+    }
+
+    /// Send one JSON API request; see [`Self::note_request`].
+    async fn send_api(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        token: Option<&str>,
+    ) -> Result<reqwest::Response> {
         let mut req = self
             .http
             .request(method.clone(), format!("{}{path}", self.hub));
@@ -1111,11 +1199,9 @@ impl Http {
         if let Some(body) = body {
             req = req.json(body);
         }
-        let resp = req
-            .send()
+        req.send()
             .await
-            .map_err(|e| friendly_connect_error(&e, self.port))?;
-        self.read_api(resp).await
+            .map_err(|e| friendly_connect_error(&e, self.port))
     }
 
     /// `GET /api/inbox/{id}/notes` — the notes and list hash.

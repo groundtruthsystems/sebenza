@@ -40,6 +40,7 @@ const listOf = (call: Call): Answer => {
 
 async function openNewDiagram() {
   await userEvent.click(screen.getByRole("button", { name: "New diagram" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^BPMN process/ }));
   const editor = await screen.findByRole("region", { name: /^Diagram editor/ });
   await waitFor(() => expect(editor.querySelector(".djs-palette")).not.toBeNull());
   return editor;

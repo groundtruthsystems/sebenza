@@ -1,6 +1,7 @@
 import type { GraphDoc, GraphNode } from "../model";
 import {
   applyLayout,
+  FLOW_META,
   isPlainComment,
   layoutLine,
   parseDirection,
@@ -12,8 +13,8 @@ import {
 } from "./text";
 
 /**
- * Flowcharts, which also carry activity diagrams and - with a kind marker -
- * use case and deployment diagrams (see `usecase.ts`, `deployment.ts`).
+ * Flowcharts, which with a kind marker also carry use case diagrams (see
+ * `usecase.ts`) and the UML kinds (see `uml.ts`).
  */
 
 const SHAPES: Record<string, [string, string]> = {
@@ -38,9 +39,10 @@ const EDGE_TOKEN: Record<string, string> = {
 const REL_OF_TOKEN = Object.fromEntries(Object.entries(EDGE_TOKEN).map(([k, v]) => [v, k]));
 const EDGE_RE = /^\s*(-->|---|-\.->|-\.-|==>)(?:\|("[^"]*"|[^|]*)\|)?\s*/;
 
-export function flowchartToMermaid(doc: GraphDoc, kindMarker?: string): string {
-  const out = [`flowchart ${doc.direction}`];
-  if (kindMarker) out.push(`  %% sebenza:kind ${kindMarker}`);
+/** `header` and `footer` are `sebenza:` comments, without their `%% sebenza:`. */
+export function flowchartToMermaid(doc: GraphDoc, header: string[] = [], footer: string[] = []): string {
+  const comments = (lines: string[]) => lines.map((l) => `  %% sebenza:${l}`);
+  const out = [`flowchart ${doc.direction}`, ...comments(header)];
   // Orphans (a parent that no longer exists) are written at the top level
   // rather than silently dropped.
   const ids = new Set(doc.nodes.map((n) => n.id));
@@ -66,7 +68,7 @@ export function flowchartToMermaid(doc: GraphDoc, kindMarker?: string): string {
   }
   const layout = layoutLine(doc.nodes);
   if (layout) out.push(`  ${layout}`);
-  return out.join("\n");
+  return [...out, ...comments(footer)].join("\n");
 }
 
 export interface ParsedFlowchart {
@@ -74,7 +76,21 @@ export interface ParsedFlowchart {
   meta: Meta;
 }
 
-/** Parse a flowchart, or null if it uses anything the canvas cannot keep. */
+/** Parse a plain flowchart: one without another kind's marker or details. */
+export function plainFlowchartFromMermaid(src: string): GraphDoc | null {
+  const parsed = flowchartFromMermaid(src);
+  if (!parsed || parsed.meta.kind !== undefined || hasUmlMeta(parsed.meta)) return null;
+  return parsed.doc;
+}
+
+export function hasUmlMeta(meta: Meta): boolean {
+  return meta.format !== undefined || meta.elements !== undefined;
+}
+
+/**
+ * Parse flowchart text whatever its kind marker says, or null if it uses
+ * anything the canvas cannot keep. The caller judges the returned `meta`.
+ */
 export function flowchartFromMermaid(src: string): ParsedFlowchart | null {
   const lines = statements(src);
   const head = /^(?:flowchart|graph)(?:\s+(\w+))?$/.exec(lines[0] ?? "");
@@ -100,7 +116,7 @@ export function flowchartFromMermaid(src: string): ParsedFlowchart | null {
   };
 
   for (const line of lines.slice(1)) {
-    if (readMeta(line, meta)) continue;
+    if (readMeta(line, meta, FLOW_META)) continue;
     if (isPlainComment(line)) return null;
     let m: RegExpExecArray | null;
     if ((m = /^subgraph\s+(\w+)\s*(?:\[\s*("[^"]*"|[^\]]*)\s*\])?$/.exec(line))) {

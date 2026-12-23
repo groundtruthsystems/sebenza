@@ -240,9 +240,11 @@ dialog textarea:focus {
   border: 1.5px dashed var(--diagram-line);
   background: #17294a33;
 }
-/* A UML node: a box with a top and a right face, drawn as skewed borders so
-   they follow the container as it is resized. */
-.diagram-canvas .react-flow__node-group:has(> .diagram-cube) { padding: 0; border: none; background: none; }
+.diagram-lane {
+  border: 1.5px solid var(--diagram-line);
+  background: #17294a22;
+}
+/* UML draws a node as a box seen from its front, top and right. */
 .diagram-cube {
   position: relative;
   border: 1.5px solid var(--diagram-stroke);
@@ -253,38 +255,11 @@ dialog textarea:focus {
   content: "";
   position: absolute;
   border: 1.5px solid var(--diagram-stroke);
-  background: #17294a99;
+  background: #17294aaa;
   pointer-events: none;
 }
-.diagram-cube::before {
-  left: -1.5px;
-  right: -1.5px;
-  bottom: 100%;
-  height: 10px;
-  transform: skewX(-45deg);
-  transform-origin: bottom;
-}
-.diagram-cube::after {
-  top: -1.5px;
-  bottom: -1.5px;
-  left: 100%;
-  width: 10px;
-  transform: skewY(-45deg);
-  transform-origin: left;
-}
-.diagram-cube.diagram-node-selected::before,
-.diagram-cube.diagram-node-selected::after { border-color: var(--color-accent); }
-/* A UML note: the top right corner is folded. */
-.diagram-note { position: relative; clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%); }
-.diagram-note::after {
-  content: "";
-  position: absolute;
-  top: -1.5px;
-  right: -1.5px;
-  width: 12px;
-  height: 12px;
-  background: linear-gradient(45deg, var(--color-hover) 45%, var(--diagram-stroke) 45% 55%, transparent 55%);
-}
+.diagram-cube::before { left: 4px; right: -7px; top: -11px; height: 9px; transform: skewX(-45deg); }
+.diagram-cube::after { top: -6px; bottom: 5px; right: -11px; width: 9px; transform: skewY(-45deg); }
 .diagram-canvas .diagram-handle {
   width: 10px;
   height: 10px;
@@ -294,6 +269,7 @@ dialog textarea:focus {
 }
 .diagram-canvas .react-flow__node:hover .diagram-handle,
 .diagram-canvas .react-flow__node.selected .diagram-handle { opacity: 0.8; }
+.diagram-canvas .react-flow__node .diagram-handle:not(.connectable) { opacity: 0; }
 .diagram-edge-label,
 .diagram-edge-card {
   position: absolute;

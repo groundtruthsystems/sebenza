@@ -1,8 +1,7 @@
-import { estimateSize, type Size } from "./layout";
 import {
   canContain,
+  descendantsOf,
   isGroup,
-  isGroupShape,
   KIND_SPECS,
   parentsFirst,
   pseudoStateId,
@@ -13,6 +12,8 @@ import {
   type GraphNode,
   type Point,
 } from "./model";
+import { estimateSize } from "./layout";
+import { isUml } from "./uml";
 
 /**
  * Edits to a graph diagram, as pure functions from one doc to the next. The
@@ -42,15 +43,29 @@ const DEFAULT_LABEL: Record<string, string> = {
   actor: "Actor",
   usecase: "Use case",
   boundary: "System",
+  swimlane: "Lane",
+  action: "Action",
+  object: "Object",
+  send: "Send signal",
+  receive: "Receive signal",
+  merge: "",
+  fork: "",
+  join: "",
+  initial: "",
+  final: "",
+  "flow-final": "",
+  note: "Note",
   node: "Node",
   device: "Device",
   environment: "Environment",
   artifact: "Artifact",
   component: "Component",
-  note: "Note",
 };
 
-const ID_PREFIX: Record<string, string> = { flowchart: "n", state: "s", usecase: "u", deployment: "d" };
+const ID_PREFIX: Record<string, string> = { flowchart: "n", state: "s", usecase: "u", activity: "a", deployment: "d" };
+
+export const LANE_SIZE = { w: 240, h: 420 };
+export const LANE_SIZE_ACROSS = { w: 560, h: 160 };
 
 /** Room kept between a container's edge and what was added to it. */
 const GROW_PAD = 24;
@@ -62,6 +77,7 @@ export function addNode(
   pos: Point,
   parent?: string,
 ): { doc: GraphDoc; id: string } {
+  if (parent && !mayHold(doc, parent, shape)) return { doc, id: parent };
   const taken = doc.nodes.map((n) => n.id);
   const spec = KIND_SPECS[doc.kind];
   let id: string;
@@ -82,19 +98,23 @@ export function addNode(
     methods: [],
     pos,
   };
-  if (parent && canContain(doc, parent)) node.parent = parent;
-  if (isGroupShape(doc.kind, shape)) node.size = { w: 280, h: 180 };
+  if (parent) node.parent = parent;
+  if (spec.groupShapes.includes(shape)) node.size = { w: 280, h: 180 };
+  if (shape === "swimlane") node.size = doc.direction === "TB" ? LANE_SIZE : LANE_SIZE_ACROSS;
   if (doc.kind === "er") node.attributes = ["int id PK"];
-  const next = { ...doc, nodes: [...doc.nodes, node] };
-  return { doc: spec.nestsContainers ? growAround(next, node) : next, id };
+  return { doc: growAround({ ...doc, nodes: [...doc.nodes, node] }, id), id };
 }
 
-/** Enlarge the containers around `node`, right and down, until it fits. */
-function growAround(doc: GraphDoc, node: GraphNode): GraphDoc {
+/**
+ * Enlarge the deployment containers around a node, right and down, until it
+ * fits. Swimlanes keep their size: a wider lane would cover the next one.
+ */
+function growAround(doc: GraphDoc, id: string): GraphDoc {
+  if (doc.kind !== "deployment") return doc;
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-  let child = node;
-  let parent = child.parent ? byId.get(child.parent) : undefined;
-  while (parent?.size) {
+  let child = byId.get(id);
+  let parent = child?.parent ? byId.get(child.parent) : undefined;
+  while (child && parent?.size) {
     const s = estimateSize(doc, child);
     const size = {
       w: Math.max(parent.size.w, (child.pos?.x ?? 0) + s.width + GROW_PAD),
@@ -105,6 +125,11 @@ function growAround(doc: GraphDoc, node: GraphNode): GraphDoc {
     parent = child.parent ? byId.get(child.parent) : undefined;
   }
   return { ...doc, nodes: doc.nodes.map((n) => byId.get(n.id) ?? n) };
+}
+
+function mayHold(doc: GraphDoc, parent: string, shape: string): boolean {
+  const holder = doc.nodes.find((n) => n.id === parent);
+  return !!holder && canContain(doc.kind, holder.shape, shape);
 }
 
 /** Change an id everywhere it is referenced. */
@@ -188,14 +213,15 @@ export function addEdge(doc: GraphDoc, source: string, target: string): { doc: G
     targetCard: spec.cards === "er" ? "many" : "",
   };
   if (doc.kind === "er") edge.label = "has";
-  if (doc.kind === "deployment" && doc.nodes.some((n) => n.shape === "note" && (n.id === source || n.id === target))) {
-    edge.rel = "anchor";
-  }
+  const joins = (id: string) => doc.nodes.find((n) => n.id === id)?.shape;
+  if (isUml(doc.kind) && (joins(source) === "note" || joins(target) === "note")) edge.rel = "anchor";
   return { doc: { ...doc, edges: [...doc.edges, edge] }, id: edge.id };
 }
 
 export function updateEdge(doc: GraphDoc, id: string, patch: Partial<Omit<GraphEdge, "id">>): GraphDoc {
-  return { ...doc, edges: doc.edges.map((e) => (e.id === id ? { ...e, ...patch } : e)) };
+  // A note link has no text of its own.
+  const change = patch.rel === "anchor" ? { ...patch, label: "" } : patch;
+  return { ...doc, edges: doc.edges.map((e) => (e.id === id ? { ...e, ...change } : e)) };
 }
 
 export function reverseEdge(doc: GraphDoc, id: string): GraphDoc {
@@ -231,43 +257,15 @@ function add(a: Point, b: Point): Point {
 }
 
 /**
- * The innermost container under a node's centre, or undefined outside them
- * all. Going by the centre lets a container be dragged past, or over the edge
- * of, another without falling into it.
- */
-export function containerAt(doc: GraphDoc, id: string, size: Size): string | undefined {
-  const abs = absolutePositions(doc);
-  const at = abs.get(id);
-  if (!at) return undefined;
-  const x = at.x + size.width / 2;
-  const y = at.y + size.height / 2;
-  const holds = (g: GraphNode) => {
-    const p = abs.get(g.id);
-    if (!p || !isGroup(doc, g) || !canContain(doc, g.id, id)) return false;
-    const s = estimateSize(doc, g);
-    return x >= p.x && x <= p.x + s.width && y >= p.y && y <= p.y + s.height;
-  };
-  return parentsFirst(doc.nodes).filter(holds).pop()?.id;
-}
-
-/** Put a node dropped on the canvas into the container it landed on, or none. */
-export function dropNode(doc: GraphDoc, id: string, size: Size): { doc: GraphDoc; id: string } {
-  const target = containerAt(doc, id, size);
-  if (target === doc.nodes.find((n) => n.id === id)?.parent) return { doc, id };
-  const moved = setParent(doc, id, target);
-  const node = moved.doc.nodes.find((n) => n.id === moved.id);
-  return node ? { doc: growAround(moved.doc, node), id: moved.id } : moved;
-}
-
-/**
  * Move a node into a group (or out to the top level) without it jumping on
- * screen. Refuses anything but a container, and a group inside itself. A state's `[*]` is re-keyed
+ * screen; a deployment container grows to hold it. Refuses to nest a group
+ * inside itself. A state's `[*]` is re-keyed
  * to its new scope's canonical id.
  */
 export function setParent(doc: GraphDoc, id: string, parent: string | undefined): { doc: GraphDoc; id: string } {
   const node = doc.nodes.find((n) => n.id === id);
   if (!node || node.parent === parent) return { doc, id };
-  if (parent && !canContain(doc, parent, id)) return { doc, id };
+  if (parent && (descendantsOf(doc, id).has(parent) || !mayHold(doc, parent, node.shape))) return { doc, id };
   const abs = absolutePositions(doc);
   const mine = abs.get(id) ?? { x: 0, y: 0 };
   const base = parent ? abs.get(parent) ?? { x: 0, y: 0 } : { x: 0, y: 0 };
@@ -283,7 +281,37 @@ export function setParent(doc: GraphDoc, id: string, parent: string | undefined)
     if (next.nodes.some((n) => n.id === nextId && n !== node)) return { doc, id };
     next = rekey(next, id, nextId);
   }
-  return { doc: next, id: nextId };
+  return { doc: growAround(next, nextId), id: nextId };
+}
+
+/**
+ * The innermost group at `centre` that may hold the node, or undefined for the
+ * top level.
+ */
+export function dropTarget(doc: GraphDoc, id: string, centre: Point): string | undefined {
+  const node = doc.nodes.find((n) => n.id === id);
+  if (!node) return undefined;
+  const own = descendantsOf(doc, id);
+  const abs = absolutePositions(doc);
+  const covers = (g: GraphNode) => {
+    const at = abs.get(g.id)!;
+    return !!g.size && centre.x >= at.x && centre.y >= at.y && centre.x <= at.x + g.size.w && centre.y <= at.y + g.size.h;
+  };
+  return parentsFirst(doc.nodes)
+    .filter((g) => isGroup(doc, g) && !own.has(g.id) && canContain(doc.kind, g.shape, node.shape) && covers(g))
+    .pop()?.id;
+}
+
+/** Where the next swimlane goes: beside the last one, as long. Null for the first. */
+export function nextLane(doc: GraphDoc): { pos: Point; size: { w: number; h: number } } | null {
+  const down = doc.direction === "TB";
+  const end = (n: GraphNode) => (down ? n.pos!.x + n.size!.w : n.pos!.y + n.size!.h);
+  const lanes = doc.nodes.filter((n) => n.shape === "swimlane" && n.pos && n.size).sort((a, b) => end(a) - end(b));
+  const last = lanes[lanes.length - 1];
+  if (!last) return null;
+  return down
+    ? { pos: { x: end(last), y: last.pos!.y }, size: { w: LANE_SIZE.w, h: last.size!.h } }
+    : { pos: { x: last.pos!.x, y: end(last) }, size: { w: last.size!.w, h: LANE_SIZE_ACROSS.h } };
 }
 
 /** Move nodes to new positions (already relative to their parents). */

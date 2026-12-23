@@ -10,39 +10,22 @@ import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
 import "bpmn-js/dist/assets/bpmn-font/css/bpmn-embedded.css";
 import Btn from "../../Btn";
-import { validateInboxDiagram, type InboxNote, type NoteWriteOutcome } from "../../api";
+import { validateInboxDiagram, type InboxNote } from "../../api";
 import { CANVAS_CLASS, FULLSCREEN_CLASS, FullscreenToggle, refit, useCanvasFullscreen } from "./canvasFullscreen";
 import { download, fileName, sanitizeSvg } from "./exportDiagram";
 import FailureNotice from "./FailureNotice";
 import { importDiagram, type ImportFailure, type ImportSteps } from "./importDiagram";
 import { NEW_DIAGRAM_XML } from "./newDiagram";
-import { useNoteWrite, type NoteWrite } from "./noteWrites";
+import { SaveNotices, useNoteSave, type NoteTarget } from "./noteSaving";
 import { clientFailure, describeFailure, describeRefusal, type Failure } from "./refusals";
-import SensitiveConfirm from "./SensitiveConfirm";
 import { hasLayout, layout, stage } from "./staging";
 
 /** Props of the BPMN editor. */
-export interface BpmnEditorProps {
-  draftId: string;
-  /** The saved note being edited; absent for a new diagram. */
-  note?: InboxNote;
-  /** The item's list hash, for adding a new diagram. */
-  listHash: string;
-  /** The server's list after a save. The parent closes or re-keys the editor. */
-  onsaved: (notes: InboxNote[], listHash: string) => void;
+export interface BpmnEditorProps extends NoteTarget {
   onclose: () => void;
-  /** Flush anything unsaved before the list changes shape. */
-  beforeSave?: () => Promise<void>;
 }
 
 const DIAGRAM_TYPE = "diagram";
-
-/** A save the daemon refused as stale: what the note (or list) now is. */
-interface Conflict {
-  current: InboxNote | null;
-  /** What a retry is checked against: the note's or the list's new hash. */
-  against: string;
-}
 
 function fit(modeler: Modeler, container: HTMLElement): void {
   if (container.clientWidth === 0 || container.clientHeight === 0) return;
@@ -85,52 +68,6 @@ function useModeler(host: RefObject<HTMLDivElement | null>, xml: string) {
   };
 
   return { modeler, dirty, setDirty, error, load };
-}
-
-function writeFor(
-  draftId: string,
-  note: InboxNote | undefined,
-  title: string,
-  body: string,
-  against: string,
-): NoteWrite {
-  return note
-    ? { kind: "update", draftId, noteId: note.id, patch: { title, body }, expectedHash: against }
-    : { kind: "add", draftId, note: { type: DIAGRAM_TYPE, title, body }, expectedListHash: against };
-}
-
-function ConflictNotice({
-  conflict,
-  isNew,
-  busy,
-  onkeep,
-  ontheirs,
-}: {
-  conflict: Conflict;
-  isNew: boolean;
-  busy: boolean;
-  onkeep: () => void;
-  ontheirs: (current: InboxNote) => void;
-}) {
-  const { current } = conflict;
-  return (
-    <div
-      role="alert"
-      className="flex flex-wrap items-center gap-2 rounded border border-warning bg-warning/10 px-2 py-1 text-xs"
-    >
-      <span className="flex-1">
-        {isNew ? "The notes changed since you opened them." : "This diagram changed since you opened it."}
-      </span>
-      {current && (
-        <Btn small onClick={() => ontheirs(current)}>
-          Load theirs
-        </Btn>
-      )}
-      <Btn small variant="accent-outline" disabled={busy} onClick={onkeep}>
-        Keep mine
-      </Btn>
-    </div>
-  );
 }
 
 /** Close at once, or ask first when there are unsaved changes. */
@@ -241,76 +178,24 @@ function TransferControls({ transfer, onstart }: { transfer: Transfer; onstart: 
   );
 }
 
-/** Saving the canvas as a new or replaced `diagram` note: conflicts, the
- *  sensitive-content confirmation and refusals, all leaving the canvas be. */
+/** Saving the canvas as a new or replaced `diagram` note. */
 function useDiagramSave(props: BpmnEditorProps, canvas: Canvas, title: string, setTitle: (t: string) => void) {
-  const { draftId, note, listHash, onsaved, beforeSave } = props;
-  const writer = useNoteWrite();
-  const [noteHash, setNoteHash] = useState(note?.hash ?? "");
-  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const saving = useNoteSave(props, DIAGRAM_TYPE, () => canvas.setDirty(false));
 
-  const settle = (out: NoteWriteOutcome | null) => {
-    if (!out) return;
-    if (out.kind === "conflict") {
-      setConflict({ current: out.current, against: note ? (out.current?.hash ?? noteHash) : out.listHash });
-      return;
-    }
-    setConflict(null);
-    canvas.setDirty(false);
-    const saved = note && out.notes.find((n) => n.id === note.id);
-    if (saved) setNoteHash(saved.hash);
-    onsaved(out.notes, out.listHash);
-  };
-
-  const save = async (against = note ? noteHash : listHash) => {
+  const save = async (against?: string) => {
     const m = canvas.modeler.current;
     if (!m) return;
-    setConflict(null);
     const { xml } = await m.saveXML({ format: true });
-    if (!note) await beforeSave?.();
-    settle(await writer.send(writeFor(draftId, note, title.trim(), xml ?? "", against)));
+    await saving.save(title, xml ?? "", against);
   };
 
   const loadTheirs = async (current: InboxNote) => {
     await canvas.load(current.body, false);
     setTitle(current.title);
-    setNoteHash(current.hash);
-    setConflict(null);
+    saving.adopt(current);
   };
 
-  return { writer, conflict, settle, save, loadTheirs };
-}
-
-type DiagramSave = ReturnType<typeof useDiagramSave>;
-
-/** What the last save attempt left to say: a conflict, a sensitive hit
- *  waiting for the operator, or a refusal. */
-function SaveNotices({ saving, isNew }: { saving: DiagramSave; isNew: boolean }) {
-  const { writer, conflict } = saving;
-  return (
-    <>
-      {conflict && (
-        <ConflictNotice
-          conflict={conflict}
-          isNew={isNew}
-          busy={writer.busy}
-          onkeep={() => void saving.save(conflict.against)}
-          ontheirs={(current) => void saving.loadTheirs(current)}
-        />
-      )}
-      {writer.pending ? (
-        <SensitiveConfirm
-          pending={writer.pending}
-          failure={writer.failure}
-          busy={writer.busy}
-          onconfirm={() => void writer.confirm().then(saving.settle)}
-          oncancel={writer.cancel}
-        />
-      ) : (
-        <FailureNotice failure={writer.failure} />
-      )}
-    </>
-  );
+  return { saving, save, loadTheirs };
 }
 
 export default function BpmnEditor(props: BpmnEditorProps) {
@@ -318,7 +203,7 @@ export default function BpmnEditor(props: BpmnEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useModeler(host, note?.body ?? NEW_DIAGRAM_XML);
   const [title, setTitle] = useState(note?.title ?? "Diagram");
-  const saving = useDiagramSave(props, canvas, title, setTitle);
+  const { saving, save, loadTheirs } = useDiagramSave(props, canvas, title, setTitle);
   const transfer = useTransfer(canvas, props.draftId, note?.id, title);
   const changed = canvas.dirty || (note !== undefined && title !== note.title);
   const screen = useCanvasFullscreen(() => refit(canvas.modeler.current, host.current));
@@ -344,7 +229,7 @@ export default function BpmnEditor(props: BpmnEditorProps) {
           disabled={!changed || saving.writer.busy || transfer.busy || !title.trim()}
           onClick={() => {
             transfer.clear();
-            void saving.save();
+            void save();
           }}
         >
           Save diagram
@@ -363,7 +248,12 @@ export default function BpmnEditor(props: BpmnEditorProps) {
           This diagram could not be opened: {canvas.error}
         </p>
       )}
-      <SaveNotices saving={saving} isNew={!note} />
+      <SaveNotices
+        saving={saving}
+        isNew={!note}
+        onkeep={(against) => void save(against)}
+        ontheirs={(current) => void loadTheirs(current)}
+      />
       <FailureNotice failure={transfer.failure} />
     </section>
   );

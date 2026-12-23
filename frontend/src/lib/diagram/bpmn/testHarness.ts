@@ -251,6 +251,7 @@ export function fakeDaemon(answer: (call: Call) => Answer, options: { operator?:
 }
 
 function json(status: number, body: unknown): Response {
+  if (status === 204) return new Response(null, { status });
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 

@@ -1,0 +1,11 @@
+erDiagram
+  CUSTOMER {
+    string name
+    int id PK
+  }
+  ORDER {
+  }
+  ADDRESS {
+  }
+  CUSTOMER ||--o{ ORDER : "places"
+  ORDER }|..|| ADDRESS : "ships to"

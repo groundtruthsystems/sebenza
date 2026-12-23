@@ -1,0 +1,11 @@
+flowchart LR
+  %% sebenza:kind usecase
+  op["«actor» Operator"]
+  subgraph sys ["Console"]
+    login(["Log in"])
+    audit(["View audit log"])
+  end
+  op --- login
+  op --> audit
+  audit -.->|"«include»"| login
+  %% sebenza:layout {"op":[20,57],"sys":[251,-16,585,228],"login":[406,91],"audit":[59,121]}

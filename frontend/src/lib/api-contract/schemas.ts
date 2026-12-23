@@ -1764,6 +1764,50 @@ export const NoteRefusalSchema = ErrorResponseSchema.extend({
   noteId: z.string().optional(),
 });
 
+/** A reusable diagram component. `revision` guards an edit or delete;
+ *  `valuesRevision` covers only what a diagram copies. */
+export const LibraryComponentSchema = z.object({
+  id: z.string(),
+  umlType: z.string(),
+  name: z.string(),
+  stereotype: z.string(),
+  description: z.string(),
+  tags: z.array(z.string()),
+  properties: z.record(z.string(), z.string()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  revision: z.string(),
+  valuesRevision: z.string(),
+  /** Another entry of this type has the same name, from a hand edit. */
+  duplicateName: z.boolean().optional(),
+});
+
+export const DiagramLibrarySchema = z.object({
+  entries: z.array(LibraryComponentSchema),
+  /** Files the daemon could not use; it never changes them. */
+  unreadable: z.array(z.object({ id: z.string(), reason: z.string() })),
+});
+
+export const CreateLibraryComponentRequestSchema = z.object({
+  umlType: z.string(),
+  name: z.string(),
+  stereotype: z.string().optional(),
+  description: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  properties: z.record(z.string(), z.string()).optional(),
+  confirmSensitive: z.boolean().optional(),
+});
+
+export const UpdateLibraryComponentRequestSchema = CreateLibraryComponentRequestSchema.extend({
+  expectedRevision: z.string(),
+});
+
+/** A refused library write: `current` comes with `stale_revision`, `existing` with `name_taken`. */
+export const LibraryRefusalSchema = NoteRefusalSchema.extend({
+  current: LibraryComponentSchema.optional(),
+  existing: LibraryComponentSchema.optional(),
+});
+
 /** `POST /api/inbox/:id/notes/diagram/validate`: exactly these fields; the
  *  daemon refuses any other. */
 export const ValidateDiagramRequestSchema = z

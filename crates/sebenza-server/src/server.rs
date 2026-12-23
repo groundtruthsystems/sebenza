@@ -68,6 +68,8 @@ pub struct AppState {
     pub chat_gate: Arc<crate::services::chat::gate::ChatGate>,
     /// Track completion: the review log and its `tracks.json` projection.
     pub completion: Arc<crate::services::track_completion::TrackCompletionService>,
+    /// The reusable diagram components every solution shares.
+    pub library: Arc<common::services::diagram_library::DiagramLibraryService>,
     pub frontend_dist: Option<PathBuf>,
 }
 
