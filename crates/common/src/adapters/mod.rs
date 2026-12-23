@@ -4,6 +4,7 @@ pub mod claude_cli;
 pub mod codex_session_log;
 pub mod control_token;
 pub mod diagram_library_store;
+pub mod diagram_space_store;
 pub mod docker;
 pub mod fs;
 pub mod git;

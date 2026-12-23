@@ -9,5 +9,6 @@ pub mod note_history;
 pub mod policies;
 pub mod request_lifecycle;
 pub mod review_records;
+pub mod shared_diagram;
 pub mod solution;
 pub mod task_graph;

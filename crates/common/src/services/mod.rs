@@ -11,6 +11,7 @@ pub mod config_view;
 pub mod content_scan;
 pub mod conversation_router;
 pub mod diagram_library;
+pub mod diagram_space;
 pub mod grok_conversation_service;
 pub mod inbox_convert;
 pub mod inbox_limits;
@@ -38,5 +39,7 @@ mod admission_tests;
 mod brief_tests;
 #[cfg(test)]
 mod diagram_library_tests;
+#[cfg(test)]
+mod diagram_space_tests;
 #[cfg(test)]
 mod uml_note_tests;
