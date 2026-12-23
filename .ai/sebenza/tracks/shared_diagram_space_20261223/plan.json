@@ -66,17 +66,18 @@
     {
       "id": "phase-2",
       "name": "Storage and rules",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-2-task-1",
           "name": "Write tests for the shared diagram store and service",
           "description": "Add failing tests for fields, limits, revisions, unusable files, the cap, symlinks, file modes and concurrent writes.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/"
-          ]
+          ],
+          "commit_sha": "d84fa78"
         },
         {
           "id": "phase-2-task-2",

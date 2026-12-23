@@ -41,7 +41,7 @@
         {
           "id": "phase-2",
           "name": "Storage and rules",
-          "status": "backlog"
+          "status": "doing"
         },
         {
           "id": "phase-3",
@@ -71,8 +71,8 @@
       ],
       "progress": {
         "total_tasks": 38,
-        "completed_tasks": 5,
-        "percentage": 13
+        "completed_tasks": 6,
+        "percentage": 16
       },
       "spec_path": "./tracks/shared_diagram_space_20261223/spec.md",
       "plan_path": "./tracks/shared_diagram_space_20261223/plan.json",
