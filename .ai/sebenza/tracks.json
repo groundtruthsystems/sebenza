@@ -36,7 +36,7 @@
         {
           "id": "phase-1",
           "name": "Shared helpers from existing code",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "phase-2",
@@ -71,12 +71,12 @@
       ],
       "progress": {
         "total_tasks": 38,
-        "completed_tasks": 4,
-        "percentage": 11
+        "completed_tasks": 5,
+        "percentage": 13
       },
       "spec_path": "./tracks/shared_diagram_space_20261223/spec.md",
       "plan_path": "./tracks/shared_diagram_space_20261223/plan.json",
-      "current_phase_id": "phase-1"
+      "current_phase_id": "phase-2"
     }
   ]
 }

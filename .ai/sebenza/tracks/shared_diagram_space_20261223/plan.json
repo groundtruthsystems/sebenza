@@ -5,7 +5,7 @@
     {
       "id": "phase-1",
       "name": "Shared helpers from existing code",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -57,9 +57,11 @@
           "id": "phase-1-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "4cecc86"
         }
-      ]
+      ],
+      "checkpoint_sha": "4cecc86"
     },
     {
       "id": "phase-2",
