@@ -4,8 +4,9 @@
 //! Reads need no token, like the inbox reads, but refuse a foreign `Host` or
 //! `Origin`. Writes are operator-only, and the credential is checked before
 //! the body or the library is looked at, so a refused caller learns nothing.
-//! Every write and every refused write is audited by id, revision and
-//! credential class; names, values and malformed ids are never recorded.
+//! Every write, and every write refused after the `Host` and `Origin` check,
+//! is audited by id, revision and credential class; names, values and
+//! malformed ids are never recorded.
 
 use crate::inbox_routes::{check_read, sensitive_refusal};
 use crate::operator_routes::require_operator;
