@@ -504,7 +504,7 @@
           "id": "phase-7-task-3",
           "name": "Execute the full automated test plan",
           "description": "Run every automated scenario on the finished feature, with coverage, lint and builds, and close any gap.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/",
             "frontend/src/"
@@ -556,7 +556,8 @@
             "TS-44",
             "TS-45",
             "TS-48"
-          ]
+          ],
+          "commit_sha": "b01497a"
         },
         {
           "id": "phase-7-task-4",
