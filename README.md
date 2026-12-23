@@ -375,6 +375,20 @@ sebenza-cli inbox draft-help <draft-id> --instruction 'make it a spec' --watch
 sebenza-cli inbox draft-help <draft-id> --apply   # save it, unless the body changed meanwhile
 ```
 
+### Diagrams in the dashboard
+
+**New diagram** on an inbox item offers UML activity (with swimlanes) and UML deployment
+diagrams, the other Mermaid kinds, and BPMN. All but BPMN are saved as `uml` notes: Mermaid
+text that agents read as it is. Text the canvas cannot keep opens as source and is saved
+exactly as typed.
+
+On activity and deployment diagrams, the **Library** panel holds components shared by every
+solution. Select an element and choose **Save to library** to add one; click or drag a result
+to place a linked copy. A component is placed as the nearest type the diagram has: a swimlane
+becomes a node on a deployment diagram. When a component changes, its copies are marked
+*update*. Open the diagram to see what differs, then accept the new values or keep the copy.
+No diagram changes until you accept and save it. Closed solutions show no marks.
+
 ### Diagram notes from the command line
 
 A note can be a BPMN diagram (`diagram`) or a UML diagram as Mermaid text (`uml`), up to
