@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph intake ["Intake desk"]
+    a(["Start"])
+    b["Record #quot;claim#quot;"]
+    c{"Complete?"}
+  end
+  d[("Claims")]
+  e[/"Ask caller"/]
+  f(("Done"))
+  g("Review")
+  a --> b
+  b --> c
+  c -->|"yes"| d
+  c -.->|"no"| e
+  e ==> b
+  d --- f
+  f -.- g

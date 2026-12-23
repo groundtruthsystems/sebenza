@@ -1,0 +1,65 @@
+{
+  "kind": "usecase",
+  "direction": "LR",
+  "nodes": [
+    {
+      "id": "op",
+      "shape": "actor",
+      "label": "Operator",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "sys",
+      "shape": "boundary",
+      "label": "Console",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "login",
+      "shape": "usecase",
+      "label": "Log in",
+      "attributes": [],
+      "methods": [],
+      "parent": "sys"
+    },
+    {
+      "id": "audit",
+      "shape": "usecase",
+      "label": "View audit log",
+      "attributes": [],
+      "methods": [],
+      "parent": "sys"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "op",
+      "target": "login",
+      "rel": "association",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e2",
+      "source": "op",
+      "target": "audit",
+      "rel": "directed",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e3",
+      "source": "audit",
+      "target": "login",
+      "rel": "include",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    }
+  ]
+}

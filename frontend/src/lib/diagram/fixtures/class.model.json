@@ -1,0 +1,73 @@
+{
+  "kind": "class",
+  "direction": "LR",
+  "nodes": [
+    {
+      "id": "Order",
+      "shape": "class",
+      "label": "Order",
+      "attributes": [
+        "+String id",
+        "-Money total"
+      ],
+      "methods": [
+        "+submit() bool"
+      ]
+    },
+    {
+      "id": "Payable",
+      "shape": "interface",
+      "label": "Payable",
+      "attributes": [],
+      "methods": [
+        "+pay()"
+      ]
+    },
+    {
+      "id": "Status",
+      "shape": "enum",
+      "label": "Status",
+      "attributes": [
+        "OPEN",
+        "CLOSED"
+      ],
+      "methods": []
+    },
+    {
+      "id": "Line",
+      "shape": "class",
+      "label": "Line",
+      "attributes": [],
+      "methods": []
+    }
+  ],
+  "edges": [
+    {
+      "source": "Line",
+      "target": "Order",
+      "rel": "composition",
+      "label": "lines",
+      "sourceCard": "many",
+      "targetCard": "1",
+      "id": "e1"
+    },
+    {
+      "source": "Order",
+      "target": "Payable",
+      "rel": "realization",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": "",
+      "id": "e2"
+    },
+    {
+      "source": "Order",
+      "target": "Status",
+      "rel": "association",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": "",
+      "id": "e3"
+    }
+  ]
+}

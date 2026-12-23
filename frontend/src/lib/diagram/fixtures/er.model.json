@@ -1,0 +1,50 @@
+{
+  "kind": "er",
+  "direction": "TB",
+  "nodes": [
+    {
+      "id": "CUSTOMER",
+      "shape": "entity",
+      "label": "CUSTOMER",
+      "attributes": [
+        "string name",
+        "int id PK"
+      ],
+      "methods": []
+    },
+    {
+      "id": "ORDER",
+      "shape": "entity",
+      "label": "ORDER",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "ADDRESS",
+      "shape": "entity",
+      "label": "ADDRESS",
+      "attributes": [],
+      "methods": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "CUSTOMER",
+      "target": "ORDER",
+      "rel": "identifying",
+      "label": "places",
+      "sourceCard": "one",
+      "targetCard": "many"
+    },
+    {
+      "id": "e2",
+      "source": "ORDER",
+      "target": "ADDRESS",
+      "rel": "nonIdentifying",
+      "label": "ships to",
+      "sourceCard": "oneMany",
+      "targetCard": "one"
+    }
+  ]
+}

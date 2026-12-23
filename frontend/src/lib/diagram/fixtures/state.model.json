@@ -1,0 +1,130 @@
+{
+  "kind": "state",
+  "direction": "TB",
+  "nodes": [
+    {
+      "id": "root__start",
+      "shape": "start",
+      "label": "root__start",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "Draft",
+      "shape": "state",
+      "label": "Draft",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "Review",
+      "shape": "composite",
+      "label": "In review",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "Review__start",
+      "shape": "start",
+      "label": "Review__start",
+      "attributes": [],
+      "methods": [],
+      "parent": "Review"
+    },
+    {
+      "id": "Reading",
+      "shape": "state",
+      "label": "Reading",
+      "attributes": [],
+      "methods": [],
+      "parent": "Review"
+    },
+    {
+      "id": "Review__end",
+      "shape": "end",
+      "label": "Review__end",
+      "attributes": [],
+      "methods": [],
+      "parent": "Review"
+    },
+    {
+      "id": "pick",
+      "shape": "choice",
+      "label": "pick",
+      "attributes": [],
+      "methods": []
+    },
+    {
+      "id": "root__end",
+      "shape": "end",
+      "label": "root__end",
+      "attributes": [],
+      "methods": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "root__start",
+      "target": "Draft",
+      "rel": "transition",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e2",
+      "source": "Review__start",
+      "target": "Reading",
+      "rel": "transition",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e3",
+      "source": "Reading",
+      "target": "Review__end",
+      "rel": "transition",
+      "label": "done",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e4",
+      "source": "Draft",
+      "target": "Review",
+      "rel": "transition",
+      "label": "submit",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e5",
+      "source": "Review",
+      "target": "pick",
+      "rel": "transition",
+      "label": "",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e6",
+      "source": "pick",
+      "target": "Draft",
+      "rel": "transition",
+      "label": "rejected",
+      "sourceCard": "",
+      "targetCard": ""
+    },
+    {
+      "id": "e7",
+      "source": "pick",
+      "target": "root__end",
+      "rel": "transition",
+      "label": "accepted",
+      "sourceCard": "",
+      "targetCard": ""
+    }
+  ]
+}

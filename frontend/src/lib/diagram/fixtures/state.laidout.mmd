@@ -1,0 +1,15 @@
+stateDiagram-v2
+  state "Draft" as Draft
+  state "In review" as Review
+  state Review {
+    state "Reading" as Reading
+    [*] --> Reading
+    Reading --> [*] : done
+  }
+  state pick <<choice>>
+  [*] --> Draft
+  Draft --> Review : submit
+  Review --> pick
+  pick --> Draft : rejected
+  pick --> [*] : accepted
+  %% sebenza:layout {"root__start":[56,55],"Draft":[20,293],"Review":[151,-16,238,654],"Review__start":[105,71],"Reading":[59,309],"Review__end":[105,567],"pick":[400,55],"root__end":[400,303]}
