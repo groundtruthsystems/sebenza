@@ -35,7 +35,7 @@ Keep labels short; detail belongs in the narrative, not the diagram.
 | Activity / flow | `flowchart TD` | Decisions as `{eligible?}` with labelled `-- yes -->` / `-- no -->` edges. |
 | Class / entities | `classDiagram` | Mark PHI/PII fields inline (e.g. `+UUID patient_id  %% PHI`) — the data and security domains are checked against them. |
 | Component / container | `C4Component` or `flowchart LR` with `subgraph` per boundary | Label edges with the protocol (`HTTPS`, `gRPC`, `SQL`). |
-| Deployment / technology | `flowchart TB` with nested `subgraph`s | Region → cluster → service; put sizing in labels sparingly. |
+| Deployment / technology | `flowchart TB` or `LR` with nested `subgraph`s and a `%% sebenza:kind deployment` line | UML types in the labels, as in the [example](#example--deployment). Region → cluster → service; put sizing in labels sparingly. |
 | Capability map (business) | `flowchart TB` or `mindmap` | Tag each capability `unchanged` / `CHANGED` / `new`. |
 | Data flow with trust boundaries (security) | `flowchart LR` with one `subgraph` per zone | Every edge crossing a subgraph boundary is where the document must say what authenticates and what encrypts. |
 | Coverage map (test plan) | `flowchart LR` | `UC-nn` / risk nodes → `TS-nn` nodes. Optional; the traceability **table** is authoritative. A use case with no outgoing edge is the gap it exists to expose. |
@@ -52,6 +52,33 @@ flowchart LR
   bill --> UC02
   bill --> UC03[UC-03 Export the audit trail]
   sched --> UC04[UC-04 Re-score claims nightly]
+```
+
+### Example — deployment
+
+In exactly this form the Sebenza dashboard opens it on its UML canvas. Anything else still renders,
+but can only be edited as source.
+
+- Every element's label starts with its type. As a `subgraph`: `«node»`, `«device»`, `«environment»`.
+  As a box `[ ]`: `«artifact»`, `«component»`, `«interface»`, `«note»`. As a cylinder `[( )]`: `«database»`.
+- `---` is a communication path, labelled with its protocol. `-.->` is labelled `«deploy»` or `«use»`.
+  `-.-` attaches a note.
+- No `%%` comments, `style` or `classDef` lines besides the marker.
+
+```mermaid
+flowchart TB
+  %% sebenza:kind deployment
+  browser["«component» Clinician browser"]
+  subgraph cluster["«node» Production cluster"]
+    subgraph app["«environment» Container runtime"]
+      api["«artifact» claims-api image"]
+    end
+  end
+  subgraph dbhost["«device» Database host"]
+    db[("«database» Claims Postgres")]
+  end
+  browser ---|"HTTPS"| cluster
+  cluster ---|"SQL over TLS"| dbhost
 ```
 
 ### Example — trust boundaries

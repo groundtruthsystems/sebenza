@@ -30,18 +30,22 @@ Prefer choices consistent with the existing Tech Stack. Defer component responsi
 
 Provide at least one **Mermaid** diagram - a deployment/technology view, e.g.:
 ```mermaid
-flowchart TD
-    subgraph Client
-        UI[Web App]
+flowchart TB
+    %% sebenza:kind deployment
+    ui["«component» Web app"]
+    subgraph prod["«node» Production environment"]
+        lb["«component» Load balancer"]
+        subgraph runtime["«environment» Container runtime"]
+            api["«artifact» API service image"]
+        end
+        db[("«database» Primary DB")]
     end
-    subgraph Cloud[Production Environment]
-        LB[Load Balancer] --> API[API Service]
-        API --> Cache[(Cache)]
-        API --> DB[(Primary DB)]
-    end
-    UI -->|HTTPS| LB
+    ui ---|"HTTPS"| lb
+    lb ---|"HTTP"| api
+    api ---|"SQL"| db
 ```
-(A Mermaid `C4Deployment` diagram is also acceptable.)
+This is a UML deployment diagram: every label starts with its type, and the `%% sebenza:kind` line lets the Sebenza dashboard open it on its canvas. Keep to the types and links in `shared/diagrams.md`.
+(A Mermaid `C4Deployment` diagram is also acceptable, but can only be edited as source.)
 
 ## Output Format
 

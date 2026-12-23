@@ -1,8 +1,8 @@
 ## Change Log
 
-### 2026-12-22 — Requests in a solution workspace read like an inbox (requests_reading_pane_20261222)
+### 2026-12-22 — UML deployment diagrams (uml_deployment_diagrams_20261222)
 
-The Requests page of a solution workspace was a narrow column of full cards beside an empty page; it is now a list of one-line requests, and the one you click opens beside it with all its actions. The selection is in the URL (`&request=<id>`), so reload, links and Back work, and closing full screen returns to it. A request you answer stays open when it leaves the current filter, unsent text survives a look at another request, and finished triage now appears without a reload. The `/inbox` sidebar is unchanged.
+The diagram editor can now draw UML deployment diagrams: nodes, devices and execution environments nested to any depth, the artifacts, components, databases, interfaces and notes in them, and communication paths, «deploy» and «use» links between any of these. They are saved in the note as a Mermaid flowchart with a `%% sebenza:kind deployment` line and a UML type in every label, and the skill references now tell agents to write that form, so their deployment diagrams open on the canvas. A diagram carrying a `%% sebenza:` comment this version does not know now opens as source, where before the comment was lost on save. The format is the one designed for the wider UML library track, which can build on it.
 
 ### 2026-12-22 — One automatic design run, then one review of the whole set
 

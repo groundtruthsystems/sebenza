@@ -1,6 +1,10 @@
+import { estimateSize, type Size } from "./layout";
 import {
-  descendantsOf,
+  canContain,
+  isGroup,
+  isGroupShape,
   KIND_SPECS,
+  parentsFirst,
   pseudoStateId,
   toIdentifier,
   uniqueId,
@@ -38,9 +42,18 @@ const DEFAULT_LABEL: Record<string, string> = {
   actor: "Actor",
   usecase: "Use case",
   boundary: "System",
+  node: "Node",
+  device: "Device",
+  environment: "Environment",
+  artifact: "Artifact",
+  component: "Component",
+  note: "Note",
 };
 
-const ID_PREFIX: Record<string, string> = { flowchart: "n", state: "s", usecase: "u" };
+const ID_PREFIX: Record<string, string> = { flowchart: "n", state: "s", usecase: "u", deployment: "d" };
+
+/** Room kept between a container's edge and what was added to it. */
+const GROW_PAD = 24;
 
 /** Add a node; returns the doc and the new node's id. */
 export function addNode(
@@ -69,10 +82,29 @@ export function addNode(
     methods: [],
     pos,
   };
-  if (parent) node.parent = parent;
-  if (shape === spec.groupShape) node.size = { w: 280, h: 180 };
+  if (parent && canContain(doc, parent)) node.parent = parent;
+  if (isGroupShape(doc.kind, shape)) node.size = { w: 280, h: 180 };
   if (doc.kind === "er") node.attributes = ["int id PK"];
-  return { doc: { ...doc, nodes: [...doc.nodes, node] }, id };
+  const next = { ...doc, nodes: [...doc.nodes, node] };
+  return { doc: spec.nestsContainers ? growAround(next, node) : next, id };
+}
+
+/** Enlarge the containers around `node`, right and down, until it fits. */
+function growAround(doc: GraphDoc, node: GraphNode): GraphDoc {
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  let child = node;
+  let parent = child.parent ? byId.get(child.parent) : undefined;
+  while (parent?.size) {
+    const s = estimateSize(doc, child);
+    const size = {
+      w: Math.max(parent.size.w, (child.pos?.x ?? 0) + s.width + GROW_PAD),
+      h: Math.max(parent.size.h, (child.pos?.y ?? 0) + s.height + GROW_PAD),
+    };
+    child = { ...parent, size };
+    byId.set(child.id, child);
+    parent = child.parent ? byId.get(child.parent) : undefined;
+  }
+  return { ...doc, nodes: doc.nodes.map((n) => byId.get(n.id) ?? n) };
 }
 
 /** Change an id everywhere it is referenced. */
@@ -156,6 +188,9 @@ export function addEdge(doc: GraphDoc, source: string, target: string): { doc: G
     targetCard: spec.cards === "er" ? "many" : "",
   };
   if (doc.kind === "er") edge.label = "has";
+  if (doc.kind === "deployment" && doc.nodes.some((n) => n.shape === "note" && (n.id === source || n.id === target))) {
+    edge.rel = "anchor";
+  }
   return { doc: { ...doc, edges: [...doc.edges, edge] }, id: edge.id };
 }
 
@@ -196,14 +231,43 @@ function add(a: Point, b: Point): Point {
 }
 
 /**
+ * The innermost container under a node's centre, or undefined outside them
+ * all. Going by the centre lets a container be dragged past, or over the edge
+ * of, another without falling into it.
+ */
+export function containerAt(doc: GraphDoc, id: string, size: Size): string | undefined {
+  const abs = absolutePositions(doc);
+  const at = abs.get(id);
+  if (!at) return undefined;
+  const x = at.x + size.width / 2;
+  const y = at.y + size.height / 2;
+  const holds = (g: GraphNode) => {
+    const p = abs.get(g.id);
+    if (!p || !isGroup(doc, g) || !canContain(doc, g.id, id)) return false;
+    const s = estimateSize(doc, g);
+    return x >= p.x && x <= p.x + s.width && y >= p.y && y <= p.y + s.height;
+  };
+  return parentsFirst(doc.nodes).filter(holds).pop()?.id;
+}
+
+/** Put a node dropped on the canvas into the container it landed on, or none. */
+export function dropNode(doc: GraphDoc, id: string, size: Size): { doc: GraphDoc; id: string } {
+  const target = containerAt(doc, id, size);
+  if (target === doc.nodes.find((n) => n.id === id)?.parent) return { doc, id };
+  const moved = setParent(doc, id, target);
+  const node = moved.doc.nodes.find((n) => n.id === moved.id);
+  return node ? { doc: growAround(moved.doc, node), id: moved.id } : moved;
+}
+
+/**
  * Move a node into a group (or out to the top level) without it jumping on
- * screen. Refuses to nest a group inside itself. A state's `[*]` is re-keyed
+ * screen. Refuses anything but a container, and a group inside itself. A state's `[*]` is re-keyed
  * to its new scope's canonical id.
  */
 export function setParent(doc: GraphDoc, id: string, parent: string | undefined): { doc: GraphDoc; id: string } {
   const node = doc.nodes.find((n) => n.id === id);
   if (!node || node.parent === parent) return { doc, id };
-  if (parent && descendantsOf(doc, id).has(parent)) return { doc, id };
+  if (parent && !canContain(doc, parent, id)) return { doc, id };
   const abs = absolutePositions(doc);
   const mine = abs.get(id) ?? { x: 0, y: 0 };
   const base = parent ? abs.get(parent) ?? { x: 0, y: 0 } : { x: 0, y: 0 };
