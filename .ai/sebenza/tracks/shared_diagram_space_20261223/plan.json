@@ -131,7 +131,7 @@
     {
       "id": "phase-3",
       "name": "API",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -169,7 +169,7 @@
           "id": "phase-3-task-4",
           "name": "Execute API scenarios",
           "description": "Run the server and contract scenarios.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/",
             "frontend/src/lib/api-contract/"
@@ -197,15 +197,18 @@
             "TS-39",
             "TS-41",
             "TS-43"
-          ]
+          ],
+          "commit_sha": "94b925c"
         },
         {
           "id": "phase-3-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "94b925c"
         }
-      ]
+      ],
+      "checkpoint_sha": "94b925c"
     },
     {
       "id": "phase-4",
