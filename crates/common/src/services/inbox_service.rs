@@ -20,8 +20,8 @@ use crate::domain::model::{
     DraftStatus, InboxDraft, InboxDraftView, Priority, PrioritySource, ProjectRef, inbox_order,
 };
 use crate::domain::note_codec::{
-    InboxNote, MAX_DIAGRAM_BYTES, MAX_TITLE_CHARS, NOTES_SCHEMA_VERSION, is_diagram, is_valid_type,
-    list_hash, new_note_id, normalize_newlines, parse_notes, render_notes,
+    InboxNote, MAX_DIAGRAM_BYTES, MAX_TITLE_CHARS, MAX_UML_BYTES, NOTES_SCHEMA_VERSION, is_diagram,
+    is_uml, is_valid_type, list_hash, new_note_id, normalize_newlines, parse_notes, render_notes,
 };
 use crate::domain::note_history::{
     self, DeletedNote, NoteVersionBody, NoteVersionMeta, NoteVersions, VersionStatus,
@@ -31,7 +31,7 @@ use crate::domain::request_lifecycle::{
 };
 use crate::domain::solution::CredentialClass;
 use crate::services::brief::{AdmissionError, BriefContext, BudgetExceeded, PromptTooLarge, admit};
-use crate::services::content_scan::{ScanFinding, scan_findings};
+use crate::services::content_scan::{ScanFinding, note_scan_findings};
 use crate::services::inbox_convert::{
     ConversionItem, ConversionOutcome, ConversionRunner, ConversionTarget, TargetError,
     run_conversion_item, status_after, validate_targets,
@@ -1449,8 +1449,9 @@ impl InboxService {
     }
 
     /// Edit one note as `actor`. A note that is, or becomes, a diagram is
-    /// validated as one; a changed title or body is scanned. The superseded
-    /// note is versioned; an edit that changes nothing is a no-op. The note
+    /// validated as one; a changed title or body is scanned, and so is the
+    /// kept body of a note that becomes `uml`. The superseded note is
+    /// versioned; an edit that changes nothing is a no-op. The note
     /// is read here only to know what the patch makes of it: the write is
     /// still gated on `expected_hash`, so a note that moves underneath is a
     /// conflict, never an unvalidated diagram.
@@ -1474,10 +1475,12 @@ impl InboxService {
             .clone()
             .or(current_type.map(str::to_string))
             .unwrap_or_default();
-        let becomes_diagram = is_diagram(&new_type) && current_type.is_some_and(|t| !is_diagram(t));
+        // A type with its own rules checks the body it takes over.
+        let retyped = current_type.is_some_and(|t| t != new_type)
+            && (is_diagram(&new_type) || is_uml(&new_type));
         let check_body = match (&patch.body, &current) {
             (Some(b), _) => Some(b.clone()),
-            (None, Some(n)) if becomes_diagram => Some(n.body.clone()),
+            (None, Some(n)) if retyped => Some(n.body.clone()),
             _ => None,
         };
         let checked = check_body.is_some();
@@ -1751,11 +1754,14 @@ impl InboxService {
         }
     }
 
-    /// The body cap for `note_type`: `MAX_DIAGRAM_BYTES` for a diagram, the
-    /// configured note limit (16 KiB by default) for everything else.
+    /// The body cap for `note_type`: `MAX_DIAGRAM_BYTES` for a diagram,
+    /// `MAX_UML_BYTES` for a `uml` note, the configured note limit (16 KiB
+    /// by default) for everything else.
     fn cap_body(&self, note_type: &str, len: usize) -> Result<(), InboxServiceError> {
         let limit = if is_diagram(note_type) {
             MAX_DIAGRAM_BYTES
+        } else if is_uml(note_type) {
+            MAX_UML_BYTES
         } else {
             self.limits.max_body_bytes
         };
@@ -3200,7 +3206,7 @@ fn scanned(
     confirmed: bool,
     note_id: Option<&str>,
 ) -> Result<Vec<(&'static str, ScanFinding)>, InboxServiceError> {
-    let hits = scan_findings(text);
+    let hits = note_scan_findings(text);
     if !confirmed && !hits.is_empty() {
         return Err(InboxServiceError::Sensitive {
             field,
@@ -3236,7 +3242,7 @@ fn categories_of(findings: &[(&'static str, ScanFinding)]) -> Vec<String> {
 
 /// True when superseded text hits the scan and must be withheld from history.
 fn hits_scan(text: &str) -> bool {
-    !scan_findings(text).is_empty()
+    !note_scan_findings(text).is_empty()
 }
 
 /// The history context of an operator note write.

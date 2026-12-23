@@ -46,6 +46,11 @@ pub const DIAGRAM_NOTE_TYPE: &str = "diagram";
 /// Largest accepted diagram body, in UTF-8 bytes after JSON decoding. It
 /// applies to `diagram` notes only and is provisional (handover §6).
 pub const MAX_DIAGRAM_BYTES: usize = 128 * 1024;
+/// The type of a note whose body is a UML diagram as Mermaid text. The body
+/// is stored and screened as text; nothing here parses it.
+pub const UML_NOTE_TYPE: &str = "uml";
+/// Largest accepted `uml` body, in UTF-8 bytes after JSON decoding.
+pub const MAX_UML_BYTES: usize = MAX_DIAGRAM_BYTES;
 
 const MARKER_PREFIX: &str = "<!-- sebenza:note";
 const MARKER_SUFFIX: &str = " -->";
@@ -115,6 +120,11 @@ pub fn is_valid_type(s: &str) -> bool {
 /// True when `note_type` is the diagram type.
 pub fn is_diagram(note_type: &str) -> bool {
     note_type == DIAGRAM_NOTE_TYPE
+}
+
+/// True when `note_type` is the UML type.
+pub fn is_uml(note_type: &str) -> bool {
+    note_type == UML_NOTE_TYPE
 }
 
 /// `text` with CRLF and lone CR turned into LF, as an XML parser reads line
