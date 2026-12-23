@@ -1,0 +1,48 @@
+{
+  "$schema": "sebenza-plan-v1",
+  "track_id": "requests_reading_pane_20261222",
+  "phases": [
+    {
+      "id": "phase-1",
+      "name": "Requests reading pane",
+      "status": "done",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-1-task-1",
+          "name": "Write failing tests",
+          "description": "Cover FR-01 to FR-08 in the colocated test files.",
+          "status": "done",
+          "files": [
+            "frontend/src/lib/InboxActivity.test.tsx",
+            "frontend/src/lib/SolutionWorkspace.test.tsx",
+            "frontend/src/lib/fullscreenRoute.test.ts"
+          ],
+          "commit_sha": "1dffcac"
+        },
+        {
+          "id": "phase-1-task-2",
+          "name": "Build the split layout and URL selection",
+          "description": "Rows, reading pane, selectRequest, workspace wiring and job stream.",
+          "status": "done",
+          "files": [
+            "frontend/src/lib/InboxActivity.tsx",
+            "frontend/src/lib/InboxRequestRow.tsx",
+            "frontend/src/lib/InboxRequestCard.tsx",
+            "frontend/src/lib/SolutionWorkspace.tsx",
+            "frontend/src/lib/fullscreenRoute.ts",
+            "frontend/src/lib/Btn.tsx"
+          ],
+          "commit_sha": "b5eecfd"
+        },
+        {
+          "id": "phase-1-task-3",
+          "name": "Phase verification & checkpoint",
+          "description": "Install the missing bpmn packages, run the full suite and the build, then commit.",
+          "status": "done"
+        }
+      ],
+      "checkpoint_sha": "b5eecfd"
+    }
+  ]
+}

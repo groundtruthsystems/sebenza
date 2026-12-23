@@ -1,5 +1,9 @@
 ## Change Log
 
+### 2026-12-22 — Requests in a solution workspace read like an inbox (requests_reading_pane_20261222)
+
+The Requests page of a solution workspace was a narrow column of full cards beside an empty page; it is now a list of one-line requests, and the one you click opens beside it with all its actions. The selection is in the URL (`&request=<id>`), so reload, links and Back work, and closing full screen returns to it. A request you answer stays open when it leaves the current filter, unsent text survives a look at another request, and finished triage now appears without a reload. The `/inbox` sidebar is unchanged.
+
 ### 2026-12-22 — One automatic design run, then one review of the whole set
 
 Start design runs the analyst once, then the architect and the reviewer for at most three rounds with no click between them. The run stops when they agree, or after round 3, and you then read the finished design and either approve it or start a new round. The Design tab no longer steps you through "Next review round". Codex is auto-accepted on those rounds: headless role jobs skip the approval prompt and stay read-only, and an interactive Codex session does not ask you to allow each command. In a feature track the first thing you are asked to review is the whole set together — `design.md`, the five architecture documents, `test-plan.md`, `spec.md` and `plan.json` — after those automated rounds.

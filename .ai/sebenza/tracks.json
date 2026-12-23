@@ -91,6 +91,31 @@
       "spec_path": "./tracks/solution_workspaces_20261222/spec.md",
       "plan_path": "./tracks/solution_workspaces_20261222/plan.json",
       "current_phase_id": null
+    },
+    {
+      "track_id": "requests_reading_pane_20261222",
+      "type": "refactor",
+      "description": "Inbox-style Requests page in the solution workspace: a list of request rows with the selected request open beside it, addressable by URL.",
+      "status": "doing",
+      "created_at": "2026-12-23T01:59:28Z",
+      "updated_at": "2026-12-23T01:59:28Z",
+      "phases_summary": [
+        {
+          "id": "phase-1",
+          "name": "Requests reading pane",
+          "status": "done",
+          "task_count": 3,
+          "completed_tasks": 3
+        }
+      ],
+      "progress": {
+        "total_tasks": 3,
+        "completed_tasks": 3,
+        "percentage": 100
+      },
+      "spec_path": "./tracks/requests_reading_pane_20261222/spec.md",
+      "plan_path": "./tracks/requests_reading_pane_20261222/plan.json",
+      "current_phase_id": null
     }
   ]
 }
