@@ -475,7 +475,7 @@
     {
       "id": "phase-7",
       "name": "Docs and final verification",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -563,7 +563,7 @@
           "id": "phase-7-task-4",
           "name": "Execute the browser checks",
           "description": "Build the release binary and have the operator sign off drawing, importing and previews in a real browser.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/",
             "frontend/src/"
@@ -571,15 +571,18 @@
           "test_scenarios": [
             "TS-46",
             "TS-47"
-          ]
+          ],
+          "commit_sha": "85801ed"
         },
         {
           "id": "phase-7-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "f8725cb"
         }
-      ]
+      ],
+      "checkpoint_sha": "f8725cb"
     }
   ]
 }
