@@ -12,10 +12,11 @@
           "id": "phase-1-task-1",
           "name": "Extract JsonDirStore",
           "description": "Move folder, lock, atomic write and symlink checks out of the component library store, with a size cap, a decoder, single-file reads and name listing.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/adapters/"
-          ]
+          ],
+          "commit_sha": "95e5b99"
         },
         {
           "id": "phase-1-task-2",
