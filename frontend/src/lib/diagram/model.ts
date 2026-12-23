@@ -7,7 +7,7 @@
  * in the shapes and relationships `KIND_SPECS` allows.
  */
 
-export type GraphKind = "class" | "flowchart" | "state" | "er" | "usecase";
+export type GraphKind = "class" | "flowchart" | "state" | "er" | "usecase" | "deployment";
 export type DiagramKind = GraphKind | "sequence";
 export type Direction = "TB" | "LR" | "BT" | "RL";
 
@@ -95,8 +95,15 @@ export interface KindSpec {
   rels: Choice[];
   defaultShape: string;
   defaultRel: string;
-  /** The shape that contains other nodes, when the kind has one. */
-  groupShape?: string;
+  /** The shapes that contain other nodes, when the kind has any. */
+  groupShapes?: string[];
+  /**
+   * Containers are elements in their own right: they are added inside each
+   * other and linked to each other, not only drawn around the elements.
+   */
+  nestsContainers?: boolean;
+  /** Directions offered; all four when unset. */
+  directions?: Direction[];
   /**
    * Mermaid uses the name itself as the identifier (classes, ER entities), so
    * the label must be an identifier and renaming re-keys the node.
@@ -164,7 +171,7 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     ],
     defaultShape: "process",
     defaultRel: "arrow",
-    groupShape: "subgraph",
+    groupShapes: ["subgraph"],
     namedById: false,
     cards: "none",
     hasAttributes: false,
@@ -183,7 +190,7 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     rels: [{ value: "transition", label: "Transition" }],
     defaultShape: "state",
     defaultRel: "transition",
-    groupShape: "composite",
+    groupShapes: ["composite"],
     namedById: false,
     cards: "none",
     hasAttributes: false,
@@ -220,7 +227,36 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     ],
     defaultShape: "usecase",
     defaultRel: "association",
-    groupShape: "boundary",
+    groupShapes: ["boundary"],
+    namedById: false,
+    cards: "none",
+    hasAttributes: false,
+    hasMethods: false,
+  },
+  deployment: {
+    title: "Deployment diagram",
+    blurb: "Nodes, devices and what runs on them",
+    shapes: [
+      { value: "node", label: "Node" },
+      { value: "device", label: "Device" },
+      { value: "environment", label: "Execution environment" },
+      { value: "artifact", label: "Artifact" },
+      { value: "component", label: "Component" },
+      { value: "database", label: "Database" },
+      { value: "interface", label: "Interface" },
+      { value: "note", label: "Note" },
+    ],
+    rels: [
+      { value: "path", label: "Communication path" },
+      { value: "deploy", label: "«deploy»" },
+      { value: "use", label: "«use» dependency" },
+      { value: "anchor", label: "Note anchor" },
+    ],
+    defaultShape: "node",
+    defaultRel: "path",
+    groupShapes: ["node", "device", "environment"],
+    nestsContainers: true,
+    directions: ["TB", "LR"],
     namedById: false,
     cards: "none",
     hasAttributes: false,
@@ -233,8 +269,17 @@ export const SEQUENCE_SPEC = {
   blurb: "Participants and the messages between them",
 };
 
+/** UML names the special kinds of node; a plain node has no stereotype. */
+export const CONTAINER_STEREOTYPE: Record<string, string> = {
+  device: "«device»",
+  environment: "«executionEnvironment»",
+};
+
 /** Shapes drawn as fixed glyphs whose label is not shown or edited. */
 export const UNLABELLED_SHAPES = new Set(["start", "end", "choice"]);
+
+/** Relationships whose text is fixed, so no label is offered. */
+export const UNLABELLED_RELS = new Set(["include", "extend", "deploy", "use", "anchor"]);
 
 /** Turn free text into a Mermaid identifier: `Order line` -> `Order_line`. */
 export function toIdentifier(text: string): string {
@@ -265,8 +310,19 @@ export function emptySequence(): SequenceDoc {
   return { kind: "sequence", autonumber: false, participants: [], items: [] };
 }
 
+export function isGroupShape(kind: GraphKind, shape: string): boolean {
+  return KIND_SPECS[kind].groupShapes?.includes(shape) ?? false;
+}
+
 export function isGroup(doc: GraphDoc, node: GraphNode): boolean {
-  return KIND_SPECS[doc.kind].groupShape === node.shape;
+  return isGroupShape(doc.kind, node.shape);
+}
+
+/** Whether `parentId` is a container that `childId` may go into. */
+export function canContain(doc: GraphDoc, parentId: string, childId?: string): boolean {
+  const parent = doc.nodes.find((n) => n.id === parentId);
+  if (!parent || !isGroup(doc, parent)) return false;
+  return childId === undefined || !descendantsOf(doc, childId).has(parentId);
 }
 
 /** Ids of `id` and everything nested inside it. */

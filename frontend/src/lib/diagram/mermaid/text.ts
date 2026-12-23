@@ -51,7 +51,11 @@ export interface Meta {
   layout?: Record<string, number[]>;
 }
 
-/** Read a `%% sebenza:<key> <value>` line into `into`; false if it is not one. */
+/**
+ * Read a `%% sebenza:<key> <value>` line into `into`; false if it is not one
+ * we know. Something a newer editor wrote is then an ordinary comment, which
+ * leaves the diagram as source instead of losing the line on the next save.
+ */
 export function readMeta(line: string, into: Meta): boolean {
   const m = META.exec(line);
   if (!m) return false;
@@ -59,6 +63,8 @@ export function readMeta(line: string, into: Meta): boolean {
     into.kind = m[2].trim();
   } else if (m[1] === "layout") {
     into.layout = parseLayout(m[2]);
+  } else {
+    return false;
   }
   return true;
 }

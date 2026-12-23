@@ -1,5 +1,9 @@
 ## Change Log
 
+### 2026-12-22 — UML deployment diagrams (uml_deployment_diagrams_20261222)
+
+The diagram editor can now draw UML deployment diagrams: nodes, devices and execution environments nested to any depth, the artifacts, components, databases, interfaces and notes in them, and communication paths, «deploy» and «use» links between any of these. They are saved in the note as a Mermaid flowchart with a `%% sebenza:kind deployment` line and a UML type in every label, and the skill references now tell agents to write that form, so their deployment diagrams open on the canvas. A diagram carrying a `%% sebenza:` comment this version does not know now opens as source, where before the comment was lost on save. The format is the one designed for the wider UML library track, which can build on it.
+
 ### 2026-12-22 — One automatic design run, then one review of the whole set
 
 Start design runs the analyst once, then the architect and the reviewer for at most three rounds with no click between them. The run stops when they agree, or after round 3, and you then read the finished design and either approve it or start a new round. The Design tab no longer steps you through "Next review round". Codex is auto-accepted on those rounds: headless role jobs skip the approval prompt and stay read-only, and an interactive Codex session does not ask you to allow each command. In a feature track the first thing you are asked to review is the whole set together — `design.md`, the five architecture documents, `test-plan.md`, `spec.md` and `plan.json` — after those automated rounds.

@@ -4,7 +4,9 @@ import {
   descendantsOf,
   ER_CARDS,
   isGroup,
+  isGroupShape,
   KIND_SPECS,
+  UNLABELLED_RELS,
   UNLABELLED_SHAPES,
   type Direction,
   type GraphDoc,
@@ -94,6 +96,7 @@ export default function GraphInspector(p: GraphInspectorProps) {
     const n = p.node;
     const groups = p.doc.nodes.filter((g) => isGroup(p.doc, g) && !descendantsOf(p.doc, n.id).has(g.id));
     const group = isGroup(p.doc, n);
+    const choices = group ? spec.groupShapes ?? [] : spec.shapes;
     return (
       <div className="flex flex-col gap-3">
         <h3 className="text-xs font-semibold">{spec.shapes.find((s) => s.value === n.shape)?.label ?? n.shape}</h3>
@@ -111,7 +114,7 @@ export default function GraphInspector(p: GraphInspectorProps) {
             )}
           </Field>
         )}
-        {!group && !UNLABELLED_SHAPES.has(n.shape) && spec.shapes.length > 1 && (
+        {!UNLABELLED_SHAPES.has(n.shape) && choices.length > 1 && (
           <Field label="Type">
             <select
               className={inputClass}
@@ -119,7 +122,7 @@ export default function GraphInspector(p: GraphInspectorProps) {
               onChange={(e) => p.onNode(n.id, { shape: e.target.value })}
             >
               {spec.shapes
-                .filter((s) => s.value !== spec.groupShape && !UNLABELLED_SHAPES.has(s.value))
+                .filter((s) => isGroupShape(p.doc.kind, s.value) === group && !UNLABELLED_SHAPES.has(s.value))
                 .map((s) => (
                   <option key={s.value} value={s.value}>
                     {s.label}
@@ -144,7 +147,7 @@ export default function GraphInspector(p: GraphInspectorProps) {
             onChange={(methods) => p.onNode(n.id, { methods }, `methods:${n.id}`)}
           />
         )}
-        {spec.groupShape && (
+        {spec.groupShapes && (
           <Field label="Inside">
             <select
               className={inputClass}
@@ -185,8 +188,8 @@ export default function GraphInspector(p: GraphInspectorProps) {
             </select>
           </Field>
         )}
-        {!(p.doc.kind === "usecase" && (e.rel === "include" || e.rel === "extend")) && (
-          <Field label={p.doc.kind === "state" ? "Event / guard" : "Label"}>
+        {!UNLABELLED_RELS.has(e.rel) && (
+          <Field label={p.doc.kind === "state" ? "Event / guard" : p.doc.kind === "deployment" ? "Protocol" : "Label"}>
             <input
               className={inputClass}
               aria-label="Edge label"
@@ -244,7 +247,7 @@ export default function GraphInspector(p: GraphInspectorProps) {
       <h3 className="text-xs font-semibold">{spec.title}</h3>
       <Field label="Direction">
         <select className={inputClass} value={p.doc.direction} onChange={(e) => p.onDirection(e.target.value as Direction)}>
-          {DIRECTIONS.map((d) => (
+          {DIRECTIONS.filter((d) => spec.directions?.includes(d.value) ?? true).map((d) => (
             <option key={d.value} value={d.value}>
               {d.label}
             </option>
@@ -255,7 +258,16 @@ export default function GraphInspector(p: GraphInspectorProps) {
         <li>Add shapes from the toolbar.</li>
         <li>Drag from a node's edge dot to another node to connect them.</li>
         <li>Double-click a label to rename it.</li>
-        {spec.groupShape && <li>Drop a node onto a {KIND_SPECS[p.doc.kind].shapes.find((s) => s.value === spec.groupShape)?.label.toLowerCase()} to put it inside.</li>}
+        {spec.groupShapes && (
+          <li>
+            Drop a shape onto a{" "}
+            {spec.shapes
+              .filter((s) => isGroupShape(p.doc.kind, s.value))
+              .map((s) => s.label.toLowerCase())
+              .join(" or ")}{" "}
+            to put it inside.
+          </li>
+        )}
         <li>Select something to edit it here; Delete removes it.</li>
       </ul>
     </div>

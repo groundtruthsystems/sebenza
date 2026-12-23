@@ -379,3 +379,106 @@ it("detects no kind for unknown diagrams", () => {
   expect(parseDiagram("gantt\n  title x")).toEqual({ kind: null, doc: null });
   expect(detectKind("%% comment\npie title Pets")).toBeNull();
 });
+
+describe("deployment diagrams", () => {
+  const doc = graph(
+    "deployment",
+    [
+      node("host", "node", { label: "Demo host", pos: { x: 0, y: 0 }, size: { w: 600, h: 400 } }),
+      node("vm", "device", { label: "App server", parent: "host", pos: { x: 24, y: 44 }, size: { w: 400, h: 300 } }),
+      node("jvm", "environment", { label: "Docker", parent: "vm" }),
+      node("war", "artifact", { label: "claims.war", parent: "jvm" }),
+      node("api", "component", { label: "Claims API", parent: "jvm" }),
+      node("port", "interface", { label: "IClaims", parent: "vm" }),
+      node("db", "database", { label: "Postgres" }),
+      node("memo", "note", { label: "Patched monthly" }),
+      node("spare", "device", { label: "Standby" }),
+    ],
+    [
+      edge("vm", "db", "path", { label: "SQL | TLS [1.3]" }),
+      edge("host", "spare", "path"),
+      edge("war", "jvm", "deploy"),
+      edge("api", "port", "use"),
+      edge("memo", "vm", "anchor"),
+    ],
+    "LR",
+  );
+
+  it("round-trips every shape, link and nesting level as a legible flowchart", async () => {
+    const src = await roundTrip(doc);
+    expect(src).toContain("%% sebenza:kind deployment");
+    expect(src).toContain('subgraph vm ["«device» App server"]');
+    expect(src).toContain('war["«artifact» claims.war"]');
+    expect(src).toContain('db[("«database» Postgres")]');
+    expect(src).toContain('vm ---|"SQL | TLS [1.3]"| db');
+    expect(src).toContain('war -.->|"«deploy»"| jvm');
+    expect(src).toContain('api -.->|"«use»"| port');
+    expect(src).toContain("memo -.- vm");
+  });
+
+  it("keeps labels that look like the format's own syntax", async () => {
+    const labels = ["«device» x", '100% "up" #1', "#35; #quot;", "%%{init: {}}%%", "", "a]; b"];
+    for (const label of labels) {
+      const src = await roundTrip(
+        graph(
+          "deployment",
+          [node("a", "artifact", { label }), node("n", "node", { label })],
+          [edge("a", "n", "path", { label })],
+        ),
+      );
+      expect(src).not.toContain("%%{");
+    }
+  });
+
+  it("opens what an agent writes by hand", () => {
+    const src = [
+      "flowchart TB",
+      "  %% sebenza:kind deployment",
+      '  subgraph web["«node» Web tier"]',
+      '    app["«artifact» app.tar"]',
+      "  end",
+      '  db[("«database» Orders")]',
+      '  web ---|"SQL"| db',
+    ].join("\n");
+    const back = parseDiagram(src).doc as GraphDoc;
+    expect(back.nodes.map((n) => [n.id, n.shape, n.label, n.parent])).toEqual([
+      ["web", "node", "Web tier", undefined],
+      ["app", "artifact", "app.tar", "web"],
+      ["db", "database", "Orders", undefined],
+    ]);
+    expect(back.edges[0]).toMatchObject({ rel: "path", label: "SQL" });
+  });
+
+  it.each([
+    ["an untyped box", '  a["Plain"]'],
+    ["an unknown type", '  a["«server» X"]'],
+    ["a type on the wrong shape", '  a["«device» X"]'],
+    ["a second stereotype", '  a["«artifact, war» X"]'],
+    ["an unknown link", '  a["«artifact» X"]\n  a --> a'],
+    ["a dotted link without its stereotype", '  a["«artifact» X"]\n  a -.-> a'],
+    ["details from a newer editor", '  a["«artifact» X"]\n  %% sebenza:element a {}'],
+    ["a newer format", '  a["«artifact» X"]\n  %% sebenza:format 2'],
+  ])("leaves %s as source", (_name, body) => {
+    const parsed = parseDiagram(`flowchart TB\n  %% sebenza:kind deployment\n${body}`);
+    expect(parsed).toEqual({ kind: "deployment", doc: null });
+  });
+
+  it("leaves a direction it does not offer as source", () => {
+    expect(parseDiagram("flowchart BT\n  %% sebenza:kind deployment").doc).toBeNull();
+  });
+});
+
+describe("the editor's own comments", () => {
+  it("does not treat an unknown kind as a plain flowchart", () => {
+    const parsed = parseDiagram("flowchart TB\n  %% sebenza:kind activity\n  a --> b");
+    expect(parsed).toEqual({ kind: null, doc: null });
+  });
+
+  it.each(["flowchart TB\n  a --> b", "classDiagram\n  class A", "stateDiagram-v2\n  a --> b", "erDiagram\n  A", "sequenceDiagram\n  A->>B: hi"])(
+    "keeps an unknown comment by leaving %j as source",
+    (src) => {
+      expect(parseDiagram(src).doc).not.toBeNull();
+      expect(parseDiagram(`${src}\n  %% sebenza:future x`).doc).toBeNull();
+    },
+  );
+});

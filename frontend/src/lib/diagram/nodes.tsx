@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
-import type { GraphKind, GraphNode } from "./model";
+import { CONTAINER_STEREOTYPE, type GraphKind, type GraphNode } from "./model";
 
 /** What a node component may ask of the canvas that owns it. */
 export interface CanvasActions {
@@ -181,6 +181,43 @@ function Actor({ node, selected }: { node: GraphNode; selected: boolean }) {
   );
 }
 
+/** The UML mark in the corner of an artifact (a page) or component (a tabbed box). */
+const CORNER_ICON: Record<string, ReactNode> = {
+  artifact: <path d="M2,1 H8 L12,5 V15 H2 Z M8,1 V5 H12" />,
+  component: <path d="M4,2 H13 V14 H4 Z M1,4 H7 V7 H1 Z M1,9 H7 V12 H1 Z" />,
+};
+
+/** What a deployment container holds, everything but the databases. */
+function DeployedBox({ node, selected }: { node: GraphNode; selected: boolean }) {
+  const label = <InlineLabel id={node.id} value={node.label} className="font-semibold" />;
+  if (node.shape === "interface") {
+    return (
+      <div className="flex flex-col items-center gap-1 px-2 text-xs" title="Interface">
+        <svg width="26" height="26" viewBox="0 0 26 26" className={`diagram-outline ${selected ? "diagram-outline-selected" : ""}`} aria-hidden>
+          <circle cx="13" cy="13" r="11" />
+        </svg>
+        {label}
+      </div>
+    );
+  }
+  if (node.shape === "note") {
+    return (
+      <div className={`${frame(selected)} diagram-note px-3 py-2.5 min-w-[110px] max-w-[260px] text-xs`} title="Note">
+        <InlineLabel id={node.id} value={node.label} />
+      </div>
+    );
+  }
+  return (
+    <div className={`${frame(selected)} relative pl-4 pr-8 py-2 min-w-[120px] text-xs text-center`}>
+      <svg width="14" height="16" viewBox="0 0 14 16" className="absolute top-1.5 right-1.5 diagram-outline" aria-hidden>
+        {CORNER_ICON[node.shape]}
+      </svg>
+      <div className="text-[10px] text-muted">«{node.shape}»</div>
+      {label}
+    </div>
+  );
+}
+
 export function ShapeNode({ data, selected }: NodeProps<ShapeNodeType>) {
   const { node, kind } = data;
   const sel = !!selected;
@@ -189,6 +226,8 @@ export function ShapeNode({ data, selected }: NodeProps<ShapeNodeType>) {
     body = <ClassBox node={node} selected={sel} />;
   } else if (kind === "er") {
     body = <EntityBox node={node} selected={sel} />;
+  } else if (kind === "deployment" && node.shape !== "database") {
+    body = <DeployedBox node={node} selected={sel} />;
   } else if (node.shape === "actor") {
     body = <Actor node={node} selected={sel} />;
   } else if (node.shape === "start") {
@@ -233,9 +272,11 @@ export function ShapeNode({ data, selected }: NodeProps<ShapeNodeType>) {
   );
 }
 
-/** Subgraphs, composite states and system boundaries: resizable containers. */
+/** Subgraphs, composite states, system boundaries and deployment nodes: resizable containers. */
 export function GroupNode({ id, data, selected }: NodeProps<GroupNodeType>) {
   const actions = useContext(CanvasActionsContext);
+  const stereotype = CONTAINER_STEREOTYPE[data.node.shape];
+  const box = data.kind === "deployment" ? "diagram-cube" : `diagram-group ${data.kind === "state" ? "rounded-xl" : "rounded-md"}`;
   return (
     <>
       <NodeResizer
@@ -248,9 +289,10 @@ export function GroupNode({ id, data, selected }: NodeProps<GroupNodeType>) {
       />
       <Handles />
       <div
-        className={`w-full h-full diagram-group ${data.kind === "state" ? "rounded-xl" : "rounded-md"} ${selected ? "diagram-node-selected" : ""}`}
+        className={`w-full h-full ${box} ${selected ? "diagram-node-selected" : ""}`}
       >
         <div className="px-3 py-1.5 text-xs font-semibold text-muted">
+          {stereotype && <span className="font-normal text-[10px]">{stereotype} </span>}
           <InlineLabel id={data.node.id} value={data.node.label} />
         </div>
       </div>
