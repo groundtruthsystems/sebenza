@@ -3,9 +3,9 @@
   "version": "1.0",
   "project": {
     "name": "sebenza",
-    "path": "/home/kevinbayes/git/oss/worktrees/sebenza-diagrams-rework",
+    "path": "/home/kevinbayes/git/oss/worktrees/factory/sebenza",
     "registered_at": "2026-07-27T14:49:46Z",
-    "worktree": "sebenza-diagrams-rework",
+    "worktree": "sebenza",
     "repo_path": "/home/kevinbayes/git/oss/sebenza"
   },
   "tracks": [
@@ -22,142 +22,6 @@
         "completed_tasks": 0,
         "percentage": 0
       }
-    },
-    {
-      "track_id": "solution_workspaces_20261222",
-      "type": "feature",
-      "description": "Solution workspaces: an accepted (design-approved) solution appears under Worktrees in the nav rail and opens a cross-project workspace grouping its pages and embedded worktree terminals; an operator closes it manually, which removes it from the menu and archives it.",
-      "status": "done",
-      "created_at": "2026-12-22T00:00:00Z",
-      "updated_at": "2026-12-22T22:09:16Z",
-      "phases_summary": [
-        {
-          "id": "phase-1",
-          "name": "Prerequisites and characterisation",
-          "status": "done",
-          "task_count": 5,
-          "completed_tasks": 0
-        },
-        {
-          "id": "phase-2",
-          "name": "Closure domain and store freeze",
-          "status": "done",
-          "task_count": 4,
-          "completed_tasks": 0
-        },
-        {
-          "id": "phase-3",
-          "name": "Daemon routes and services",
-          "status": "done",
-          "task_count": 6,
-          "completed_tasks": 0
-        },
-        {
-          "id": "phase-4",
-          "name": "CLI parity",
-          "status": "done",
-          "task_count": 4,
-          "completed_tasks": 0
-        },
-        {
-          "id": "phase-5",
-          "name": "WorktreePane and project client extraction",
-          "status": "done",
-          "task_count": 4,
-          "completed_tasks": 0
-        },
-        {
-          "id": "phase-6",
-          "name": "Workspace, rail and archive UI",
-          "status": "done",
-          "task_count": 4,
-          "completed_tasks": 0
-        },
-        {
-          "id": "phase-7",
-          "name": "Final verification",
-          "status": "done",
-          "task_count": 3,
-          "completed_tasks": 0
-        }
-      ],
-      "progress": {
-        "total_tasks": 30,
-        "completed_tasks": 30,
-        "percentage": 100
-      },
-      "design_path": "./tracks/solution_workspaces_20261222/design.md",
-      "test_plan_path": "./tracks/solution_workspaces_20261222/test-plan.md",
-      "spec_path": "./tracks/solution_workspaces_20261222/spec.md",
-      "plan_path": "./tracks/solution_workspaces_20261222/plan.json"
-    },
-    {
-      "track_id": "uml_diagram_library_20261222",
-      "type": "feature",
-      "description": "UML activity (with swimlanes) and deployment diagrams in inbox and solution notes, and one shared library of reusable diagram components that can be saved from, searched for and placed on those diagrams, from the dashboard and sebenza-cli.",
-      "status": "done",
-      "created_at": "2026-12-22T22:20:45Z",
-      "updated_at": "2026-12-23T18:43:13Z",
-      "phases_summary": [
-        {
-          "id": "phase-1",
-          "name": "Prerequisites and baselines",
-          "status": "done",
-          "task_count": 4,
-          "completed_tasks": 4
-        },
-        {
-          "id": "phase-2",
-          "name": "UML model and text format",
-          "status": "done",
-          "task_count": 7,
-          "completed_tasks": 7
-        },
-        {
-          "id": "phase-3",
-          "name": "UML notes in the daemon, CLI and skill",
-          "status": "done",
-          "task_count": 6,
-          "completed_tasks": 6
-        },
-        {
-          "id": "phase-4",
-          "name": "UML notes in the dashboard",
-          "status": "done",
-          "task_count": 6,
-          "completed_tasks": 6
-        },
-        {
-          "id": "phase-5",
-          "name": "Library store, routes and CLI",
-          "status": "done",
-          "task_count": 7,
-          "completed_tasks": 7
-        },
-        {
-          "id": "phase-6",
-          "name": "Library in the dashboard",
-          "status": "done",
-          "task_count": 6,
-          "completed_tasks": 6
-        },
-        {
-          "id": "phase-7",
-          "name": "Final verification",
-          "status": "done",
-          "task_count": 5,
-          "completed_tasks": 5
-        }
-      ],
-      "progress": {
-        "total_tasks": 41,
-        "completed_tasks": 41,
-        "percentage": 100
-      },
-      "design_path": "./tracks/uml_diagram_library_20261222/design.md",
-      "test_plan_path": "./tracks/uml_diagram_library_20261222/test-plan.md",
-      "spec_path": "./tracks/uml_diagram_library_20261222/spec.md",
-      "plan_path": "./tracks/uml_diagram_library_20261222/plan.json"
     }
   ]
 }
