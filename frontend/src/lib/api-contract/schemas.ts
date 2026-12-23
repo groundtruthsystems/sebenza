@@ -1808,6 +1808,49 @@ export const LibraryRefusalSchema = NoteRefusalSchema.extend({
   existing: LibraryComponentSchema.optional(),
 });
 
+/** A shared diagram as the list sends it: no body and no revision. */
+export const SharedDiagramSummarySchema = z.object({
+  id: z.string(),
+  /** The note type an import becomes. */
+  type: z.enum(["uml", "diagram"]),
+  title: z.string(),
+  description: z.string(),
+  tags: z.array(z.string()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+/** A whole shared diagram. `revision` guards an edit or delete. */
+export const SharedDiagramSchema = SharedDiagramSummarySchema.extend({
+  body: z.string(),
+  revision: z.string(),
+});
+
+export const SharedDiagramsSchema = z.object({
+  entries: z.array(SharedDiagramSummarySchema),
+  /** Files the daemon could not use; it never changes them. */
+  unreadable: z.array(z.object({ id: z.string(), reason: z.string() })),
+});
+
+export const CreateSharedDiagramRequestSchema = SharedDiagramSchema.pick({ type: true, title: true, body: true }).extend({
+  description: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  confirmSensitive: z.boolean().optional(),
+});
+
+export const UpdateSharedDiagramRequestSchema = CreateSharedDiagramRequestSchema.extend({
+  expectedRevision: z.string(),
+});
+
+/** A refused shared-diagram write: `current` comes with `stale_revision`. */
+export const SharedDiagramRefusalSchema = NoteRefusalSchema.extend({
+  current: SharedDiagramSchema.optional(),
+  field: z.string().optional(),
+});
+
+/** `POST /api/diagrams/validate`: exactly this field. */
+export const ValidateSharedDiagramRequestSchema = z.object({ xml: z.string() }).strict();
+
 /** `POST /api/inbox/:id/notes/diagram/validate`: exactly these fields; the
  *  daemon refuses any other. */
 export const ValidateDiagramRequestSchema = z

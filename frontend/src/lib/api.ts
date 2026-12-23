@@ -14,6 +14,11 @@ import type {
   ExistingCheck,
   LibraryComponentSchema,
   LibraryRefusalSchema,
+  CreateSharedDiagramRequestSchema,
+  SharedDiagramRefusalSchema,
+  SharedDiagramSchema,
+  SharedDiagramsSchema,
+  SharedDiagramSummarySchema,
   InboxAgentJob,
   NoteRefusalSchema,
   NoteVersionBodySchema,
@@ -772,6 +777,10 @@ export async function validateInboxDiagram(
     body: replacesNoteId === undefined ? { xml } : { xml, replaces_note_id: replacesNoteId },
     extraHeaders: inboxAuthHeaders(),
   });
+  return checkOutcome(res);
+}
+
+function checkOutcome(res: RawResponse): DiagramCheck {
   if (res.status === 200) return { kind: "ok" };
   if (res.status === 413 || res.status === 422) {
     return { kind: "refused", refusal: refusalOf(res.status, res.body) };
@@ -986,19 +995,30 @@ export async function fetchDiagramLibrary(): Promise<DiagramLibrary> {
 }
 
 const libraryClient = createApiClient("");
-type LibraryResponse = { status: number; body: unknown };
+type RawResponse = { status: number; body: unknown };
 
-/** Send a library write as the operator, once more after a restarted daemon voids the token. */
-async function libraryWrite<T>(send: (headers: Record<string, string>) => Promise<LibraryResponse>): Promise<T> {
+/** Send a library write as the operator. */
+function libraryWrite<T>(send: OperatorSend): Promise<T> {
+  return operatorWrite(send, (status, refusal) => new LibraryRefused(status, refusal as LibraryRefusal));
+}
+
+type OperatorSend = (headers: Record<string, string>) => Promise<RawResponse>;
+
+/** Send a write as the operator, once more after a restarted daemon voids the
+ *  token. A refusal throws what `refused` makes of it. */
+async function operatorWrite<T>(
+  send: OperatorSend,
+  refused: (status: number, refusal: NoteRefusal) => Error,
+): Promise<T> {
   let res = await send(await requiredOperatorHeaders());
   if (res.status === 401) {
     clearOperatorToken();
     res = await send(await requiredOperatorHeaders());
   }
   if (res.status >= 200 && res.status < 300) return res.body as T;
-  const refusal = refusalOf(res.status, res.body) as LibraryRefusal;
+  const refusal = refusalOf(res.status, res.body);
   if (res.status === 401 || refusal.code === "operator_required") throw new OperatorRequired();
-  throw new LibraryRefused(res.status, refusal);
+  throw refused(res.status, refusal);
 }
 
 async function requiredOperatorHeaders(): Promise<Record<string, string>> {
@@ -1025,6 +1045,65 @@ export async function deleteLibraryComponent(id: string, expectedRevision: strin
   await libraryWrite((extraHeaders) =>
     libraryClient.deleteLibraryComponent({ params: { id }, query: { expectedRevision }, body: {}, extraHeaders }),
   );
+}
+
+// --- Shared diagrams ------------------------------------------------------
+
+export type SharedDiagram = z.infer<typeof SharedDiagramSchema>;
+export type SharedDiagramSummary = z.infer<typeof SharedDiagramSummarySchema>;
+export type SharedDiagrams = z.infer<typeof SharedDiagramsSchema>;
+export type SharedDiagramInput = z.infer<typeof CreateSharedDiagramRequestSchema>;
+export type SharedDiagramRefusal = z.infer<typeof SharedDiagramRefusalSchema>;
+
+/** A shared-diagram request the daemon refused; `refusal.code` names the reason. */
+export class SharedDiagramRefused extends Error {
+  constructor(
+    readonly status: number,
+    readonly refusal: SharedDiagramRefusal,
+  ) {
+    super(refusal.error);
+    this.name = "SharedDiagramRefused";
+  }
+}
+
+function sharedWrite<T>(send: OperatorSend): Promise<T> {
+  return operatorWrite(send, (status, refusal) => new SharedDiagramRefused(status, refusal));
+}
+
+export async function fetchSharedDiagrams(): Promise<SharedDiagrams> {
+  return hubApi.fetchSharedDiagrams();
+}
+
+/** One diagram with its body; a refusal keeps its code. */
+export async function fetchSharedDiagram(id: string): Promise<SharedDiagram> {
+  const res = await rawHubApi.fetchSharedDiagram({ params: { id } });
+  if (res.status === 200) return res.body as SharedDiagram;
+  throw new SharedDiagramRefused(res.status, refusalOf(res.status, res.body));
+}
+
+export async function createSharedDiagram(input: SharedDiagramInput): Promise<SharedDiagram> {
+  return sharedWrite((extraHeaders) => rawHubApi.createSharedDiagram({ body: input, extraHeaders }));
+}
+
+export async function updateSharedDiagram(
+  id: string,
+  input: SharedDiagramInput,
+  expectedRevision: string,
+): Promise<SharedDiagram> {
+  return sharedWrite((extraHeaders) =>
+    rawHubApi.updateSharedDiagram({ params: { id }, body: { ...input, expectedRevision }, extraHeaders }),
+  );
+}
+
+export async function deleteSharedDiagram(id: string, expectedRevision: string): Promise<void> {
+  await sharedWrite((extraHeaders) =>
+    rawHubApi.deleteSharedDiagram({ params: { id }, query: { expectedRevision }, body: {}, extraHeaders }),
+  );
+}
+
+/** {@link validateInboxDiagram} without an item, so without its budget. */
+export async function validateSharedDiagram(xml: string): Promise<DiagramCheck> {
+  return checkOutcome(await rawHubApi.validateSharedDiagram({ body: { xml }, extraHeaders: inboxAuthHeaders() }));
 }
 
 /** Dismiss an open, proposed or delivery_failed request (operator only). */
