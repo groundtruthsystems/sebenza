@@ -97,7 +97,7 @@
       "description": "UML activity (with swimlanes) and deployment diagrams in inbox and solution notes, and one shared library of reusable diagram components that can be saved from, searched for and placed on those diagrams, from the dashboard and sebenza-cli.",
       "status": "doing",
       "created_at": "2026-12-22T22:20:45Z",
-      "updated_at": "2026-12-23T02:56:40Z",
+      "updated_at": "2026-12-23T03:05:29Z",
       "phases_summary": [
         {
           "id": "phase-1",
@@ -109,9 +109,9 @@
         {
           "id": "phase-2",
           "name": "UML model and text format",
-          "status": "backlog",
+          "status": "done",
           "task_count": 7,
-          "completed_tasks": 0
+          "completed_tasks": 7
         },
         {
           "id": "phase-3",
@@ -151,14 +151,14 @@
       ],
       "progress": {
         "total_tasks": 40,
-        "completed_tasks": 4,
-        "percentage": 10
+        "completed_tasks": 11,
+        "percentage": 28
       },
       "design_path": "./tracks/uml_diagram_library_20261222/design.md",
       "test_plan_path": "./tracks/uml_diagram_library_20261222/test-plan.md",
       "spec_path": "./tracks/uml_diagram_library_20261222/spec.md",
       "plan_path": "./tracks/uml_diagram_library_20261222/plan.json",
-      "current_phase_id": "phase-2"
+      "current_phase_id": "phase-3"
     }
   ]
 }

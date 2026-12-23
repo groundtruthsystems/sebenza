@@ -60,62 +60,67 @@
     {
       "id": "phase-2",
       "name": "UML model and text format",
-      "status": "backlog",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-2-task-1",
           "name": "Write tests for UML text and limits",
           "description": "Cover round trips, type words, entity codes, source mode, limits and hostile text.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/**/*.test.ts"
-          ]
+          ],
+          "commit_sha": "8373140"
         },
         {
           "id": "phase-2-task-2",
           "name": "Implement UML kinds, containment and validator",
           "description": "Add the activity and deployment kinds, the containment rule and the shared element validator to the model and operations.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/*.ts"
-          ]
+          ],
+          "commit_sha": "b0fc0b7"
         },
         {
           "id": "phase-2-task-3",
           "name": "Implement UML serializers and strict metadata",
           "description": "Add the activity and deployment serializers and make every parser refuse unknown keys and kinds.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/mermaid/"
-          ]
+          ],
+          "commit_sha": "3c072df"
         },
         {
           "id": "phase-2-task-4",
           "name": "Implement lane-aware layout",
           "description": "Write layout tests, then place dagre ranks into lane bands for both directions.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/layout.ts",
             "frontend/src/lib/diagram/layout.test.ts"
-          ]
+          ],
+          "commit_sha": "3850af3"
         },
         {
           "id": "phase-2-task-5",
           "name": "Draw UML elements on the canvas",
           "description": "Add UML shapes, connections, lane dragging, read-only mode and inspector fields.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/*.ts",
             "frontend/src/lib/diagram/*.tsx",
             "frontend/src/*.css"
-          ]
+          ],
+          "commit_sha": "252c457"
         },
         {
           "id": "phase-2-task-6",
           "name": "Execute UML model scenarios",
           "description": "Run the format, containment, layout and regression scenarios.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/"
           ],
@@ -137,15 +142,17 @@
             "TS-61",
             "TS-67",
             "TS-71"
-          ]
+          ],
+          "commit_sha": "252c457"
         },
         {
           "id": "phase-2-task-7",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done"
         }
-      ]
+      ],
+      "checkpoint_sha": "252c457"
     },
     {
       "id": "phase-3",
