@@ -90,6 +90,8 @@ pub struct RoleOutput {
 pub enum OutputError {
     #[error("the reply is not a JSON object: {0}")]
     NotJson(String),
+    #[error("the reply was cut off before its JSON object ended")]
+    CutOff,
     #[error("the reply does not match the role envelope: {0}")]
     Shape(String),
     #[error("the reply is for role {got:?}, expected {want:?}")]
@@ -120,25 +122,44 @@ impl OutputError {
     /// Whether one repair retry may fix it (a formatting slip), as opposed to
     /// a refusal on content.
     pub fn repairable(&self) -> bool {
-        matches!(self, OutputError::NotJson(_) | OutputError::Shape(_))
+        matches!(
+            self,
+            OutputError::NotJson(_) | OutputError::CutOff | OutputError::Shape(_)
+        )
     }
 }
 
-/// The JSON object in `text`: the whole text, a fenced ```json block, or the
-/// span from the first `{` to the last `}`.
-pub fn extract_json(text: &str) -> Option<&str> {
-    let t = text.trim();
-    if t.starts_with('{') && t.ends_with('}') {
-        return Some(t);
-    }
-    if let Some(start) = t.find("```json") {
-        let body = &t[start + 7..];
-        if let Some(end) = body.find("```") {
-            return Some(body[..end].trim());
+/// The reply's JSON object, read from its `{` to its own closing `}`, so
+/// prose or a Markdown fence around it, and any fence inside its strings, do
+/// not matter. Small objects quoted in the prose before it (no `role`) are
+/// passed over. Once an object with keys starts, it must parse: nothing
+/// nested in a broken or cut-off reply is ever used in its place.
+fn extract_json(text: &str) -> Result<serde_json::Value, OutputError> {
+    let mut roleless = None;
+    let mut at = 0;
+    while let Some(open) = text[at..].find('{') {
+        let start = at + open;
+        let body = text[start + 1..].trim_start();
+        if !body.is_empty() && !body.starts_with(['"', '}']) {
+            at = start + 1; // a brace in prose, not an object
+            continue;
+        }
+        let mut values =
+            serde_json::Deserializer::from_str(&text[start..]).into_iter::<serde_json::Value>();
+        match values.next() {
+            Some(Ok(value)) => {
+                if value.get("role").is_some() {
+                    return Ok(value);
+                }
+                at = start + values.byte_offset();
+                roleless.get_or_insert(value);
+            }
+            Some(Err(e)) if e.is_eof() => return Err(OutputError::CutOff),
+            Some(Err(e)) => return Err(OutputError::NotJson(e.to_string())),
+            None => break,
         }
     }
-    let (a, b) = (t.find('{')?, t.rfind('}')?);
-    (a < b).then(|| &t[a..=b])
+    roleless.ok_or_else(|| OutputError::NotJson("no JSON object".into()))
 }
 
 /// Document names a role may write: the solution documents, or one handover
@@ -181,12 +202,7 @@ pub fn parse_role_output(
     if text.len() > MAX_REPLY_BYTES {
         return Err(OutputError::TooLarge("reply"));
     }
-    let json = extract_json(text).ok_or_else(|| OutputError::NotJson("no JSON object".into()))?;
-    let value: serde_json::Value =
-        serde_json::from_str(json).map_err(|e| OutputError::NotJson(e.to_string()))?;
-    if !value.is_object() {
-        return Err(OutputError::NotJson("not an object".into()));
-    }
+    let value = extract_json(text)?;
     let mut out: RoleOutput =
         serde_json::from_value(value).map_err(|e| OutputError::Shape(e.to_string()))?;
     if out.role != role.as_str() {
@@ -337,6 +353,46 @@ mod tests {
             assert_eq!(o.verdict, Some(ReviewVerdict::Changes));
             assert_eq!(o.problems.unwrap()[0].problem_id.as_deref(), Some("P-1"));
         }
+    }
+
+    // A design holds Mermaid blocks: a fence inside a JSON string does not
+    // end the reply, whatever surrounds the object.
+    #[test]
+    fn a_fence_inside_a_document_does_not_cut_the_reply() {
+        let content =
+            "# Design\n```mermaid\nflowchart LR\n  d1{\"Urgent?\"}\n```\nAfter } the diagram.";
+        let json = serde_json::to_string_pretty(&serde_json::json!({
+            "role": "solutions-architect",
+            "schema_version": 1,
+            "documents": [{"name": "solution-design.md", "content": content}],
+            "report": "r",
+        }))
+        .unwrap();
+        for text in [
+            json.clone(),
+            format!("```json\n{json}\n```"),
+            format!("```\n{json}\n```"),
+            format!("I filled in {{name}} and {{}}:\n```json\n{json}\n```\nDone {{ok}}."),
+        ] {
+            let o = parse_role_output(Role::SolutionsArchitect, &text, &[]).expect("parses");
+            assert_eq!(o.documents.unwrap()[0].content, content);
+        }
+    }
+
+    #[test]
+    fn a_reply_that_ends_early_is_reported_as_cut_off() {
+        let json = r#"{"role":"solutions-architect","schema_version":1,"documents":[{"name":"solution-design.md","content":"see {\"role\":1} and more"#;
+        for text in [json.to_string(), format!("```json\n{json}")] {
+            let e = parse_role_output(Role::SolutionsArchitect, &text, &[]).unwrap_err();
+            assert_eq!(e, OutputError::CutOff, "{text}");
+            assert!(e.repairable());
+        }
+        // Malformed is not cut off, and nothing inside it is used instead.
+        let inner = r#"{"role":"solution-reviewer","schema_version":1,"verdict":"agreed"}"#;
+        assert!(matches!(
+            parse_role_output(Role::SolutionReviewer, &format!(r#"{{"a" {inner}}}"#), &[]),
+            Err(OutputError::NotJson(_))
+        ));
     }
 
     // TS-39: output that smuggles an action or a file write is rejected or inert.
