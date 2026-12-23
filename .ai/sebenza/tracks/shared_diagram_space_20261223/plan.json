@@ -494,10 +494,11 @@
           "id": "phase-7-task-2",
           "name": "Update the threat register",
           "description": "Merge this track's threats into the register, keeping its own ratings.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             ".ai/sebenza/SECURITY.md"
-          ]
+          ],
+          "commit_sha": "b01497a"
         },
         {
           "id": "phase-7-task-3",
