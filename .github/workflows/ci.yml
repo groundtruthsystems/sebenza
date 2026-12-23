@@ -124,6 +124,8 @@ jobs:
               echo "::error::$bin links a forbidden dynamic library"
               exit 1
             fi
-            if nm "$bin" | grep -q 'xmlSchemaValidateDoc'; then found_symbols=1; fi
+            # Not `grep -q`: it stops at the first match, nm then dies on the
+            # closed pipe, and pipefail reports the symbol as missing.
+            if nm "$bin" | grep 'xmlSchemaValidateDoc' >/dev/null; then found_symbols=1; fi
           done
           [ "$found_symbols" = 1 ] || { echo "::error::libxml2 is not linked into any test binary"; exit 1; }

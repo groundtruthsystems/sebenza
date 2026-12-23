@@ -1118,7 +1118,7 @@ export async function deleteSharedDiagram(id: string, expectedRevision: string):
 
 /** {@link validateInboxDiagram} without an item, so without its budget. */
 export async function validateSharedDiagram(xml: string): Promise<DiagramCheck> {
-  return checkOutcome(await rawHubApi.validateSharedDiagram({ body: { xml }, extraHeaders: inboxAuthHeaders() }));
+  return checkOutcome(await rawHubApi.validateSharedDiagram({ body: { xml }, extraHeaders: await inboxAuthHeaders() }));
 }
 
 /** Dismiss an open, proposed or delivery_failed request (operator only). */

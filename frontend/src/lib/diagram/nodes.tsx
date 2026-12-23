@@ -32,16 +32,18 @@ const SIDES = [
 /**
  * A source and a target handle on every side. Edges in Mermaid have no
  * attachment point, so the canvas picks the sides facing each other
- * (`sideHandles` in edges.tsx); these are what it picks from.
+ * (`sideHandles` in edges.tsx); these are what it picks from. The two overlap,
+ * so the source comes last, on top: a drag that starts on a target handle
+ * would point the arrow the wrong way.
  */
 function Handles({ isConnectable }: { isConnectable: boolean }) {
   return (
     <>
       {SIDES.map(([id, pos]) => (
-        <Handle key={`s-${id}`} id={`s-${id}`} type="source" position={pos} isConnectable={isConnectable} className="diagram-handle" />
+        <Handle key={`t-${id}`} id={`t-${id}`} type="target" position={pos} isConnectable={isConnectable} className="diagram-handle" />
       ))}
       {SIDES.map(([id, pos]) => (
-        <Handle key={`t-${id}`} id={`t-${id}`} type="target" position={pos} isConnectable={isConnectable} className="diagram-handle" />
+        <Handle key={`s-${id}`} id={`s-${id}`} type="source" position={pos} isConnectable={isConnectable} className="diagram-handle" />
       ))}
     </>
   );
