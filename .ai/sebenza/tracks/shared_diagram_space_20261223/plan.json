@@ -269,17 +269,18 @@
     {
       "id": "phase-5",
       "name": "Editors and Diagrams page",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-5-task-1",
           "name": "Give BpmnEditor a replaceable save",
           "description": "Move its save behind DiagramSave and check, keeping the default export as today's note editor and its tests unedited.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/bpmn/"
-          ]
+          ],
+          "commit_sha": "9bff767"
         },
         {
           "id": "phase-5-task-2",
