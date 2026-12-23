@@ -1,18 +1,47 @@
 import { useEffect, useState } from "react";
-import { renderDraftMarkdown } from "../inboxMarkdown";
-import { fenceText } from "./fences";
+import { renderMermaidSvg } from "../inboxMarkdown";
+import { mayLoadRemote, refersOutside } from "./remoteContent";
 
-/** A diagram drawn by Mermaid itself, through the renderer drafts use: strict and sanitized. */
+type Drawn = { svg: string } | { problem: string } | null;
+
+const REMOTE = "This diagram is shown as text because it could load content from another site.";
+
+async function draw(source: string): Promise<Drawn> {
+  if (mayLoadRemote(source)) return { problem: REMOTE };
+  try {
+    const svg = await renderMermaidSvg(source);
+    if (refersOutside(svg)) return { problem: REMOTE };
+    return svg.trim() ? { svg } : { problem: "This diagram could not be drawn here." };
+  } catch (err) {
+    return { problem: `This diagram could not be drawn: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
+/**
+ * A diagram drawn by Mermaid itself, strict and sanitized. The text is only
+ * ever a diagram, never Markdown, so nothing in it can add other content.
+ */
 export default function MermaidPreview({ source, className = "" }: { source: string; className?: string }) {
-  const [html, setHtml] = useState("");
+  const [drawn, setDrawn] = useState<Drawn>(null);
   useEffect(() => {
     let cancelled = false;
-    void renderDraftMarkdown(fenceText(source)).then((h) => {
-      if (!cancelled) setHtml(h);
+    void draw(source).then((d) => {
+      if (!cancelled) setDrawn(d);
     });
     return () => {
       cancelled = true;
     };
   }, [source]);
-  return <div className={`overflow-auto inbox-preview md-body ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
+  const frame = `overflow-auto inbox-preview md-body ${className}`;
+  if (drawn && "svg" in drawn) return <div className={frame} dangerouslySetInnerHTML={{ __html: drawn.svg }} />;
+  return (
+    <div className={frame}>
+      {drawn && (
+        <>
+          <p className="text-xs text-warning">{drawn.problem}</p>
+          <pre className="text-xs whitespace-pre-wrap">{source}</pre>
+        </>
+      )}
+    </div>
+  );
 }
