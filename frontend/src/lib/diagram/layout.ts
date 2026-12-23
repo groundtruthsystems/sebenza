@@ -1,5 +1,7 @@
 import dagre from "@dagrejs/dagre";
 import { isGroup, UNLABELLED_SHAPES, type GraphDoc, type GraphNode } from "./model";
+import { isUml } from "./uml";
+import { layoutLanes, layoutNested } from "./umlLayout";
 
 /** Room around a group's children, with extra at the top for its title. */
 const PAD = 24;
@@ -17,6 +19,7 @@ export interface Size {
 export function estimateSize(doc: GraphDoc, n: GraphNode): Size {
   if (UNLABELLED_SHAPES.has(n.shape)) return { width: 28, height: 28 };
   if (n.size) return { width: n.size.w, height: n.size.h };
+  if (isUml(doc.kind)) return estimateUmlSize(doc, n);
   const lines = [n.label, ...n.attributes, ...n.methods];
   const widest = Math.max(...lines.map((l) => l.length), 4);
   const width = Math.min(320, Math.max(120, widest * 7.5 + 32));
@@ -29,12 +32,29 @@ export function estimateSize(doc: GraphDoc, n: GraphNode): Size {
   return { width, height: 48 };
 }
 
+function estimateUmlSize(doc: GraphDoc, n: GraphNode): Size {
+  if (isGroup(doc, n)) return { width: 260, height: 160 };
+  if (["initial", "final", "flow-final"].includes(n.shape)) return { width: 28, height: 28 };
+  if (n.shape === "fork" || n.shape === "join") {
+    return doc.direction === "TB" ? { width: 120, height: 8 } : { width: 8, height: 120 };
+  }
+  if (n.shape === "merge" && !n.label) return { width: 40, height: 40 };
+  const width = Math.min(260, Math.max(120, Math.max(n.label.length, (n.stereotype ?? "").length + 4) * 7.5 + 40));
+  const lines = Math.ceil((n.label.length * 7.5 + 40) / 260);
+  const branch = n.shape === "decision" || n.shape === "merge";
+  return { width: branch ? width + 30 : width, height: (branch ? 80 : 60) + (lines - 1) * 18 };
+}
+
 /**
  * Lay the whole diagram out with dagre and return it with fresh positions.
  * Groups become dagre clusters, so their children are placed inside them and
  * their size follows.
  */
 export function autoLayout(doc: GraphDoc, measured: Map<string, Size> = new Map()): GraphDoc {
+  if (isUml(doc.kind)) {
+    const sizeOf = (n: GraphNode) => (isGroup(doc, n) ? estimateSize(doc, n) : measured.get(n.id) ?? estimateSize(doc, n));
+    return doc.kind === "activity" ? layoutLanes(doc, sizeOf) : layoutNested(doc, sizeOf);
+  }
   const g = new dagre.graphlib.Graph({ compound: true, multigraph: true });
   g.setGraph({ rankdir: doc.direction, nodesep: 50, ranksep: 70, marginx: 20, marginy: 20 });
   g.setDefaultEdgeLabel(() => ({}));
