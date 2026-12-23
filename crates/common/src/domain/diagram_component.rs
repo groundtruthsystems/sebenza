@@ -79,13 +79,6 @@ impl ComponentFields {
     /// become equal, since one of the two values would be lost.
     pub fn cleaned(self) -> Result<ComponentFields, FieldError> {
         let trim = |s: String| s.trim().to_string();
-        let mut seen = HashSet::new();
-        let tags = self
-            .tags
-            .into_iter()
-            .map(trim)
-            .filter(|t| !t.is_empty() && seen.insert(t.to_lowercase()))
-            .collect();
         let count = self.properties.len();
         let properties: BTreeMap<String, String> = self
             .properties
@@ -102,7 +95,7 @@ impl ComponentFields {
             name: trim(self.name),
             stereotype: trim(self.stereotype),
             description: trim(self.description),
-            tags,
+            tags: cleaned_tags(self.tags),
             properties,
         })
     }
@@ -122,19 +115,8 @@ impl ComponentFields {
             "stereotype",
             "cannot contain «, » or a comma",
         )?;
-        within("description", &self.description, MAX_DESCRIPTION_CHARS)?;
-        ensure(
-            !self
-                .description
-                .chars()
-                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')),
-            "description",
-            "has a control character",
-        )?;
-        ensure(self.tags.len() <= MAX_TAGS, "tags", "are too many")?;
-        for tag in &self.tags {
-            one_line("tags", tag, MAX_TAG_CHARS)?;
-        }
+        description_rule(&self.description)?;
+        tags_rule(&self.tags)?;
         self.validate_properties()
     }
 
@@ -187,7 +169,11 @@ impl ComponentFields {
     }
 }
 
-fn ensure(ok: bool, field: &'static str, message: &'static str) -> Result<(), FieldError> {
+pub(crate) fn ensure(
+    ok: bool,
+    field: &'static str,
+    message: &'static str,
+) -> Result<(), FieldError> {
     match ok {
         true => Ok(()),
         false => Err(FieldError { field, message }),
@@ -200,7 +186,7 @@ fn within(field: &'static str, text: &str, max: usize) -> Result<(), FieldError>
 
 /// One line of at most `max` characters. Control characters are refused
 /// with the line ends, since they can rewrite a terminal's output.
-fn one_line(field: &'static str, text: &str, max: usize) -> Result<(), FieldError> {
+pub(crate) fn one_line(field: &'static str, text: &str, max: usize) -> Result<(), FieldError> {
     within(field, text, max)?;
     ensure(
         !text
@@ -209,6 +195,33 @@ fn one_line(field: &'static str, text: &str, max: usize) -> Result<(), FieldErro
         field,
         "must be one line without control characters",
     )
+}
+
+/// The rule of an optional description, which may have several lines.
+pub(crate) fn description_rule(text: &str) -> Result<(), FieldError> {
+    within("description", text, MAX_DESCRIPTION_CHARS)?;
+    ensure(
+        !text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')),
+        "description",
+        "has a control character",
+    )
+}
+
+/// `tags` trimmed, without empty ones or repeats, ignoring case.
+pub(crate) fn cleaned_tags(tags: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    tags.into_iter()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty() && seen.insert(t.to_lowercase()))
+        .collect()
+}
+
+pub(crate) fn tags_rule(tags: &[String]) -> Result<(), FieldError> {
+    ensure(tags.len() <= MAX_TAGS, "tags", "are too many")?;
+    tags.iter()
+        .try_for_each(|tag| one_line("tags", tag, MAX_TAG_CHARS))
 }
 
 /// One stored component.
@@ -254,7 +267,7 @@ impl Component {
 
 /// SHA-1 of `pairs` as compact JSON with sorted keys. A concurrency token,
 /// not an integrity control.
-fn sorted_hash<const N: usize>(pairs: [(&str, Value); N]) -> String {
+pub(crate) fn sorted_hash<const N: usize>(pairs: [(&str, Value); N]) -> String {
     let sorted: BTreeMap<&str, Value> = pairs.into();
     hex::encode(Sha1::digest(json!(sorted).to_string().as_bytes()))
 }
