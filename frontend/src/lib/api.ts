@@ -634,6 +634,7 @@ function noteOutcome(res: { status: number; body: unknown }): NoteWriteOutcome {
     note?: InboxNote;
     current?: InboxNote | null;
     error?: string;
+    code?: string;
   };
   if (res.status === 200 || res.status === 201) {
     return {
@@ -643,7 +644,7 @@ function noteOutcome(res: { status: number; body: unknown }): NoteWriteOutcome {
       note: body.note,
     };
   }
-  if (res.status === 409) {
+  if (res.status === 409 && body.code !== "solution_closed") {
     return {
       kind: "conflict",
       current: body.current ?? null,

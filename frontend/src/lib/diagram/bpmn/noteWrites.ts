@@ -85,7 +85,9 @@ function outcomeOf({ status, body: raw }: { status: number; body: unknown }): No
   if (status === 200 || status === 201) {
     return { kind: "ok", notes: body.notes ?? [], listHash: body.listHash ?? "", note: body.note };
   }
-  if (status === 409) return { kind: "conflict", current: body.current ?? null, listHash: body.listHash ?? "" };
+  if (status === 409 && body.code !== "solution_closed") {
+    return { kind: "conflict", current: body.current ?? null, listHash: body.listHash ?? "" };
+  }
   if (status === 403 && body.code === "operator_required") throw new OperatorRequired();
   const refusal = { ...(raw as object), error: typeof body.error === "string" ? body.error : `HTTP ${status}` };
   throw new NoteRefused(status, refusal as NoteRefusal);

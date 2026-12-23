@@ -23,6 +23,7 @@ const TEXT: Record<string, string> = {
   di_missing: "An element has no layout (no shape or edge).",
   di_dangling: "The diagram refers to an id that does not exist.",
   item_budget_exceeded: "The item would no longer fit a solution role's context budget. Shorten or remove a note.",
+  solution_closed: "This solution is closed, so its notes cannot change.",
   layout_unsupported: "Auto-layout cannot lay out this file: it lays out a single process without pools or lanes.",
   import_failed: "bpmn-js could not read this file.",
 };
