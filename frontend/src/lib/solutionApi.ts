@@ -63,6 +63,9 @@ export interface HandoverCard {
   instructionHash: string;
   approvalValid: boolean;
   copyStale: boolean;
+  /** Length of the instruction and its target; absent on older servers. */
+  words?: number | null;
+  wordLimit?: number;
   /** Set while the handover is rejected; absent on older servers. */
   rejection?: HandoverRejection | null;
 }

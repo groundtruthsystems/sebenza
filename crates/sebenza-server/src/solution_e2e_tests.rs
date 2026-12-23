@@ -1053,6 +1053,11 @@ impl ConversionRunner for FileRunner {
         std::fs::write(PathBuf::from(p).join(SOLUTION_HANDOVER_REL_PATH), b)
             .map_err(|e| e.to_string())
     }
+    fn write_solution_doc(&self, p: &str, rel: &str, b: &str) -> Result<(), String> {
+        let path = PathBuf::from(p).join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(path, b).map_err(|e| e.to_string())
+    }
     fn exclude_note(&self, _p: &str) -> Result<(), String> {
         Ok(())
     }
@@ -1345,6 +1350,33 @@ async fn ts21_ts60_ts23_ts54_approve_one_defer_the_other() {
             .unwrap();
     assert_eq!(manifest["solution"]["handover_hash"], hash.as_str());
     assert_eq!(manifest["solution"]["project"], "/code/acme-billing");
+    // The approved design documents are in the worktree, byte for byte, and
+    // the manifest says where; the other project's handover is not.
+    let documents = manifest["solution"]["documents"].as_array().unwrap();
+    let paths: Vec<&str> = documents
+        .iter()
+        .map(|x| x["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            ".ai/sebenza/solution/requirements.md",
+            ".ai/sebenza/solution/solution-design.md"
+        ]
+    );
+    for x in documents {
+        let rel = x["path"].as_str().unwrap();
+        let name = rel.rsplit('/').next().unwrap();
+        let (text, stored) = d.store.read_solution_doc(&it.id, name).unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(wt.join(rel)).unwrap(), text);
+        assert_eq!(x["hash"], stored.as_str());
+    }
+    let v = it.settle(&d).await;
+    let card = handover(&v, "acme-billing");
+    assert_eq!(
+        (&card["words"], &card["wordLimit"]),
+        (&6.into(), &400.into())
+    );
 
     // TS-23: a second approve records nothing and creates no second worktree.
     let (code, v) = it

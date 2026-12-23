@@ -1,5 +1,9 @@
 ## Change Log
 
+### 2026-12-23 — Brief solution handovers that point to the design, and no more cut replies
+
+A solution design that held a Mermaid block often failed with "EOF while parsing a string": the reply was complete, but Sebenza stopped reading it at the first code fence inside the document. Replies are now read to the end of their JSON, and one that really ends early is reported as cut off. Approving a handover now also copies the approved requirements and design documents into the worktree at `.ai/sebenza/solution/` (owner-only, kept out of git, listed with their hashes in `inbox-notes.json`), and the project reviewer's snapshot includes them and the handover, which it previously missed. Handovers aim for 400 words and point to those documents instead of repeating them; the review card shows the length and warns when it is over. Existing worktrees and drafted handovers are unchanged: draft again to get the short form.
+
 ### 2026-12-23 — A shared space for UML and BPMN diagrams (shared_diagram_space_20261223)
 
 Diagrams can now be made and kept outside any inbox item: a Diagrams page at `/inbox/diagrams` lists, searches, previews, creates, edits, duplicates and deletes UML and BPMN diagrams, stored one JSON file each in `~/.ai/sebenza/diagrams/` (at most 500, 128 KiB each), and **Import diagram** and **Save to shared** copy them into and out of any item or solution as independent copies. `sebenza-cli diagrams` does the same from the command line; reads need no token, saving and deleting need the operator, and importing is an ordinary note write that agents may make. The UML and BPMN canvases are the ones notes use, and every save is validated and scanned as a note is. Adding a note to a solution closed in another tab now says that it is closed, where before it said that the notes had changed.

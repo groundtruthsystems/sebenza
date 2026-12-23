@@ -200,12 +200,15 @@ class NotesAndAcceptanceCriteria(unittest.TestCase):
 
     def test_ts55_setup_git_ignores_the_inbox_files(self):
         text = self.skill("sebenza-setup")
-        for name in ("inbox-notes.json", "inbox-note.md", "inbox-origin.json"):
+        for name in ("inbox-notes.json", "inbox-note.md", "inbox-origin.json",
+                     "solution-handover.md", "solution/"):
             self.assertIn(f".ai/sebenza/{name}", text)
         with open(os.path.join(os.path.dirname(PLUGIN), ".gitignore")) as fh:
             ignore = fh.read()
         self.assertIn(".ai/sebenza/inbox-notes.json", ignore)
         self.assertIn(".ai/sebenza/inbox-note.md", ignore)
+        self.assertIn(".ai/sebenza/solution-handover.md", ignore)
+        self.assertIn(".ai/sebenza/solution/", ignore)
 
     def test_ts55_frontmatter_and_json_hygiene(self):
         for d in os.listdir(SKILLS):

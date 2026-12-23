@@ -135,6 +135,47 @@ pub fn build(worktree: &Path, dest: &Path) -> Result<Vec<String>, String> {
     Ok(copied)
 }
 
+/// [`build`], plus the approved handover and design documents the daemon
+/// wrote into the worktree. They are git-excluded, so the file list never
+/// names them, yet a project review is judged against them.
+pub fn build_for_review(worktree: &Path, dest: &Path) -> Result<Vec<String>, String> {
+    use common::services::inbox_convert::{SOLUTION_DOCS_REL_DIR, SOLUTION_HANDOVER_REL_PATH};
+    let mut copied = build(worktree, dest)?;
+    let mut brief = vec![SOLUTION_HANDOVER_REL_PATH.to_string()];
+    let docs = worktree.join(SOLUTION_DOCS_REL_DIR.trim_end_matches('/'));
+    // A linked directory could lead out of the worktree.
+    if std::fs::symlink_metadata(&docs).is_ok_and(|m| m.is_dir()) {
+        for e in std::fs::read_dir(&docs)
+            .map_err(|e| e.to_string())?
+            .flatten()
+        {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.ends_with(".md") {
+                brief.push(format!("{SOLUTION_DOCS_REL_DIR}{name}"));
+            }
+        }
+    }
+    brief.retain(|rel| {
+        !copied.contains(rel)
+            && !excluded(rel)
+            && std::fs::symlink_metadata(worktree.join(rel)).is_ok_and(|m| m.is_file())
+    });
+    if brief.is_empty() {
+        return Ok(copied);
+    }
+    make_writable(dest).map_err(|e| e.to_string())?;
+    for rel in brief {
+        let to = dest.join(&rel);
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::copy(worktree.join(&rel), &to).map_err(|e| format!("{rel}: {e}"))?;
+        copied.push(rel);
+    }
+    make_read_only(dest);
+    Ok(copied)
+}
+
 fn set_mode(p: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode));
@@ -254,6 +295,46 @@ mod tests {
         );
         remove(&dest);
         assert!(!dest.exists());
+    }
+
+    // The daemon's handover and design documents are git-excluded, so only
+    // the project review's snapshot adds them; notes and links stay out.
+    #[test]
+    fn a_review_snapshot_holds_the_excluded_handover_and_design() {
+        let wt = repo();
+        let docs = wt.join(".ai/sebenza/solution");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(wt.join(".git/info/exclude"), ".ai/sebenza/\n").unwrap();
+        std::fs::write(wt.join(".ai/sebenza/solution-handover.md"), "do x").unwrap();
+        std::fs::write(wt.join(".ai/sebenza/inbox-note.md"), "note").unwrap();
+        std::fs::write(docs.join("solution-design.md"), "design").unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", docs.join("link.md")).unwrap();
+        let dest = wt.with_extension("snap3");
+        assert!(
+            !build(&wt, &dest)
+                .unwrap()
+                .iter()
+                .any(|p| p.starts_with(".ai"))
+        );
+        let mut copied = build_for_review(&wt, &dest).unwrap();
+        copied.retain(|p| p.starts_with(".ai"));
+        copied.sort();
+        assert_eq!(
+            copied,
+            [
+                ".ai/sebenza/solution-handover.md",
+                ".ai/sebenza/solution/solution-design.md"
+            ]
+        );
+        assert_eq!(
+            std::fs::read_to_string(dest.join(".ai/sebenza/solution/solution-design.md")).unwrap(),
+            "design"
+        );
+        assert!(
+            std::fs::write(dest.join("evil"), "x").is_err(),
+            "read-only again"
+        );
+        remove(&dest);
     }
 
     #[test]

@@ -578,7 +578,10 @@ takes a brief through design and review before any worktree exists. It opens on 
   through the coordinator or by editing the design and pressing *Resolve*. Codex is
   auto-accepted for these rounds, so a review does not stop to ask you to allow it. You then
   review each affected project's handover instruction, and **approve** (one worktree, with
-  the approved text as `.ai/sebenza/solution-handover.md`) or **defer** each project. Any
+  the approved text as `.ai/sebenza/solution-handover.md` and the approved requirements and
+  design documents in `.ai/sebenza/solution/`) or **defer** each project. A handover aims for
+  400 words and points to those documents; the card shows its length and warns when it is
+  longer, but nothing is cut. Any
   later edit voids an approval.
 - **Graph** — the item's worktrees, tracks and tasks, as before.
 

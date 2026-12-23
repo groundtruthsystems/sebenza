@@ -334,6 +334,18 @@ pub trait ConversionRunner {
         Err("this runner cannot write a solution handover".to_string())
     }
 
+    /// Write one approved solution document at `rel` (under
+    /// [`SOLUTION_DOCS_REL_DIR`]), byte for byte. Like the handover, a runner
+    /// that cannot must say so.
+    fn write_solution_doc(
+        &self,
+        _worktree_path: &str,
+        _rel: &str,
+        _body: &str,
+    ) -> Result<(), String> {
+        Err("this runner cannot write the solution documents".to_string())
+    }
+
     /// Keep the note out of `git status`, for this worktree only.
     fn exclude_note(&self, worktree_path: &str) -> Result<(), String>;
 
@@ -375,15 +387,38 @@ pub const NOTES_MANIFEST_SCHEMA: &str = "sebenza-inbox-notes-v1";
 ///
 /// Excluding only the note is not enough: git reports an untracked *directory*
 /// whole, so one un-excluded sibling puts `.ai/` back in `git status`.
-pub const WRITTEN_REL_PATHS: [&str; 4] = [
+pub const WRITTEN_REL_PATHS: [&str; 5] = [
     NOTE_REL_PATH,
     ORIGIN_REL_PATH,
     NOTES_MANIFEST_REL_PATH,
     SOLUTION_HANDOVER_REL_PATH,
+    SOLUTION_DOCS_REL_DIR,
 ];
 
 /// Where an approved solution handover lands in its worktree (FR-20).
 pub const SOLUTION_HANDOVER_REL_PATH: &str = ".ai/sebenza/solution-handover.md";
+
+/// Where the approved solution documents (requirements, design and any
+/// architecture documents) land in its worktree.
+pub const SOLUTION_DOCS_REL_DIR: &str = ".ai/sebenza/solution/";
+
+/// The most words a drafted handover should take. Over it the review card
+/// warns; nothing is cut or refused.
+pub const HANDOVER_WORD_LIMIT: usize = 400;
+
+/// One solution document as the design was approved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SolutionDoc {
+    /// Its name in the item, e.g. `solution-design.md`.
+    pub name: String,
+    pub hash: String,
+    pub text: String,
+}
+
+/// The worktree path of the solution document `name`.
+pub fn solution_doc_rel_path(name: &str) -> String {
+    format!("{SOLUTION_DOCS_REL_DIR}{name}")
+}
 
 /// One approved project handover: the exact approved bytes and the hashes
 /// they were approved under, stamped into `inbox-notes.json`.
@@ -393,6 +428,8 @@ pub struct SolutionHandover {
     pub design_hash: String,
     pub instruction_hash: String,
     pub text: String,
+    /// The approved design documents the handover points into.
+    pub documents: Vec<SolutionDoc>,
 }
 
 /// Run one wave of conversions.
@@ -455,6 +492,10 @@ fn run_one<R: ConversionRunner>(
                 "design_hash": h.design_hash,
                 "handover_hash": h.instruction_hash,
                 "handover_path": SOLUTION_HANDOVER_REL_PATH,
+                "documents": h.documents.iter().map(|d| serde_json::json!({
+                    "path": solution_doc_rel_path(&d.name),
+                    "hash": d.hash,
+                })).collect::<Vec<_>>(),
             });
             serde_json::to_string_pretty(&v).unwrap_or_else(|_| "{}".to_string())
         }
@@ -503,10 +544,17 @@ fn run_one<R: ConversionRunner>(
         // Same rule as the note: an agent must not start without its notes.
         return fail(e);
     }
-    if let Some(h) = handover
-        && let Err(e) = runner.write_handover(&worktree_path, &h.text)
-    {
-        return fail(e);
+    if let Some(h) = handover {
+        if let Err(e) = runner.write_handover(&worktree_path, &h.text) {
+            return fail(e);
+        }
+        // The handover points into these, so it is not enough on its own.
+        for d in &h.documents {
+            let rel = solution_doc_rel_path(&d.name);
+            if let Err(e) = runner.write_solution_doc(&worktree_path, &rel, &d.text) {
+                return fail(format!("{rel}: {e}"));
+            }
+        }
     }
     if let Err(e) = runner.exclude_note(&worktree_path) {
         // Refusing here is deliberate: a note git can see is the leak the
@@ -780,6 +828,7 @@ mod tests {
             design_hash: "d".into(),
             instruction_hash: "i".into(),
             text: "do x".into(),
+            documents: Vec::new(),
         };
         let out = run_handover_conversion(&runner, &item, &target("/code/acme", "x"), &h);
         assert!(!out.is_created());
@@ -801,6 +850,64 @@ mod tests {
             WRITTEN_REL_PATHS.contains(&SOLUTION_HANDOVER_REL_PATH),
             "git-excluded"
         );
+    }
+
+    // The handover points into the design documents, so an agent is never
+    // started without them either.
+    #[test]
+    fn a_handover_conversion_needs_its_design_documents_written() {
+        struct NoDocs(RefCell<bool>);
+        impl ConversionRunner for NoDocs {
+            fn create_worktree(&self, _t: &ConversionTarget) -> Result<String, String> {
+                Ok("/wt/x".into())
+            }
+            fn write_note(&self, _p: &str, _b: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn write_handover(&self, _p: &str, _b: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn exclude_note(&self, _p: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn record_origin(&self, _p: &str, _d: &str) -> Result<(), String> {
+                Ok(())
+            }
+            fn send_prompt(&self, _t: &ConversionTarget, _p: &str) -> Result<(), String> {
+                *self.0.borrow_mut() = true;
+                Ok(())
+            }
+            fn now(&self) -> String {
+                "t".into()
+            }
+        }
+        let runner = NoDocs(RefCell::new(false));
+        let notes = [InboxNote::default_with("brief")];
+        let item = ConversionItem {
+            draft_id: "01ITEM",
+            title: "t",
+            notes: &notes,
+        };
+        let h = SolutionHandover {
+            project: "/code/acme".into(),
+            design_hash: "d".into(),
+            instruction_hash: "i".into(),
+            text: "do x".into(),
+            documents: vec![SolutionDoc {
+                name: "solution-design.md".into(),
+                hash: "h".into(),
+                text: "design".into(),
+            }],
+        };
+        let out = run_handover_conversion(&runner, &item, &target("/code/acme", "x"), &h);
+        assert!(!out.is_created());
+        let error = out.error.unwrap();
+        assert!(
+            error.contains(".ai/sebenza/solution/solution-design.md"),
+            "{error}"
+        );
+        assert!(!*runner.0.borrow(), "never prompted");
+        assert!(WRITTEN_REL_PATHS.contains(&SOLUTION_DOCS_REL_DIR));
     }
 
     // --- run_conversion ---------------------------------------------------
@@ -1119,7 +1226,8 @@ mod tests {
         assert!(WRITTEN_REL_PATHS.contains(&ORIGIN_REL_PATH));
         assert!(WRITTEN_REL_PATHS.contains(&NOTES_MANIFEST_REL_PATH));
         assert!(WRITTEN_REL_PATHS.contains(&SOLUTION_HANDOVER_REL_PATH));
-        assert_eq!(WRITTEN_REL_PATHS.len(), 4);
+        assert!(WRITTEN_REL_PATHS.contains(&SOLUTION_DOCS_REL_DIR));
+        assert_eq!(WRITTEN_REL_PATHS.len(), 5);
         for path in WRITTEN_REL_PATHS {
             assert!(
                 path.starts_with(".ai/sebenza/"),

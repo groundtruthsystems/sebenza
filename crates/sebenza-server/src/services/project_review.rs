@@ -558,7 +558,7 @@ impl ProjectReviewService {
             Ok(f) => f,
             Err(e) => return fail(job, "snapshot", e),
         };
-        if let Err(e) = review_snapshot::build(worktree, &snap) {
+        if let Err(e) = review_snapshot::build_for_review(worktree, &snap) {
             return fail(job, "snapshot", e);
         }
         let snap_before = review_snapshot::tree_fingerprint(&snap);

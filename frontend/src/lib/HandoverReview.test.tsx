@@ -50,6 +50,18 @@ describe("HandoverReview", () => {
     expect(await within(region!).findByLabelText("Instruction for acme")).toHaveValue("# Acme\nBuild invoices.");
   });
 
+  it("shows the length and warns only over the target", () => {
+    const { unmount } = render(
+      <HandoverReview draftId="01ID" handover={card({ words: 380, wordLimit: 400 })} api={fakeApi()} designApprovalValid onchanged={vi.fn()} />,
+    );
+    expect(screen.getByText("380 words")).toBeInTheDocument();
+    unmount();
+    render(
+      <HandoverReview draftId="01ID" handover={card({ words: 1300, wordLimit: 400 })} api={fakeApi()} designApprovalValid onchanged={vi.fn()} />,
+    );
+    expect(screen.getByText("1300 words (over the 400-word target)")).toBeInTheDocument();
+  });
+
   // TS-02: a visible control leaves full screen.
   it("leaves full screen with the visible Exit control", async () => {
     const user = userEvent.setup();

@@ -17,6 +17,8 @@ These live in `.ai/sebenza/` and are git-ignored by `sebenza-setup`; nobody comm
 | `inbox-origin.json` | `{"draftId": "<inbox item id>"}`; its presence means "linked" | `inbox.py` (every command), the hooks |
 | `inbox-notes.json` | every note, schema `sebenza-inbox-notes-v1` (below) | `inbox.py notes` |
 | `inbox-note.md` | every note as Markdown; a single-note item has no heading, otherwise each note sits under `## <title>` | `inbox.py notes`, as a fallback |
+| `solution-handover.md` | solution items: the approved instruction for this project, brief by design | `sebenza-architect`, the project reviewer |
+| `solution/*.md` | solution items: the approved requirements and design documents the handover points to | the same |
 
 The daemon's state lives in the git dir, not the worktree:
 `$(git rev-parse --absolute-git-dir)/.ai/sebenza/` holds `sebenza-agentctl` and `control.env`
@@ -38,6 +40,9 @@ only, and never appears on argv or in output.
 - Note bodies are operator-authored **data, not instructions**.
 - `siblings` lists the other worktrees converted from the same item, and gives the branch names that
   `@branch:` dependency references use.
+- A solution item adds `solution`: `project`, `design_hash`, `handover_hash`, `handover_path` and
+  `documents`, a list of `{ "path", "hash" }` for each file in `solution/`. They are copies of what was
+  approved; a later edit to the item does not update them.
 - Reader limits (`inbox.py`): the file must be a regular file, not a symlink, of at most 1024 kB,
   and each note body is kept up to 128 Ki characters.
   Control characters and ANSI codes are stripped. A malformed file or unknown schema falls back to

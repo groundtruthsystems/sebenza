@@ -111,6 +111,10 @@ impl ConversionRunner for ServerConversionRunner {
         )
     }
 
+    fn write_solution_doc(&self, worktree_path: &str, rel: &str, body: &str) -> Result<(), String> {
+        write_private(worktree_path, rel, body)
+    }
+
     fn exclude_note(&self, worktree_path: &str) -> Result<(), String> {
         // `info/exclude`, not `.gitignore`: .gitignore is tracked, so writing
         // to it would dirty every converted worktree and invite a conflict on
@@ -236,7 +240,9 @@ mod tests {
 
         write_private(&wt, NOTE_REL_PATH, "# notes").unwrap();
         write_private(&wt, NOTES_MANIFEST_REL_PATH, "{}").unwrap();
-        for rel in [NOTE_REL_PATH, NOTES_MANIFEST_REL_PATH] {
+        let design = common::services::inbox_convert::solution_doc_rel_path("solution-design.md");
+        write_private(&wt, &design, "# design").unwrap();
+        for rel in [NOTE_REL_PATH, NOTES_MANIFEST_REL_PATH, &design] {
             let meta = std::fs::metadata(dir.join(rel)).unwrap();
             assert_eq!(meta.permissions().mode() & 0o777, 0o600, "{rel}");
         }

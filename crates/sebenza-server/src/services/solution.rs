@@ -41,7 +41,10 @@ use common::domain::solution::{
 };
 use common::services::brief::{FixedParts, render_brief};
 use common::services::content_scan::scan_hits;
-use common::services::inbox_convert::{ConversionOutcome, ConversionTarget, SolutionHandover};
+use common::services::inbox_convert::{
+    ConversionOutcome, ConversionTarget, HANDOVER_WORD_LIMIT, SolutionDoc, SolutionHandover,
+    solution_doc_rel_path,
+};
 use common::services::inbox_service::InboxServiceError;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -1546,10 +1549,20 @@ impl SolutionService {
             .iter()
             .map(|h| {
                 let was_converted = converted.contains(&h.project);
+                let slug = self.slug_for(&h.project);
+                let words = self
+                    .inbox
+                    .store()
+                    .read_solution_doc(id, &format!("handover/{slug}.md"))
+                    .ok()
+                    .flatten()
+                    .map(|(text, _)| text.split_whitespace().count());
                 serde_json::json!({
                     "project": h.project,
-                    "slug": self.slug_for(&h.project),
+                    "slug": slug,
                     "status": h.status,
+                    "words": words,
+                    "wordLimit": HANDOVER_WORD_LIMIT,
                     "instructionHash": h.instruction_hash,
                     "approvalValid": state.handover_approval_valid(&h.project, &h.instruction_hash),
                     // R-D4: the worktree's copy no longer matches the inbox.
@@ -1768,10 +1781,16 @@ impl SolutionService {
         let slug = project_slug(&project.name);
         let name = format!("handover/{slug}.md");
         let prompt = format!(
-            "{}MODE: handover-{slug}\n{}{}\nHandover mode: write {name} for project {} ({}).",
+            "{}MODE: handover-{slug}\n{}{}\nDesign documents in the project's worktree:\n{}\n\n\
+             Handover mode: write {name} for project {} ({}), in at most {HANDOVER_WORD_LIMIT} words. \
+             Point to these files by path and heading instead of repeating them.",
             briefs::header(Role::SolutionsArchitect, None),
             self.notes_block(id).unwrap_or_default(),
             self.briefs.docs_block(id).unwrap_or_default(),
+            docs.keys()
+                .map(|n| format!("- {}", solution_doc_rel_path(n)))
+                .collect::<Vec<_>>()
+                .join("\n"),
             project.name,
             project.path,
         );
@@ -1974,6 +1993,22 @@ impl SolutionService {
                     "the instruction changed since it was shown; reload and approve again".into(),
                 ));
             }
+            // The bytes behind the approved hashes, for the worktree.
+            let mut documents = Vec::with_capacity(docs.len());
+            for (name, hash) in &docs {
+                match store.read_solution_doc(id, name)? {
+                    Some((text, now)) if now == *hash => documents.push(SolutionDoc {
+                        name: name.clone(),
+                        hash: now,
+                        text,
+                    }),
+                    _ => {
+                        return Err(SolutionError::ApprovalRequired(format!(
+                            "{name} changed since the design was approved; approve it again"
+                        )));
+                    }
+                }
+            }
             let design = design_hash(&docs);
             // Already approved as it stands but not converted: an earlier
             // conversion failed. Retry it instead of silently doing nothing.
@@ -2010,7 +2045,7 @@ impl SolutionService {
                 branch: h.branch.clone(),
                 base_branch: h.base.clone(),
                 agent_id: Some(work.agent.clone()),
-                prompt: "Implement the approved solution handover in .ai/sebenza/solution-handover.md. It is the operator-approved instruction for this project.".into(),
+                prompt: "Implement the approved solution handover in .ai/sebenza/solution-handover.md. It is the operator-approved instruction for this project. The approved requirements and solution design it refers to are in .ai/sebenza/solution/.".into(),
                 system_instruction: None,
                 architect_first: None,
             };
@@ -2019,6 +2054,7 @@ impl SolutionService {
                 design_hash: design,
                 instruction_hash: current,
                 text,
+                documents,
             };
             Ok((target, handover, appended))
         })?;

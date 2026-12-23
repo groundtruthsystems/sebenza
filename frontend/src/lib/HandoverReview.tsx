@@ -220,10 +220,16 @@ export default function HandoverReview({
     </button>
   );
 
+  const tooLong = h.words != null && h.wordLimit != null && h.words > h.wordLimit;
   const status = (
     <>
       <span className="font-semibold">{h.slug}</span>
       <span>{h.status}</span>
+      {h.words != null && (
+        <span className={tooLong ? "text-warning" : "text-muted"}>
+          {h.words} words{tooLong && ` (over the ${h.wordLimit}-word target)`}
+        </span>
+      )}
       {h.copyStale && <span className="text-warning">worktree copy is stale</span>}
       {h.rejection && (
         <span className="text-danger">

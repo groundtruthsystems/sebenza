@@ -62,6 +62,18 @@ class ArchitectOrder(unittest.TestCase):
         self.assertIn("approval --track", review)
 
 
+class BriefHandover(unittest.TestCase):
+    """The handover is brief and points into the design files in the worktree."""
+
+    def test_the_handover_has_a_limit_and_points_to_the_design(self):
+        mode = section(read("agents", "solutions-architect.md"), "Handover mode")
+        self.assertIn("within 400 words", mode)
+        self.assertIn(".ai/sebenza/solution/solution-design.md", mode)
+        for reader in (read("agents", "project-reviewer.md"),
+                       read("skills", "sebenza-architect", "SKILL.md")):
+            self.assertIn("`.ai/sebenza/solution/`", reader)
+
+
 class ImplementWaitsForApproval(unittest.TestCase):
     """TS-29 (doc half): the implement skill refuses until approval."""
 
