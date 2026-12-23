@@ -43,14 +43,15 @@
           "id": "phase-1-task-4",
           "name": "Execute TS-44 for the Rust moves",
           "description": "Run the existing Rust suites and confirm no existing test file was edited.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/",
             "crates/sebenza-server/src/"
           ],
           "test_scenarios": [
             "TS-44"
-          ]
+          ],
+          "commit_sha": "59c26cc"
         },
         {
           "id": "phase-1-task-5",
