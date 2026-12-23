@@ -269,6 +269,7 @@ dialog textarea:focus {
 }
 .diagram-canvas .react-flow__node:hover .diagram-handle,
 .diagram-canvas .react-flow__node.selected .diagram-handle { opacity: 0.8; }
+.diagram-canvas .react-flow__node .diagram-handle:not(.connectable) { opacity: 0; }
 .diagram-edge-label,
 .diagram-edge-card {
   position: absolute;
