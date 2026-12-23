@@ -2383,6 +2383,43 @@ mod proposal_pipeline_tests {
         assert_eq!(versions[0].note_hash, t.hash());
     }
 
+    // A confirmed UML proposal is stored as a `uml` note, byte for byte, and
+    // a later proposal can replace it.
+    #[tokio::test]
+    async fn a_uml_proposal_becomes_a_uml_note() {
+        let d = Daemon::start().await;
+        let id = solution_item(&d).await;
+        let body = "flowchart TB\n  %% sebenza:kind activity\n  %% sebenza:format 1\n  a1(\"«action» Greet\")";
+        propose(
+            &d,
+            &id,
+            "t1",
+            json!([{"note_id": null, "type": "uml", "title": "Intake", "body": body}]),
+            json!({}),
+        );
+        let (code, v) = apply(&d, &id, "t1", 0, json!({})).await;
+        assert_eq!(code, 200, "{v}");
+        let nid = v["noteId"].as_str().unwrap().to_string();
+        let find = || {
+            let (notes, _) = d.state.inbox.notes(&id).unwrap();
+            notes.into_iter().find(|n| n.id == nid).unwrap()
+        };
+        let stored = find();
+        assert_eq!((stored.note_type.as_str(), stored.body.trim_end()), ("uml", body));
+
+        let changed = body.replace("Greet", "Welcome");
+        propose(
+            &d,
+            &id,
+            "t2",
+            json!([{"note_id": nid, "type": "uml", "title": "Intake", "body": changed}]),
+            json!({ nid.clone(): stored.hash() }),
+        );
+        let (code, v) = apply(&d, &id, "t2", 0, json!({})).await;
+        assert_eq!(code, 200, "{v}");
+        assert_eq!(find().body.trim_end(), changed);
+    }
+
     // TS-36 (proposal part): a proposal whose title or body hits the scan is
     // refused with `sensitive_content`, category and location, never the
     // text; the operator token and a confirm flag do not change that.
