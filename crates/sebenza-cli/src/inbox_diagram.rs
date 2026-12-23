@@ -12,6 +12,7 @@ use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow};
+use common::domain::note_codec::{DIAGRAM_NOTE_TYPE, is_diagram, is_uml};
 use serde_json::{Value, json};
 
 use crate::http::{ApiFailure, Http};
@@ -31,10 +32,13 @@ pub enum DiagramCommand {
         file: String,
         note: Option<String>,
         title: Option<String>,
+        /// The type for a new note, `diagram` (BPMN) by default; a replaced
+        /// diagram note keeps its own.
+        note_type: Option<String>,
         /// After a `sensitive_content` refusal, resend confirmed.
         confirm_sensitive: bool,
     },
-    /// Print a note's XML: the latest, or `--version n`.
+    /// Print a note's text (BPMN or UML): the latest, or `--version n`.
     Get {
         id: String,
         note: String,
@@ -86,11 +90,12 @@ pub fn usage() -> &'static str {
     "  sebenza-cli inbox diagram validate <id> <file> [--replaces <note-id>]
                                                  Dry-run a BPMN file; stores nothing
   sebenza-cli inbox diagram put <id> <file> [--note <note-id>] [--title T]
-      [--confirm-sensitive]                      Save a file as a new diagram note, or over
-                                                 --note; --confirm-sensitive resends after
+      [--type uml|diagram] [--confirm-sensitive] Save a file as a new diagram note (BPMN
+                                                 unless --type uml), or over --note, which
+                                                 keeps its type; --confirm-sensitive resends after
                                                  a sensitive-content refusal (operator)
   sebenza-cli inbox diagram get <id> <note-id> [--version N] [--generation G]
-                                                 Print the note's XML; --version needs the
+                                                 Print the note's text; --version needs the
                                                  operator (`sebenza-cli login`)
   sebenza-cli inbox diagram versions <id> <note-id> [--generation G] [--json]
                                                  List the note's earlier versions"
@@ -100,6 +105,7 @@ const VALUE_OPTIONS: &[&str] = &[
     "--replaces",
     "--note",
     "--title",
+    "--type",
     "--version",
     "--generation",
 ];
@@ -126,6 +132,7 @@ pub fn parse(args: &[String]) -> Result<DiagramCommand> {
             file: need(1, "diagram file")?,
             note: value(rest, "--note")?,
             title: value(rest, "--title")?,
+            note_type: diagram_type(rest)?,
             confirm_sensitive: rest.iter().any(|a| a == "--confirm-sensitive"),
         }),
         "get" => Ok(DiagramCommand::Get {
@@ -171,6 +178,19 @@ fn value(args: &[String], name: &str) -> Result<Option<String>> {
     }
 }
 
+/// `--type`: one of the diagram note types.
+fn diagram_type(args: &[String]) -> Result<Option<String>> {
+    match value(args, "--type")? {
+        Some(t) if !is_diagram_type(&t) => Err(anyhow!("--type must be uml or diagram, not {t:?}")),
+        other => Ok(other),
+    }
+}
+
+/// The note types these commands read and write: BPMN and UML diagrams.
+fn is_diagram_type(note_type: &str) -> bool {
+    is_diagram(note_type) || is_uml(note_type)
+}
+
 fn number(args: &[String], name: &str) -> Result<Option<u32>> {
     value(args, name)?
         .map(|v| {
@@ -198,6 +218,7 @@ pub async fn run(
             file,
             note,
             title,
+            note_type,
             confirm_sensitive,
         } => {
             let put = PutArgs {
@@ -205,6 +226,7 @@ pub async fn run(
                 file,
                 note,
                 title,
+                note_type,
                 confirm_sensitive,
             };
             put_diagram(http, tokens, &put, out, err).await
@@ -245,7 +267,7 @@ pub async fn execute(
 
 /// The file's text: unreadable or non-UTF-8 files are refused here,
 /// before anything is sent.
-fn read_xml(file: &str) -> Result<String> {
+fn read_text(file: &str) -> Result<String> {
     let bytes = std::fs::read(file).with_context(|| format!("cannot read {file}"))?;
     String::from_utf8(bytes).map_err(|_| anyhow!("{file} is not UTF-8 text"))
 }
@@ -258,7 +280,7 @@ async fn validate(
     replaces: Option<String>,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let xml = read_xml(file)?;
+    let xml = read_text(file)?;
     let token = tokens.control()?;
     let mut body = json!({ "xml": xml });
     if let Some(note) = replaces {
@@ -274,6 +296,7 @@ struct PutArgs {
     file: String,
     note: Option<String>,
     title: Option<String>,
+    note_type: Option<String>,
     confirm_sensitive: bool,
 }
 
@@ -284,10 +307,10 @@ async fn put_diagram(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<()> {
-    let xml = read_xml(&put.file)?;
+    let text = read_text(&put.file)?;
     let control = tokens.control()?;
     let notes = http.note_list(&put.id).await?;
-    let body = put_body(&notes, put, &xml)?;
+    let body = put_body(&notes, put, &text)?;
     let saved = match send_put(http, put, &body, &control).await {
         Err(e) if put.confirm_sensitive && is_sensitive(&e) => {
             writeln!(
@@ -311,21 +334,40 @@ async fn put_diagram(
 
 /// The add or replace request: the list hash for a new note, the note's own
 /// hash for a replace, so a concurrent change is a 409.
-fn put_body(notes: &Value, put: &PutArgs, xml: &str) -> Result<Value> {
-    let mut body = json!({ "type": "diagram", "body": xml });
+fn put_body(notes: &Value, put: &PutArgs, text: &str) -> Result<Value> {
+    let mut body = json!({ "body": text });
+    let asked = put.note_type.as_deref();
     match &put.note {
         Some(nid) => {
-            body["expectedHash"] = find_note(notes, nid, &put.id)?["hash"].clone();
+            let note = find_note(notes, nid, &put.id)?;
+            body["type"] = Value::String(replaced_type(note, nid, asked)?);
+            body["expectedHash"] = note["hash"].clone();
             if let Some(title) = &put.title {
                 body["title"] = Value::String(title.clone());
             }
         }
         None => {
+            body["type"] = Value::String(asked.unwrap_or(DIAGRAM_NOTE_TYPE).to_string());
             body["expectedListHash"] = notes["listHash"].clone();
             body["title"] = Value::String(put.title.clone().unwrap_or_else(|| stem(&put.file)));
         }
     }
     Ok(body)
+}
+
+/// The type a replaced note is saved as: a diagram note keeps its own, and
+/// any other note becomes the asked type, BPMN by default.
+fn replaced_type(note: &Value, nid: &str, asked: Option<&str>) -> Result<String> {
+    let current = note["type"].as_str().unwrap_or("");
+    if !is_diagram_type(current) {
+        return Ok(asked.unwrap_or(DIAGRAM_NOTE_TYPE).to_string());
+    }
+    match asked {
+        Some(t) if t != current => Err(anyhow!(
+            "{nid} is a {current} note and keeps that type; drop --type"
+        )),
+        _ => Ok(current.to_string()),
+    }
 }
 
 fn stem(file: &str) -> String {
@@ -358,8 +400,8 @@ async fn get(
     generation: Option<u32>,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let xml = match version {
-        None => latest_xml(http, id, nid, generation).await?,
+    let text = match version {
+        None => latest_text(http, id, nid, generation).await?,
         Some(n) => {
             let token = tokens.operator_or_control()?;
             let v = http.note_version(id, nid, n, generation, &token).await?;
@@ -369,19 +411,19 @@ async fn get(
                 .to_string()
         }
     };
-    out.write_all(xml.as_bytes())?;
+    out.write_all(text.as_bytes())?;
     Ok(())
 }
 
-/// The live note's XML. A generation names history, so it needs a version.
-async fn latest_xml(http: &Http, id: &str, nid: &str, generation: Option<u32>) -> Result<String> {
+/// The live note's text. A generation names history, so it needs a version.
+async fn latest_text(http: &Http, id: &str, nid: &str, generation: Option<u32>) -> Result<String> {
     if generation.is_some() {
         return Err(anyhow!("--generation needs --version"));
     }
     let notes = http.note_list(id).await?;
     let note = find_note(&notes, nid, id)?;
     let kind = note["type"].as_str().unwrap_or("");
-    if kind != "diagram" {
+    if !is_diagram_type(kind) {
         return Err(anyhow!("note {nid} is a {kind} note, not a diagram"));
     }
     Ok(note["body"].as_str().unwrap_or("").to_string())

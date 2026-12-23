@@ -113,6 +113,7 @@ fn ts39_each_subcommand_parses_with_its_options() {
             file: "f.bpmn".into(),
             note: Some("n2".into()),
             title: Some("Claims flow".into()),
+            note_type: None,
             confirm_sensitive: true,
         }
     );
