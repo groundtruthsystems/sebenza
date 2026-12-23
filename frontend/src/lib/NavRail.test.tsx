@@ -69,7 +69,14 @@ describe("NavRail", () => {
     const labels = [...document.querySelectorAll(".nav-rail-btn")].map((b) =>
       b.getAttribute("aria-label"),
     );
-    expect(labels).toEqual(["Inbox", "Worktrees", "Archived solutions", "Registry"]);
+    expect(labels).toEqual(["Inbox", "Worktrees", "Archived solutions", "Diagrams", "Registry"]);
+  });
+
+  it("links to the shared diagrams and marks them when open", () => {
+    render(<NavRail active="diagrams" projectBase="/demo" />);
+    expect(screen.getByLabelText("Diagrams")).toHaveAttribute("href", "/inbox/diagrams");
+    expect(screen.getByLabelText("Diagrams")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByLabelText("Inbox")).not.toHaveAttribute("aria-current");
   });
 
   // UC-01 / TS-06 / TS-08: accepted solutions sit under Worktrees, one

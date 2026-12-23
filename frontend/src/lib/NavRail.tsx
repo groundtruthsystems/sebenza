@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import { fetchInboxSummary } from "./api";
 import { fetchSolutions, type SolutionSummary } from "./solutionApi";
 
-export type NavDestination = "inbox" | "worktrees" | "registry" | "solutions";
+export type NavDestination = "inbox" | "worktrees" | "registry" | "solutions" | "diagrams";
 
 /** How often the rail re-reads the active solutions. */
 export const SOLUTIONS_POLL_MS = 15_000;
@@ -136,6 +136,15 @@ function Icon({ name }: { name: NavDestination }) {
           <path d="m15 16 2 2 4-4" />
         </svg>
       );
+    case "diagrams":
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="7" height="5" rx="1" />
+          <rect x="14" y="4" width="7" height="5" rx="1" />
+          <rect x="8.5" y="15" width="7" height="5" rx="1" />
+          <path d="M6.5 9v3h11V9M12 12v3" />
+        </svg>
+      );
     case "registry":
       return (
         <svg {...common}>
@@ -151,6 +160,7 @@ const LABELS: Record<NavDestination, string> = {
   worktrees: "Worktrees",
   registry: "Registry",
   solutions: "Archived solutions",
+  diagrams: "Diagrams",
 };
 
 export default function NavRail({
@@ -263,6 +273,15 @@ export default function NavRail({
           <Icon name="solutions" />
         </a>
       </div>
+      <a
+        href="/inbox/diagrams"
+        className={cls("diagrams")}
+        title={LABELS.diagrams}
+        aria-label={LABELS.diagrams}
+        aria-current={active === "diagrams" ? "page" : undefined}
+      >
+        <Icon name="diagrams" />
+      </a>
       <div className="nav-rail-spacer" />
       <a
         href="/registry"

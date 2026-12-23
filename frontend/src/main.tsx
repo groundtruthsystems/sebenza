@@ -5,6 +5,7 @@ import EmptyProjects from "./lib/EmptyProjects";
 import RegistryView from "./lib/RegistryView";
 import InboxView from "./lib/InboxView";
 import SolutionsPage from "./lib/SolutionWorkspace";
+import SharedDiagramsPage from "./lib/diagram/shared/SharedDiagramsPage";
 import { ensureProjectPrefix } from "./lib/api";
 import { applyTheme } from "./lib/utils";
 import { loadSavedTheme } from "./lib/utils";
@@ -21,6 +22,8 @@ async function start(): Promise<void> {
   if (status === "registry") root.render(<RegistryView />);
   else if (status === "inbox" && window.location.pathname.startsWith("/inbox/solutions"))
     root.render(<SolutionsPage />);
+  else if (status === "inbox" && window.location.pathname.startsWith("/inbox/diagrams"))
+    root.render(<SharedDiagramsPage />);
   else if (status === "inbox") root.render(<InboxView />);
   else root.render(status === "no-projects" ? <EmptyProjects /> : <App />);
 }
