@@ -7,7 +7,7 @@
  * in the shapes and relationships `KIND_SPECS` allows.
  */
 
-export type GraphKind = "class" | "flowchart" | "state" | "er" | "usecase";
+export type GraphKind = "class" | "flowchart" | "state" | "er" | "usecase" | "activity" | "deployment";
 export type DiagramKind = GraphKind | "sequence";
 export type Direction = "TB" | "LR" | "BT" | "RL";
 
@@ -31,6 +31,17 @@ export interface GraphNode {
   pos?: Point;
   /** Groups only: their drawn size. */
   size?: { w: number; h: number };
+  /** UML kinds only, as are the two below. */
+  stereotype?: string;
+  /** `key: value` lines. */
+  properties?: string[];
+  /** The library component this was placed from, and the values it was given. */
+  component?: ComponentLink;
+}
+
+export interface ComponentLink {
+  id: string;
+  valuesRevision: string;
 }
 
 export interface GraphEdge {
@@ -95,8 +106,8 @@ export interface KindSpec {
   rels: Choice[];
   defaultShape: string;
   defaultRel: string;
-  /** The shape that contains other nodes, when the kind has one. */
-  groupShape?: string;
+  /** The shapes that contain other nodes. */
+  groupShapes: string[];
   /**
    * Mermaid uses the name itself as the identifier (classes, ER entities), so
    * the label must be an identifier and renaming re-keys the node.
@@ -137,13 +148,14 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     ],
     defaultShape: "class",
     defaultRel: "association",
+    groupShapes: [],
     namedById: true,
     cards: "free",
     hasAttributes: true,
     hasMethods: true,
   },
   flowchart: {
-    title: "Flowchart / activity",
+    title: "Flowchart",
     blurb: "Steps, decisions and the flow between them",
     shapes: [
       { value: "process", label: "Process" },
@@ -164,7 +176,7 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     ],
     defaultShape: "process",
     defaultRel: "arrow",
-    groupShape: "subgraph",
+    groupShapes: ["subgraph"],
     namedById: false,
     cards: "none",
     hasAttributes: false,
@@ -183,7 +195,7 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     rels: [{ value: "transition", label: "Transition" }],
     defaultShape: "state",
     defaultRel: "transition",
-    groupShape: "composite",
+    groupShapes: ["composite"],
     namedById: false,
     cards: "none",
     hasAttributes: false,
@@ -199,6 +211,7 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     ],
     defaultShape: "entity",
     defaultRel: "identifying",
+    groupShapes: [],
     namedById: true,
     cards: "er",
     hasAttributes: true,
@@ -220,7 +233,65 @@ export const KIND_SPECS: Record<GraphKind, KindSpec> = {
     ],
     defaultShape: "usecase",
     defaultRel: "association",
-    groupShape: "boundary",
+    groupShapes: ["boundary"],
+    namedById: false,
+    cards: "none",
+    hasAttributes: false,
+    hasMethods: false,
+  },
+  activity: {
+    title: "UML activity",
+    blurb: "Actions, decisions and flows, in swimlanes",
+    shapes: [
+      { value: "swimlane", label: "Swimlane" },
+      { value: "action", label: "Action" },
+      { value: "object", label: "Object" },
+      { value: "send", label: "Send signal" },
+      { value: "receive", label: "Receive signal" },
+      { value: "initial", label: "Initial" },
+      { value: "final", label: "Activity final" },
+      { value: "flow-final", label: "Flow final" },
+      { value: "decision", label: "Decision" },
+      { value: "merge", label: "Merge" },
+      { value: "fork", label: "Fork" },
+      { value: "join", label: "Join" },
+      { value: "note", label: "Note" },
+    ],
+    rels: [
+      { value: "control", label: "Control flow" },
+      { value: "object", label: "Object flow" },
+      { value: "anchor", label: "Note link" },
+    ],
+    defaultShape: "action",
+    defaultRel: "control",
+    groupShapes: ["swimlane"],
+    namedById: false,
+    cards: "none",
+    hasAttributes: false,
+    hasMethods: false,
+  },
+  deployment: {
+    title: "UML deployment",
+    blurb: "Nodes, devices and what runs on them",
+    shapes: [
+      { value: "node", label: "Node" },
+      { value: "device", label: "Device" },
+      { value: "environment", label: "Execution environment" },
+      { value: "artifact", label: "Artifact" },
+      { value: "component", label: "Component" },
+      { value: "database", label: "Database" },
+      { value: "interface", label: "Interface" },
+      { value: "note", label: "Note" },
+    ],
+    rels: [
+      { value: "path", label: "Communication path" },
+      { value: "deploy", label: "«deploy»" },
+      { value: "use", label: "«use»" },
+      { value: "anchor", label: "Note link" },
+    ],
+    defaultShape: "node",
+    defaultRel: "path",
+    groupShapes: ["node", "device", "environment"],
     namedById: false,
     cards: "none",
     hasAttributes: false,
@@ -266,7 +337,13 @@ export function emptySequence(): SequenceDoc {
 }
 
 export function isGroup(doc: GraphDoc, node: GraphNode): boolean {
-  return KIND_SPECS[doc.kind].groupShape === node.shape;
+  return KIND_SPECS[doc.kind].groupShapes.includes(node.shape);
+}
+
+/** Whether `child` may sit directly inside `parent`, both given as shapes. */
+export function canContain(kind: GraphKind, parent: string, child: string): boolean {
+  if (!KIND_SPECS[kind].groupShapes.includes(parent)) return false;
+  return !(kind === "activity" && child === "swimlane");
 }
 
 /** Ids of `id` and everything nested inside it. */
