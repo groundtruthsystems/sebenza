@@ -70,6 +70,8 @@ pub struct AppState {
     pub completion: Arc<crate::services::track_completion::TrackCompletionService>,
     /// The reusable diagram components every solution shares.
     pub library: Arc<common::services::diagram_library::DiagramLibraryService>,
+    /// The diagrams any inbox item can import a copy of.
+    pub diagrams: Arc<common::services::diagram_space::DiagramSpaceService>,
     pub frontend_dist: Option<PathBuf>,
 }
 

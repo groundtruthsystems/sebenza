@@ -7,6 +7,9 @@ mod closure_e2e_tests;
 mod e2e_tests;
 mod inbox_routes;
 mod inbox_runner;
+mod diagram_routes;
+#[cfg(test)]
+mod diagram_space_e2e_tests;
 #[cfg(test)]
 mod library_e2e_tests;
 mod library_routes;
@@ -272,6 +275,7 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
         reviews,
         chat_gate: chat_gate.clone(),
         library: Arc::new(common::services::diagram_library::DiagramLibraryService::default()),
+        diagrams: Arc::new(common::services::diagram_space::DiagramSpaceService::default()),
         completion: Arc::new(services::track_completion::TrackCompletionService::new(
             common::adapters::review_log::default_review_root(),
         )),

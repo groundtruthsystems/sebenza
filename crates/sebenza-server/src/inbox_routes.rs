@@ -2424,6 +2424,13 @@ mod tests {
                     ),
                 ),
             ),
+            diagrams: Arc::new(
+                common::services::diagram_space::DiagramSpaceService::new(
+                    common::adapters::diagram_space_store::DiagramStore::with_dir(
+                        base.join("diagrams"),
+                    ),
+                ),
+            ),
             frontend_dist: None,
         };
         Fixture {
