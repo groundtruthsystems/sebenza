@@ -77,7 +77,7 @@ impl Tokens {
 
     /// The operator token, else the control token so the daemon answers
     /// 403 `operator_required` and the CLI can explain it.
-    fn operator_or_control(&self) -> Result<String> {
+    pub(crate) fn operator_or_control(&self) -> Result<String> {
         match &self.operator {
             Some(token) => Ok(token.clone()),
             None => self.control(),
@@ -549,6 +549,6 @@ fn hint(f: &ApiFailure) -> Option<String> {
 }
 
 #[cfg(test)]
-mod fake_daemon;
+pub(crate) mod fake_daemon;
 #[cfg(test)]
 mod tests;

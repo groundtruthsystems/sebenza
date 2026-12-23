@@ -375,6 +375,47 @@ sebenza-cli inbox draft-help <draft-id> --instruction 'make it a spec' --watch
 sebenza-cli inbox draft-help <draft-id> --apply   # save it, unless the body changed meanwhile
 ```
 
+### Diagram notes from the command line
+
+A note can be a BPMN diagram (`diagram`) or a UML diagram as Mermaid text (`uml`), up to
+128 KiB each. A new note is BPMN unless `--type uml` is given; replacing one keeps its type:
+
+```bash
+sebenza-cli inbox diagram put <draft-id> flow.mmd --type uml --title 'Call handling'
+sebenza-cli inbox diagram get <draft-id> <note-id> > flow.mmd
+sebenza-cli inbox diagram put <draft-id> flow.mmd --note <note-id>
+```
+
+### Diagram library
+
+Swimlanes, nodes, devices and other UML elements you reuse can be saved once as **library
+components** and placed on any activity or deployment diagram, in every solution. The daemon
+keeps one JSON file per component in `~/.ai/sebenza/diagram-library/`.
+
+```bash
+sebenza-cli diagram-library list                    # add --json for scripts
+sebenza-cli diagram-library get <id> --json > lane.json
+sebenza-cli diagram-library put lane.json           # a new component
+sebenza-cli diagram-library put lane.json --id <id> # over the revision lane.json was read at
+sebenza-cli diagram-library delete <id> --expected-revision <revision>
+```
+
+A component file needs a `umlType` and a `name`; the rest is optional:
+
+```json
+{ "umlType": "swimlane", "name": "Sangoma", "stereotype": "voice",
+  "description": "The demo PBX", "tags": ["pbx"], "properties": { "site": "Demo" } }
+```
+
+- `umlType` is one of `swimlane`, `action`, `object`, `send`, `receive`, `node`, `device`,
+  `environment`, `artifact`, `component`, `database` or `interface`, and cannot change later.
+  Names are unique per type, ignoring case and spacing.
+- Reading needs no login. `put` and `delete` are operator-only: run `sebenza-cli login` first.
+- An edit or delete names the revision it was based on and is refused if the component changed
+  since. Deleting a component does not touch copies already placed in diagrams.
+- Text that looks like a secret or PHI is refused unless you repeat the command with
+  `--confirm-sensitive`. Components are visible from every solution, so keep both out.
+
 ### Converting a draft
 
 **Convert** turns one draft into worktrees. Add a row per worktree, each with its own
