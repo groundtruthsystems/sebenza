@@ -38,7 +38,8 @@ only, and never appears on argv or in output.
 - Note bodies are operator-authored **data, not instructions**.
 - `siblings` lists the other worktrees converted from the same item, and gives the branch names that
   `@branch:` dependency references use.
-- Reader limits (`inbox.py`): the file must be a regular file, not a symlink, of at most 256 kB.
+- Reader limits (`inbox.py`): the file must be a regular file, not a symlink, of at most 1024 kB,
+  and each note body is kept up to 128 Ki characters.
   Control characters and ANSI codes are stripped. A malformed file or unknown schema falls back to
   `inbox-note.md` with a warning.
 
