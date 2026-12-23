@@ -10,6 +10,7 @@ pub mod codex_conversation_service;
 pub mod config_view;
 pub mod content_scan;
 pub mod conversation_router;
+pub mod diagram_library;
 pub mod grok_conversation_service;
 pub mod inbox_convert;
 pub mod inbox_limits;
@@ -35,5 +36,7 @@ pub mod worktree_service;
 mod admission_tests;
 #[cfg(test)]
 mod brief_tests;
+#[cfg(test)]
+mod diagram_library_tests;
 #[cfg(test)]
 mod uml_note_tests;
