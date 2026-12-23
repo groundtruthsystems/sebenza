@@ -1076,11 +1076,24 @@ impl std::error::Error for ApiFailure {}
 const LIBRARY_PATH: &str = "/api/diagram-library";
 
 impl Http {
-    /// Send one component-library request. A daemon without these routes
-    /// answers with the dashboard's HTML, usually as a 200, so a success or
-    /// a missing route that is not JSON means "unsupported".
+    /// Send one component-library request.
     async fn library_request(
         &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        token: Option<&str>,
+    ) -> Result<Value> {
+        self.newer_request("diagram library", method, path, body, token)
+            .await
+    }
+
+    /// Send a request for `feature`, which an older daemon may lack. Such a
+    /// daemon answers with the dashboard's HTML, usually as a 200, so a
+    /// success or a missing route that is not JSON means "unsupported".
+    async fn newer_request(
+        &self,
+        feature: &str,
         method: reqwest::Method,
         path: &str,
         body: Option<&Value>,
@@ -1097,7 +1110,7 @@ impl Http {
         match reply {
             Some(body) if status.is_success() => Ok(body),
             None if unknown_route => Err(anyhow!(
-                "unsupported: this daemon has no diagram library; update it and restart it"
+                "unsupported: this daemon has no {feature}; update it and restart it"
             )),
             reply => Err(ApiFailure {
                 status: status.as_u16(),
@@ -1142,6 +1155,67 @@ impl Http {
             urlencode(revision)
         );
         self.library_request(reqwest::Method::DELETE, &path, None, Some(token))
+            .await
+            .map(|_| ())
+    }
+}
+
+// --- Shared diagram routes --------------------------------------------------
+
+const DIAGRAMS_PATH: &str = "/api/diagrams";
+
+impl Http {
+    async fn diagrams_request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        token: Option<&str>,
+    ) -> Result<Value> {
+        self.newer_request("shared diagrams", method, path, body, token)
+            .await
+    }
+
+    /// `GET /api/diagrams` — `{entries, unreadable}`, without bodies.
+    pub async fn shared_diagrams(&self) -> Result<Value> {
+        self.diagrams_request(reqwest::Method::GET, DIAGRAMS_PATH, None, None)
+            .await
+    }
+
+    /// `GET /api/diagrams/{id}` — one diagram with its body.
+    pub async fn shared_diagram(&self, id: &str) -> Result<Value> {
+        let path = format!("{DIAGRAMS_PATH}/{}", urlencode(id));
+        self.diagrams_request(reqwest::Method::GET, &path, None, None)
+            .await
+    }
+
+    /// `POST /api/diagrams`, or `PUT …/{id}` over an existing diagram
+    /// (operator token).
+    pub async fn shared_diagram_save(
+        &self,
+        id: Option<&str>,
+        body: &Value,
+        token: &str,
+    ) -> Result<Value> {
+        let (method, path) = match id {
+            Some(id) => (
+                reqwest::Method::PUT,
+                format!("{DIAGRAMS_PATH}/{}", urlencode(id)),
+            ),
+            None => (reqwest::Method::POST, DIAGRAMS_PATH.to_string()),
+        };
+        self.diagrams_request(method, &path, Some(body), Some(token))
+            .await
+    }
+
+    /// `DELETE /api/diagrams/{id}?expectedRevision=` (operator token).
+    pub async fn shared_diagram_delete(&self, id: &str, revision: &str, token: &str) -> Result<()> {
+        let path = format!(
+            "{DIAGRAMS_PATH}/{}?expectedRevision={}",
+            urlencode(id),
+            urlencode(revision)
+        );
+        self.diagrams_request(reqwest::Method::DELETE, &path, None, Some(token))
             .await
             .map(|_| ())
     }

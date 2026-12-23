@@ -71,7 +71,7 @@ impl Tokens {
         }
     }
 
-    fn control(&self) -> Result<String> {
+    pub(crate) fn control(&self) -> Result<String> {
         self.control.clone().map_err(|e| anyhow!(e))
     }
 

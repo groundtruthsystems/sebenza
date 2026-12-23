@@ -3,6 +3,7 @@
 
 mod completions;
 mod diagram_library;
+mod diagrams;
 mod env_files;
 mod factory_cli;
 mod http;
@@ -54,6 +55,7 @@ Usage:
   sebenza-cli restore      Re-open all worktree sessions that were open before
   sebenza-cli inbox        Draft notes, triage worktree requests, convert to worktrees
   sebenza-cli diagram-library  List, show, save or delete reusable diagram components
+  sebenza-cli diagrams     List, show, save, delete or import shared diagrams
   sebenza-cli login        Sign in as the operator (confirm the code in the dashboard)
   sebenza-cli project      List, add, or remove projects served by the dashboard
   sebenza-cli track        Complete a track (enqueues its review); approve its plan (operator)
@@ -98,6 +100,7 @@ const ROOT_COMMANDS: &[&str] = &[
     "project",
     "completion",
     "diagram-library",
+    "diagrams",
     "login",
     "track",
     "review",
@@ -284,6 +287,8 @@ async fn main() {
         inbox::run(&parsed.command_args, effective_port).await
     } else if command == "diagram-library" {
         diagram_library::run(&parsed.command_args, effective_port).await
+    } else if command == "diagrams" {
+        diagrams::run(&parsed.command_args, effective_port).await
     } else if command == "oneshot" {
         oneshot::run(&parsed.command_args, effective_port, &cwd).await
     } else if command == "project" {
@@ -327,6 +332,7 @@ mod tests {
             "update",
             "inbox",
             "diagram-library",
+            "diagrams",
             "oneshot",
             "project",
             "login",
