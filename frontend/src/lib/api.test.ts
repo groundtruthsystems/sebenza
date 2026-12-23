@@ -465,6 +465,82 @@ describe("inbox priority, comments and requests", () => {
     });
   });
 
+  // The solutions page never loaded the control token, so its confirms went
+  // out bare and came back 401: each call now fetches the token it is missing.
+  describe("with no control token loaded", () => {
+    /** Answers the session route with each of `sessions` in turn (null: a
+     *  500), and everything else with `request`. */
+    function serve(...sessions: (string | null)[]) {
+      const seen: { url: string; auth: string | null }[] = [];
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "content-type": "application/json" },
+        });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+          const url = urlOf(input);
+          seen.push({ url, auth: new Headers(init?.headers).get("authorization") });
+          if (url.includes("/api/operator/session"))
+            return json({ token: "op_1", expiresAt: 4_000_000_000 });
+          if (url.includes("/api/inbox/session")) {
+            const token = sessions.shift() ?? null;
+            return token ? json({ token }) : json({ error: "no" }, 500);
+          }
+          return json({ request });
+        }),
+      );
+      return {
+        sessions: () => seen.filter((s) => s.url.includes("/api/inbox/session")).length,
+        auths: (part: string) => seen.filter((s) => s.url.includes(part)).map((s) => s.auth),
+      };
+    }
+
+    it("fetches it before confirming a worktree request", async () => {
+      const server = serve("tok");
+      const api = await loadApiAt(`/inbox/solutions/${draft.id}`);
+
+      await api.confirmInboxRequest(draft.id, "01REQ", { contentHash: "abc" });
+      expect(server.auths("/confirm")).toEqual(["Bearer tok"]);
+    });
+
+    it("fetches it once for simultaneous calls", async () => {
+      const server = serve("tok", "other");
+      const api = await loadApiAt(`/inbox/solutions/${draft.id}`);
+
+      await Promise.all([
+        api.rejectInboxRequest(draft.id, "01A", "no"),
+        api.redeliverInboxRequest(draft.id, "01B"),
+      ]);
+      expect(server.sessions()).toBe(1);
+      expect(server.auths("/requests/")).toEqual(["Bearer tok", "Bearer tok"]);
+    });
+
+    it("tries again on the next call after a failed fetch", async () => {
+      const server = serve(null, "tok");
+      const api = await loadApiAt(`/inbox/solutions/${draft.id}`);
+
+      await api.redeliverInboxRequest(draft.id, "01REQ");
+      await api.redeliverInboxRequest(draft.id, "01REQ");
+      expect(server.auths("/redeliver")).toEqual([null, "Bearer tok"]);
+    });
+
+    it("leaves a solution-problem confirm on the operator token alone", async () => {
+      const server = serve("tok");
+      const api = await loadApiAt(`/inbox/solutions/${draft.id}`);
+
+      await api.confirmInboxRequest(
+        draft.id,
+        "01REQ",
+        { contentHash: "abc" },
+        { operator: true },
+      );
+      expect(server.auths("/confirm")).toEqual(["Bearer op_1"]);
+      expect(server.sessions()).toBe(0);
+    });
+  });
+
   it("confirms a solution problem with the operator token, not the control token", async () => {
     const { clearOperatorToken } = await import("./operator");
     clearOperatorToken();

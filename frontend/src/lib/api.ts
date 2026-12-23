@@ -537,8 +537,8 @@ export async function uploadFiles(
 // a draft may exist before it belongs to any project.
 //
 // Mutating calls carry the control token, which the server requires alongside a
-// same-origin check. `window.__SEBENZA_CONTROL_TOKEN__` is injected into the
-// page at load; a cross-origin page cannot read it.
+// same-origin check. It is fetched on first use and cached on
+// `window.__SEBENZA_CONTROL_TOKEN__`; a cross-origin page cannot read it.
 // ---------------------------------------------------------------------------
 
 declare global {
@@ -547,12 +547,19 @@ declare global {
   }
 }
 
-function inboxAuthHeaders(): Record<string, string> {
+/** The control-token header, fetching the token first if this page has not
+ *  loaded it yet. Without one the call goes out bare and the server's 401 is
+ *  what the UI reports. */
+async function inboxAuthHeaders(): Promise<Record<string, string>> {
+  await loadInboxControlToken();
   const token = window.__SEBENZA_CONTROL_TOKEN__;
   return token ? { authorization: `Bearer ${token}` } : {};
 }
 
-/** Fetch the control token once at startup and cache it on `window`.
+let controlTokenLoad: Promise<void> | null = null;
+
+/** Fetch the control token and cache it on `window`. Simultaneous callers
+ *  share one fetch; a failed one is not remembered, so the next call retries.
  *
  *  Served over GET rather than injected into the HTML so it works the same in
  *  dev (Vite proxy) and prod (SPA embedded in the binary). A cross-origin page
@@ -560,6 +567,13 @@ function inboxAuthHeaders(): Record<string, string> {
  *  CORS layer, and the route additionally refuses a foreign `Origin`. */
 export async function loadInboxControlToken(): Promise<void> {
   if (window.__SEBENZA_CONTROL_TOKEN__) return;
+  controlTokenLoad ??= fetchControlToken().finally(() => {
+    controlTokenLoad = null;
+  });
+  return controlTokenLoad;
+}
+
+async function fetchControlToken(): Promise<void> {
   try {
     const res = await fetch("/api/inbox/session", {
       credentials: "same-origin",
@@ -590,7 +604,7 @@ export async function createInboxDraft(
 ) {
   return hubApi.createInboxDraft({
     body: kind ? { title, kind } : { title },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -604,7 +618,7 @@ export async function saveInboxDraftBody(
   return hubApi.saveInboxDraftBody({
     params: { id },
     body: { expectedHash, body },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -704,7 +718,7 @@ export async function addInboxNote(
     await rawHubApi.addInboxNote({
       params: { id },
       body: { ...note, expectedListHash },
-      extraHeaders: inboxAuthHeaders(),
+      extraHeaders: await inboxAuthHeaders(),
     }),
   );
 }
@@ -720,7 +734,7 @@ export async function updateInboxNote(
     await rawHubApi.updateInboxNote({
       params: { id, nid: encodeURIComponent(noteId) },
       body: { ...patch, expectedHash },
-      extraHeaders: inboxAuthHeaders(),
+      extraHeaders: await inboxAuthHeaders(),
     }),
   );
 }
@@ -736,7 +750,7 @@ export async function deleteInboxNote(
       params: { id, nid: encodeURIComponent(noteId) },
       query: { expectedListHash },
       body: {},
-      extraHeaders: inboxAuthHeaders(),
+      extraHeaders: await inboxAuthHeaders(),
     }),
   );
 }
@@ -751,7 +765,7 @@ export async function reorderInboxNotes(
     await rawHubApi.reorderInboxNotes({
       params: { id },
       body: { order, expectedListHash },
-      extraHeaders: inboxAuthHeaders(),
+      extraHeaders: await inboxAuthHeaders(),
     }),
   );
 }
@@ -770,7 +784,7 @@ export async function validateInboxDiagram(
   const res = await rawHubApi.validateInboxDiagram({
     params: { id },
     body: replacesNoteId === undefined ? { xml } : { xml, replaces_note_id: replacesNoteId },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
   if (res.status === 200) return { kind: "ok" };
   if (res.status === 413 || res.status === 422) {
@@ -837,7 +851,7 @@ export async function patchInboxDraft(
   return hubApi.patchInboxDraft({
     params: { id },
     body: patch,
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -847,7 +861,7 @@ export async function deleteInboxDraft(id: string, confirmed = false) {
     params: { id },
     query: { confirmed },
     body: {},
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -870,7 +884,7 @@ export async function convertInboxDraft(
   return hubApi.convertInboxDraft({
     params: { id },
     body: { targets },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -885,7 +899,7 @@ export async function requestConvertInstructions(
   return hubApi.requestConvertInstructions({
     params: { id },
     body: { targets },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -904,7 +918,7 @@ export async function setInboxPriority(
   return hubApi.setInboxPriority({
     params: { id },
     body: { priority },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -926,7 +940,7 @@ export async function postInboxComment(
     body: worktree
       ? { body, worktree, ...(deliver === undefined ? {} : { deliver }) }
       : { body },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -935,7 +949,7 @@ export async function redeliverInboxComment(id: string, eventId: string) {
   return hubApi.redeliverInboxComment({
     params: { id, eventId },
     body: {},
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -1078,7 +1092,7 @@ export async function confirmInboxRequest(
   confirm: { contentHash: string; body?: string },
   options?: { operator?: boolean },
 ) {
-  const headers = options?.operator ? await operatorHeaders() : inboxAuthHeaders();
+  const headers = options?.operator ? await operatorHeaders() : await inboxAuthHeaders();
   if (options?.operator && !headers.authorization) throw new OperatorRequired();
   try {
     return await hubApi.confirmInboxRequest({
@@ -1101,7 +1115,7 @@ export async function rejectInboxRequest(
   return hubApi.rejectInboxRequest({
     params: { id, rid: requestId },
     body: { reason },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -1110,7 +1124,7 @@ export async function redeliverInboxRequest(id: string, requestId: string) {
   return hubApi.redeliverInboxRequest({
     params: { id, rid: requestId },
     body: {},
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -1119,7 +1133,7 @@ export async function retryInboxTriage(id: string, requestId: string) {
   return hubApi.retryInboxTriage({
     params: { id, rid: requestId },
     body: {},
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -1144,7 +1158,7 @@ export async function requestInboxDraftHelp(
       ...(instruction ? { instruction } : {}),
       ...(noteId ? { noteId } : {}),
     },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -1157,7 +1171,7 @@ export async function redactInboxComment(
   eventId: string,
   options?: { operator?: boolean },
 ) {
-  const headers = options?.operator ? await operatorHeaders() : inboxAuthHeaders();
+  const headers = options?.operator ? await operatorHeaders() : await inboxAuthHeaders();
   if (options?.operator && !headers.authorization) throw new OperatorRequired();
   return hubApi.redactInboxComment({
     params: { id, eventId },
@@ -1172,7 +1186,7 @@ export async function completeTrack(trackId: string, worktreeId: string) {
   return hubApi.completeTrack({
     params: { id: trackId },
     body: { worktreeId },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
@@ -1186,7 +1200,7 @@ export async function recordExistingChecks(
   return hubApi.recordExistingChecks({
     params: { id: trackId },
     body: { worktreeId, checks },
-    extraHeaders: inboxAuthHeaders(),
+    extraHeaders: await inboxAuthHeaders(),
   });
 }
 
