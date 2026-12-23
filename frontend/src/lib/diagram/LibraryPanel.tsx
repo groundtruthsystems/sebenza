@@ -81,7 +81,7 @@ function Unreadable({ files }: { files: DiagramLibrary["unreadable"] }) {
       <ul className="m-0 pl-4">
         {files.map((f) => (
           <li key={f.id}>
-            {f.id}: {f.reason}
+            {f.id} {f.reason}
           </li>
         ))}
       </ul>
