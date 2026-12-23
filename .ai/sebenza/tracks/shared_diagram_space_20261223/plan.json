@@ -22,10 +22,11 @@
           "id": "phase-1-task-2",
           "name": "Share the component field checks",
           "description": "Turn the private length, one-line, multi-line and tag checks into helpers both features call.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/domain/"
-          ]
+          ],
+          "commit_sha": "20c91b3"
         },
         {
           "id": "phase-1-task-3",
