@@ -31,7 +31,7 @@
       "design_path": "./tracks/shared_diagram_space_20261223/design.md",
       "test_plan_path": "./tracks/shared_diagram_space_20261223/test-plan.md",
       "created_at": "2026-12-23T00:00:00Z",
-      "updated_at": "2026-12-23T00:00:00Z",
+      "updated_at": "2026-12-23T21:18:06Z",
       "phases_summary": [
         {
           "id": "phase-1",
@@ -41,7 +41,7 @@
         {
           "id": "phase-2",
           "name": "Storage and rules",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "phase-3",
@@ -71,12 +71,12 @@
       ],
       "progress": {
         "total_tasks": 38,
-        "completed_tasks": 6,
-        "percentage": 16
+        "completed_tasks": 10,
+        "percentage": 26
       },
       "spec_path": "./tracks/shared_diagram_space_20261223/spec.md",
       "plan_path": "./tracks/shared_diagram_space_20261223/plan.json",
-      "current_phase_id": "phase-2"
+      "current_phase_id": "phase-3"
     }
   ]
 }

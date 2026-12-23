@@ -51,22 +51,22 @@
           "test_scenarios": [
             "TS-44"
           ],
-          "commit_sha": "59c26cc"
+          "commit_sha": "772649b"
         },
         {
           "id": "phase-1-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
           "status": "done",
-          "commit_sha": "4cecc86"
+          "commit_sha": "772649b"
         }
       ],
-      "checkpoint_sha": "4cecc86"
+      "checkpoint_sha": "772649b"
     },
     {
       "id": "phase-2",
       "name": "Storage and rules",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -83,25 +83,27 @@
           "id": "phase-2-task-2",
           "name": "Implement the shared diagram domain, store and service",
           "description": "Store one JSON file per diagram and apply the note checks, naming every field with a scan hit and returning confirmed hits to log.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/"
-          ]
+          ],
+          "commit_sha": "d84fa78"
         },
         {
           "id": "phase-2-task-3",
           "name": "Add the listing timing test",
           "description": "Add an ignored test that lists 500 maximum-size files and prints the time.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/"
-          ]
+          ],
+          "commit_sha": "d84fa78"
         },
         {
           "id": "phase-2-task-4",
           "name": "Execute storage scenarios",
           "description": "Run the unit-level scenarios and record the release-build listing time.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/"
           ],
@@ -113,15 +115,18 @@
             "TS-40",
             "TS-42",
             "TS-45"
-          ]
+          ],
+          "commit_sha": "d84fa78"
         },
         {
           "id": "phase-2-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "d84fa78"
         }
-      ]
+      ],
+      "checkpoint_sha": "d84fa78"
     },
     {
       "id": "phase-3",
