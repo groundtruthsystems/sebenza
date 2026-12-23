@@ -29,6 +29,19 @@ describe("UML on the canvas", () => {
     expect(document.querySelectorAll(".react-flow__node")).toHaveLength(KIND_SPECS[kind].shapes.length);
   });
 
+  // Both handles of a side sit on the same spot and a drag starts on the
+  // upper (later) one. From a target handle, React Flow swaps the two ends.
+  it("puts the source handle above the target handle on every side", async () => {
+    const { user } = open("activity");
+    await user.click(screen.getByRole("button", { name: "+ Action" }));
+    const node = document.querySelector(".react-flow__node")!;
+    for (const side of ["top", "right", "bottom", "left"]) {
+      const stack = [...node.querySelectorAll(`.react-flow__handle-${side}`)];
+      expect(stack).toHaveLength(2);
+      expect(stack[1]).toHaveClass("source");
+    }
+  });
+
   it("adds an element to the selected lane, and the next lane beside it", async () => {
     const { user, latest } = open("activity");
     await user.click(screen.getByRole("button", { name: "+ Swimlane" }));
