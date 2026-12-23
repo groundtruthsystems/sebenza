@@ -5,6 +5,7 @@ import { renderDraftMarkdown } from "../inboxMarkdown";
 import { fenceText } from "./fences";
 import GraphCanvas, { type ChangeOpts } from "./GraphCanvas";
 import SequenceEditor from "./SequenceEditor";
+import { isUml } from "./uml";
 import { placeMissing } from "./layout";
 import {
   emptyGraph,
@@ -69,7 +70,7 @@ function commit(h: History, entry: Entry, opts: ChangeOpts = {}): History {
 type Tab = "canvas" | "source" | "preview";
 
 const KINDS: { kind: DiagramKind | "source"; title: string; blurb: string }[] = [
-  ...(Object.keys(KIND_SPECS) as GraphKind[]).map((k) => ({ kind: k, title: KIND_SPECS[k].title, blurb: KIND_SPECS[k].blurb })),
+  ...(Object.keys(KIND_SPECS) as GraphKind[]).filter((k) => !isUml(k)).map((k) => ({ kind: k, title: KIND_SPECS[k].title, blurb: KIND_SPECS[k].blurb })),
   { kind: "sequence", title: SEQUENCE_SPEC.title, blurb: SEQUENCE_SPEC.blurb },
   { kind: "source", title: "Mermaid source", blurb: "Type any Mermaid diagram by hand" },
 ];

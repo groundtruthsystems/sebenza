@@ -1,8 +1,10 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
-import type { GraphKind, GraphNode } from "./model";
+import type { Direction, GraphKind, GraphNode } from "./model";
+import { isUml } from "./uml";
+import { UmlContainer, UmlShape } from "./umlNodes";
 
-/** What a node component may ask of the canvas that owns it. */
+/** What a node component may ask of the canvas that owns it; null when read-only. */
 export interface CanvasActions {
   rename(id: string, label: string): void;
   resize(id: string, pos: { x: number; y: number }, w: number, h: number): void;
@@ -12,6 +14,7 @@ export const CanvasActionsContext = createContext<CanvasActions | null>(null);
 export interface NodeData extends Record<string, unknown> {
   node: GraphNode;
   kind: GraphKind;
+  direction: Direction;
 }
 export type ShapeNodeType = Node<NodeData, "shape">;
 export type GroupNodeType = Node<NodeData, "group">;
@@ -42,7 +45,7 @@ function Handles() {
 }
 
 /** Text that turns into an input on double-click; Enter or blur commits. */
-function InlineLabel({ id, value, className = "" }: { id: string; value: string; className?: string }) {
+export function InlineLabel({ id, value, className = "" }: { id: string; value: string; className?: string }) {
   const actions = useContext(CanvasActionsContext);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -51,6 +54,7 @@ function InlineLabel({ id, value, className = "" }: { id: string; value: string;
     if (editing) input.current?.select();
   }, [editing]);
 
+  if (!actions) return <span className={className}>{value || " "}</span>;
   if (!editing) {
     return (
       <span
@@ -87,14 +91,22 @@ function InlineLabel({ id, value, className = "" }: { id: string; value: string;
   );
 }
 
-const frame = (selected: boolean) =>
+export const frame = (selected: boolean) =>
   `diagram-node ${selected ? "diagram-node-selected" : ""}`;
 
 /** An SVG outline behind a label, for shapes CSS borders cannot draw. */
-function Outline({ shape, children, selected }: { shape: string; children: ReactNode; selected: boolean }) {
+export function Outline({ shape, children, selected }: { shape: string; children: ReactNode; selected: boolean }) {
   const path: Record<string, ReactNode> = {
     decision: <polygon points="50,1 99,50 50,99 1,50" />,
     io: <polygon points="12,1 99,1 88,99 1,99" />,
+    send: <polygon points="1,1 86,1 99,50 86,99 1,99" />,
+    receive: <polygon points="1,1 99,1 99,99 1,99 14,50" />,
+    note: (
+      <>
+        <path d="M1,1 L88,1 L99,24 L99,99 L1,99 Z" />
+        <path d="M88,1 L88,24 L99,24" fill="none" />
+      </>
+    ),
     database: (
       <>
         <path d="M1,12 C1,-3 99,-3 99,12 L99,88 C99,103 1,103 1,88 Z" />
@@ -182,13 +194,15 @@ function Actor({ node, selected }: { node: GraphNode; selected: boolean }) {
 }
 
 export function ShapeNode({ data, selected }: NodeProps<ShapeNodeType>) {
-  const { node, kind } = data;
+  const { node, kind, direction } = data;
   const sel = !!selected;
   let body: ReactNode;
   if (kind === "class") {
     body = <ClassBox node={node} selected={sel} />;
   } else if (kind === "er") {
     body = <EntityBox node={node} selected={sel} />;
+  } else if (isUml(kind)) {
+    body = <UmlShape node={node} selected={sel} direction={direction} />;
   } else if (node.shape === "actor") {
     body = <Actor node={node} selected={sel} />;
   } else if (node.shape === "start") {
@@ -239,7 +253,7 @@ export function GroupNode({ id, data, selected }: NodeProps<GroupNodeType>) {
   return (
     <>
       <NodeResizer
-        isVisible={!!selected}
+        isVisible={!!selected && !!actions}
         minWidth={140}
         minHeight={90}
         lineClassName="diagram-resize-line"
@@ -247,6 +261,9 @@ export function GroupNode({ id, data, selected }: NodeProps<GroupNodeType>) {
         onResizeEnd={(_e, p) => actions?.resize(id, { x: p.x, y: p.y }, p.width, p.height)}
       />
       <Handles />
+      {isUml(data.kind) ? (
+        <UmlContainer node={data.node} selected={!!selected} direction={data.direction} />
+      ) : (
       <div
         className={`w-full h-full diagram-group ${data.kind === "state" ? "rounded-xl" : "rounded-md"} ${selected ? "diagram-node-selected" : ""}`}
       >
@@ -254,8 +271,10 @@ export function GroupNode({ id, data, selected }: NodeProps<GroupNodeType>) {
           <InlineLabel id={data.node.id} value={data.node.label} />
         </div>
       </div>
+      )}
     </>
   );
 }
 
-export const NODE_TYPES = { shape: ShapeNode, group: GroupNode };
+/** `container` is a group without the frame React Flow gives its own `group` type. */
+export const NODE_TYPES = { shape: ShapeNode, group: GroupNode, container: GroupNode };

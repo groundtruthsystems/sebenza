@@ -22,6 +22,15 @@ interface Look {
   tag?: string;
 }
 
+const UML_LOOKS: Record<string, Look> = {
+  control: { end: "dg-open" },
+  object: { end: "dg-open", dashed: true, tag: "«object»" },
+  path: {},
+  deploy: { end: "dg-open", dashed: true, tag: "«deploy»" },
+  use: { end: "dg-open", dashed: true, tag: "«use»" },
+  anchor: { dashed: true },
+};
+
 /** How each relationship is drawn: the UML marker at the target end and the line style. */
 export function lookOf(kind: GraphKind, rel: string): Look {
   switch (kind) {
@@ -61,6 +70,9 @@ export function lookOf(kind: GraphKind, rel: string): Look {
           extend: { end: "dg-open", dashed: true, tag: "«extend»" },
         } as Record<string, Look>
       )[rel] ?? {};
+    case "activity":
+    case "deployment":
+      return UML_LOOKS[rel] ?? {};
   }
 }
 

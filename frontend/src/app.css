@@ -240,6 +240,26 @@ dialog textarea:focus {
   border: 1.5px dashed var(--diagram-line);
   background: #17294a33;
 }
+.diagram-lane {
+  border: 1.5px solid var(--diagram-line);
+  background: #17294a22;
+}
+/* UML draws a node as a box seen from its front, top and right. */
+.diagram-cube {
+  position: relative;
+  border: 1.5px solid var(--diagram-stroke);
+  background: #17294a55;
+}
+.diagram-cube::before,
+.diagram-cube::after {
+  content: "";
+  position: absolute;
+  border: 1.5px solid var(--diagram-stroke);
+  background: #17294aaa;
+  pointer-events: none;
+}
+.diagram-cube::before { left: 4px; right: -7px; top: -11px; height: 9px; transform: skewX(-45deg); }
+.diagram-cube::after { top: -6px; bottom: 5px; right: -11px; width: 9px; transform: skewY(-45deg); }
 .diagram-canvas .diagram-handle {
   width: 10px;
   height: 10px;

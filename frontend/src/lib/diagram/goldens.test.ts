@@ -9,7 +9,7 @@ import type { GraphDoc } from "./model";
  * `uml_diagram_library_20261222`). A difference here means a shared change
  * altered an existing diagram.
  */
-const SOURCES: Record<GraphDoc["kind"] & string, string> = {
+const SOURCES: Record<Exclude<GraphDoc["kind"], "activity" | "deployment">, string> = {
   class: `classDiagram
   direction LR
   class Order {
