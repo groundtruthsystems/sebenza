@@ -91,6 +91,30 @@
       "spec_path": "./tracks/solution_workspaces_20261222/spec.md",
       "plan_path": "./tracks/solution_workspaces_20261222/plan.json",
       "current_phase_id": null
+    },
+    {
+      "track_id": "uml_deployment_diagrams_20261222",
+      "type": "feature",
+      "description": "UML deployment diagrams in the diagram editor: nested nodes, devices and execution environments with their artifacts, components, databases and links, saved in a note as Mermaid text.",
+      "status": "doing",
+      "created_at": "2026-12-23T02:53:34Z",
+      "updated_at": "2026-12-23T02:53:34Z",
+      "phases_summary": [
+        {
+          "id": "phase-1",
+          "name": "Deployment diagrams",
+          "status": "done",
+          "task_count": 4,
+          "completed_tasks": 4
+        }
+      ],
+      "progress": {
+        "total_tasks": 4,
+        "completed_tasks": 4,
+        "percentage": 100
+      },
+      "spec_path": "./tracks/uml_deployment_diagrams_20261222/spec.md",
+      "plan_path": "./tracks/uml_deployment_diagrams_20261222/plan.json"
     }
   ]
 }
