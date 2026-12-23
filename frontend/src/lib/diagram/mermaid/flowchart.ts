@@ -13,7 +13,7 @@ import {
 
 /**
  * Flowcharts, which also carry activity diagrams and - with a kind marker -
- * use case diagrams (see `usecase.ts`).
+ * use case and deployment diagrams (see `usecase.ts`, `deployment.ts`).
  */
 
 const SHAPES: Record<string, [string, string]> = {
