@@ -44,12 +44,13 @@ describe("shared diagram views", () => {
   it("TS-37 draw stored text only with the guarded viewers", () => {
     const viewers = /\b(MermaidPreview|LazyBpmnViewer|BpmnViewer|UmlViewer|LazyUmlViewer|GraphCanvas|renderMermaidSvg)\b/g;
     const used = ours.filter((f) => read(join(__dirname, f)).match(viewers) && f !== "LazySharedEditors.tsx");
+    expect(ours).toEqual(expect.arrayContaining(["ImportPicker.tsx", "SaveToShared.tsx"]));
     expect(used).toEqual(["SharedPreview.tsx"]);
     expect(new Set(read(join(__dirname, "SharedPreview.tsx")).match(viewers))).toEqual(new Set(["LazyBpmnViewer", "MermaidPreview"]));
   });
 
   it("TS-38 leave the canvases, Mermaid and BPMN libraries out of the core bundle", () => {
-    for (const entry of [join(SRC, "main.tsx"), join(__dirname, "SharedDiagramsPage.tsx")]) {
+    for (const entry of [join(SRC, "main.tsx"), join(__dirname, "SharedDiagramsPage.tsx"), join(SRC, "lib", "NotesPanel.tsx")]) {
       expect(packages(entry).filter((p) => HEAVY.test(p)), entry).toEqual([]);
     }
     // It would notice: the editors themselves reach them.

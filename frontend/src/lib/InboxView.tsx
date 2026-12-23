@@ -350,6 +350,16 @@ export default function InboxView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
+  /** The item is its one default note, edited as the plain body. */
+  const plainBody = isDefaultOnly(draft?.notes ?? []);
+
+  /** Typing still waiting for autosave goes first, so a new note is added to
+   *  the body the operator sees. */
+  const flushBody = async () => {
+    debouncer.cancel();
+    if (body !== loadedRef.current.body) await persist(body);
+  };
+
   const activeTab: PageTab = tabsFor(draft).includes(pageTab) ? pageTab : tabsFor(draft)[0];
 
   // Closed per the list, or found closed by a save from this (stale) tab.
@@ -1032,31 +1042,28 @@ export default function InboxView() {
                   />
                 )}
                 <fieldset disabled={itemClosed} className="contents">
-                {isDefaultOnly(draft.notes ?? []) ? (
-                  <>
-                    {!itemClosed && (
-                    <NoteAdder
-                      draftId={draft.id}
-                      listHash={draft.listHash ?? ""}
-                      onchange={onNotesChanged}
-                      onstale={() => void reloadDraft()}
-                      beforeAdd={async () => {
-                        // Typing still waiting for autosave goes first, so the
-                        // new note is added to the body the operator sees.
-                        debouncer.cancel();
-                        if (body !== loadedRef.current.body) await persist(body);
-                      }}
-                    />
-                    )}
-                    <MarkdownEditor
-                      value={body}
-                      onChange={onBodyChange}
-                      ariaLabel="Draft body"
-                      onNotice={setStatus}
-                    />
-                  </>
+                {/* One adder for both layouts: a reload may cross between them
+                    while its picker or editor is open. */}
+                {!(itemClosed && plainBody) && (
+                  <NoteAdder
+                    key={draft.id}
+                    draftId={draft.id}
+                    listHash={draft.listHash ?? ""}
+                    onchange={onNotesChanged}
+                    onstale={() => void reloadDraft()}
+                    beforeAdd={plainBody ? flushBody : undefined}
+                  />
+                )}
+                {plainBody ? (
+                  <MarkdownEditor
+                    value={body}
+                    onChange={onBodyChange}
+                    ariaLabel="Draft body"
+                    onNotice={setStatus}
+                  />
                 ) : (
                   <NotesPanel
+                    adder={false}
                     draftId={draft.id}
                     readOnly={itemClosed}
                     notes={draft.notes ?? []}

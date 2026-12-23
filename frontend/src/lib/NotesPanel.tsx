@@ -6,6 +6,8 @@ import LazyBpmnEditor from "./diagram/bpmn/LazyBpmnEditor";
 import LazyBpmnViewer from "./diagram/bpmn/LazyBpmnViewer";
 import { LazyUmlNoteEditor, LazyUmlViewer } from "./diagram/LazyUml";
 import { UML_NOTE_TYPE } from "./diagram/umlNote";
+import ImportPicker from "./diagram/shared/ImportPicker";
+import SaveToShared from "./diagram/shared/SaveToShared";
 import NoteVersions from "./diagram/bpmn/NoteVersions";
 import { useNoteWrite } from "./diagram/bpmn/noteWrites";
 import SensitiveConfirm from "./diagram/bpmn/SensitiveConfirm";
@@ -78,6 +80,7 @@ export function NoteAdder({
   const [error, setError] = useState("");
   /** The open diagram editor: the canvas, with its picker, or the BPMN one. */
   const [drawing, setDrawing] = useState<"canvas" | "bpmn" | null>(null);
+  const [importing, setImporting] = useState(false);
 
   const add = async () => {
     if (!title.trim()) return;
@@ -151,6 +154,9 @@ export function NoteAdder({
         <Btn type="button" small disabled={busy || drawing !== null} onClick={() => setDrawing("canvas")}>
           New diagram
         </Btn>
+        <Btn type="button" small disabled={busy || importing} onClick={() => setImporting(true)}>
+          Import diagram
+        </Btn>
         <PhiNotice className="basis-full" />
         {error && (
           <p className="m-0 basis-full text-danger" role="alert">
@@ -160,6 +166,19 @@ export function NoteAdder({
       </form>
       {drawing === "canvas" && <LazyUmlNoteEditor {...target} onbpmn={() => setDrawing("bpmn")} />}
       {drawing === "bpmn" && <LazyBpmnEditor {...target} />}
+      {importing && (
+        <ImportPicker
+          draftId={draftId}
+          listHash={listHash}
+          beforeAdd={beforeAdd}
+          onstale={onstale}
+          onclose={() => setImporting(false)}
+          onimported={(notes, lh) => {
+            setImporting(false);
+            onchange(notes, lh);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -254,6 +273,7 @@ function DiagramNoteCard({
 }) {
   const [versions, setVersions] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [sharing, setSharing] = useState<"open" | "saved" | null>(null);
   const uml = note.type === UML_NOTE_TYPE;
   const target = {
     draftId,
@@ -275,9 +295,25 @@ function DiagramNoteCard({
           <Btn small disabled={editing} onClick={() => setEditing(true)}>
             Edit
           </Btn>
+          <Btn small disabled={sharing === "open"} onClick={() => setSharing("open")}>
+            Save to shared
+          </Btn>
           <VersionsToggle open={versions} ontoggle={() => setVersions(!versions)} />
         </NoteListControls>
       </div>
+      {sharing === "saved" && (
+        <p role="status" className="m-0 text-xs text-muted">
+          Saved to the shared diagrams.
+        </p>
+      )}
+      {sharing === "open" && (
+        <SaveToShared
+          type={uml ? "uml" : "diagram"}
+          note={note}
+          onsaved={() => setSharing("saved")}
+          onclose={() => setSharing(null)}
+        />
+      )}
       {uml && <LazyUmlViewer source={note.body} label={note.title} expandable library={!readOnly} />}
       {uml && editing && <LazyUmlNoteEditor {...target} />}
       {!uml && editing && <LazyBpmnEditor {...target} />}
@@ -446,6 +482,7 @@ export default function NotesPanel({
   onstale,
   coordinatorNotes,
   readOnly = false,
+  adder = true,
 }: {
   draftId: string;
   notes: InboxNote[];
@@ -458,6 +495,8 @@ export default function NotesPanel({
   coordinatorNotes?: Record<string, string>;
   /** The solution is closed: its diagrams say nothing about the library. */
   readOnly?: boolean;
+  /** False when the parent shows the {@link NoteAdder} itself. */
+  adder?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -491,7 +530,7 @@ export default function NotesPanel({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
-      <NoteAdder draftId={draftId} listHash={listHash} onchange={onchange} onstale={onstale} />
+      {adder && <NoteAdder draftId={draftId} listHash={listHash} onchange={onchange} onstale={onstale} />}
       <div className="flex justify-end px-4 py-1 border-b border-edge text-xs">
         <Btn small aria-expanded={deleted} onClick={() => setDeleted(!deleted)}>
           Deleted notes

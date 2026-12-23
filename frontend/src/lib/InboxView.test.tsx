@@ -14,6 +14,16 @@ const requests = vi.fn();
 const confirmRequest = vi.fn();
 const draftHelp = vi.fn();
 const updateNote = vi.fn();
+const addNote = vi.fn();
+const sharedEntry = {
+  id: "01JFAKE0000000000000000001",
+  type: "uml",
+  title: "Dispatch",
+  description: "",
+  tags: [],
+  createdAt: "",
+  updatedAt: "",
+};
 const graphFetch = vi.fn();
 type StreamCallbacks = {
   onJob: (job: Record<string, unknown>) => void;
@@ -41,7 +51,9 @@ vi.mock("./api", () => ({
   redactInboxComment: vi.fn(),
   requestInboxDraftHelp: (...a: unknown[]) => draftHelp(...a),
   updateInboxNote: (...a: unknown[]) => updateNote(...a),
-  addInboxNote: vi.fn(),
+  addInboxNote: (...a: unknown[]) => addNote(...a),
+  fetchSharedDiagrams: () => Promise.resolve({ entries: [sharedEntry], unreadable: [] }),
+  fetchSharedDiagram: () => Promise.resolve({ ...sharedEntry, body: "flowchart LR\n  a --> b", revision: "r1" }),
   deleteInboxNote: vi.fn(),
   reorderInboxNotes: vi.fn(),
   fetchInboxSummary: () => Promise.resolve({ openRequests: 0 }),
@@ -714,6 +726,29 @@ describe("InboxView notes", () => {
     await user.click(await screen.findByText("Rework the scorer"));
     expect(await screen.findByRole("region", { name: "Note: Acceptance Criteria" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Draft body")).toBeNull();
+  });
+
+  // TS-20: the reload turns the plain body into a list of notes, which must
+  // not close the picker over it.
+  it("keeps the import picker open when a reload adds notes to a plain item", async () => {
+    const n1 = { id: "n1", type: "general", title: "Note", body: "## notes", hash: "h1" };
+    const n2 = { id: "n2", type: "context", title: "Theirs", body: "x", hash: "h2" };
+    draft.mockResolvedValueOnce(full({ notes: [n1], listHash: "l1" }));
+    draft.mockResolvedValue(full({ notes: [n1, n2], listHash: "l2" }));
+    addNote.mockResolvedValueOnce({ kind: "conflict", current: null, listHash: "l2" });
+    addNote.mockResolvedValueOnce({ kind: "ok", notes: [n1, n2], listHash: "l3" });
+    render(<InboxView />);
+    await userEvent.click(await screen.findByText("Rework the scorer"));
+    await userEvent.click(await screen.findByRole("button", { name: "Import diagram" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Dispatch/ }));
+    await screen.findByLabelText("Title of the new note");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByText(/notes changed since you opened them/)).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Note: Theirs" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(screen.queryByLabelText("Title of the new note")).toBeNull());
+    expect(addNote.mock.calls.map((c) => c[2])).toEqual(["l1", "l2"]);
+    expect(screen.getAllByRole("button", { name: "Import diagram" })).toHaveLength(1);
   });
 
   it("keeps the plain editor for a single default note, with Add note", async () => {

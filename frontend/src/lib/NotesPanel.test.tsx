@@ -143,7 +143,7 @@ describe("NotesPanel diagram notes", () => {
     expect(within(d).queryByLabelText("Note body: Flow")).toBeNull();
     expect(within(d).queryByLabelText("Note title")).toBeNull();
     expect(within(d).queryByLabelText("Note type")).toBeNull();
-    expect(within(d).queryByRole("button", { name: /save/i })).toBeNull();
+    expect(within(d).queryByRole("button", { name: /^save (note|diagram)/i })).toBeNull();
     // The viewer edits nothing: its one control shows the canvas full screen,
     // and the editor opens only on an explicit Edit.
     expect(within(fig).getAllByRole("button").map((b) => b.textContent)).toEqual(["Full screen"]);
