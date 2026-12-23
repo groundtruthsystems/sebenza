@@ -158,11 +158,12 @@
           "id": "phase-3-task-3",
           "name": "Add the routes to the contract and client",
           "description": "Add schemas, contract entries, client calls and a contract test for the new routes.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/api-contract/",
             "frontend/src/lib/api.ts"
-          ]
+          ],
+          "commit_sha": "94b925c"
         },
         {
           "id": "phase-3-task-4",
