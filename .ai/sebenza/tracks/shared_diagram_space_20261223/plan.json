@@ -384,18 +384,19 @@
     {
       "id": "phase-6",
       "name": "Import and Save to shared",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-6-task-1",
           "name": "Write tests for import and Save to shared",
           "description": "Add failing tests for the picker, refusals, closed solutions, component links and saving a note to shared, and narrow the note card's no-save-button assertion.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/**/*.test.ts",
             "frontend/src/lib/**/*.test.tsx"
-          ]
+          ],
+          "commit_sha": "9a87d37"
         },
         {
           "id": "phase-6-task-2",
@@ -413,7 +414,7 @@
           "id": "phase-6-task-3",
           "name": "Implement the import picker",
           "description": "Add Import diagram beside New diagram, with search, preview, title and the existing note write.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/NotesPanel.tsx",
@@ -422,23 +423,25 @@
           ],
           "depends_on": [
             "phase-5-task-5"
-          ]
+          ],
+          "commit_sha": "9a87d37"
         },
         {
           "id": "phase-6-task-4",
           "name": "Implement Save to shared",
           "description": "Add the action and its dialog to UML and BPMN notes.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/NotesPanel.tsx"
-          ]
+          ],
+          "commit_sha": "9a87d37"
         },
         {
           "id": "phase-6-task-5",
           "name": "Execute import scenarios",
           "description": "Run the picker and Save to shared scenarios, and repeat the static checks with the picker included.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/"
           ],
@@ -456,15 +459,18 @@
             "TS-36",
             "TS-37",
             "TS-38"
-          ]
+          ],
+          "commit_sha": "9a87d37"
         },
         {
           "id": "phase-6-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "9a87d37"
         }
-      ]
+      ],
+      "checkpoint_sha": "9a87d37"
     },
     {
       "id": "phase-7",

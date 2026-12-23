@@ -61,7 +61,7 @@
         {
           "id": "phase-6",
           "name": "Import and Save to shared",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "phase-7",
@@ -71,12 +71,12 @@
       ],
       "progress": {
         "total_tasks": 38,
-        "completed_tasks": 28,
-        "percentage": 74
+        "completed_tasks": 33,
+        "percentage": 87
       },
       "spec_path": "./tracks/shared_diagram_space_20261223/spec.md",
       "plan_path": "./tracks/shared_diagram_space_20261223/plan.json",
-      "current_phase_id": "phase-6"
+      "current_phase_id": "phase-7"
     }
   ]
 }
