@@ -70,7 +70,7 @@ session survives even if you close the tab or the CLI process.
   the built-in agent CLIs — **`claude`**, **`grok`** (1.0.5+), **`codex`**, **`opencode`** (1.18.7+).
   `sebenza-cli init` lists which it found and at what version.
 
-Building from source additionally needs **Rust 1.85+** (2024 edition) and
+Building from source additionally needs **Rust 1.89+** (2024 edition) and
 **Node.js 20+** with npm — see [Build from source](#build-from-source).
 
 ### 2. Install
@@ -176,7 +176,7 @@ They all appear on the same dashboard, each under `/<prefix>`.
 
 ## Build from source
 
-Needed for Intel macOS, and for hacking on Sebenza. Requires **Rust 1.85+** (2024
+Needed for Intel macOS, and for hacking on Sebenza. Requires **Rust 1.89+** (2024
 edition) and **Node.js 20+** with npm.
 
 ```bash

@@ -2,6 +2,7 @@
 name = "libxml2-sys"
 version = "0.1.0"
 edition = "2024"
+rust-version.workspace = true
 description = "Static FFI bindings to the vendored libxml2, built without zlib, iconv, lzma or network support."
 license = "MIT"
 publish = false

@@ -294,7 +294,7 @@ Before marking any task complete, verify:
 # Frontend dependencies
 cd frontend && npm install && cd ..
 
-# Rust toolchain: 1.85+ (2024 edition). Fetch dependencies:
+# Rust toolchain: 1.89+ (2024 edition). Fetch dependencies:
 cargo fetch
 ```
 

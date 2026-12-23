@@ -2,7 +2,7 @@
 
 ## Backend — Rust
 
-Rust 1.85+ (2024 edition), Cargo workspace, four crates:
+Rust 1.89+ (2024 edition), Cargo workspace, four crates:
 
 | Crate | Path | Role |
 |---|---|---|
@@ -58,6 +58,10 @@ checks the static link on all three release targets. See `vendor/libxml2/VENDORE
 `roxmltree` for the hardened pre-pass (DOCTYPE, entity and XInclude refusal, depth and element
 caps) and the plane-DI rules, then libxml2 for XSD validation against the OMG BPMN 2.0 schemas
 vendored in `crates/common/resources/bpmn/` (sources and SHA-256s in its `README.md`).
+
+**Rust minimum (2026-12-23, track `uml_diagram_library_20261222`).** Raised from 1.85 to 1.89 and
+declared as `rust-version`. `std::fs::File::lock` was already used by `tracks_projection.rs`, so
+the old figure was out of date; the diagram library's cross-process lock uses it too.
 
 ## External dependencies
 
