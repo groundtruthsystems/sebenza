@@ -616,6 +616,19 @@
           ]
         },
         {
+          "id": "phase-7-task-5",
+          "name": "Teach the solution roles the uml format",
+          "description": "Tell the coordinator and architect how to write UML the canvas opens, checked against its parser (operator request, 2026-12-22).",
+          "status": "done",
+          "files": [
+            "skills/agents/solution-coordinator.md",
+            "skills/agents/solutions-architect.md",
+            "frontend/src/lib/diagram/",
+            "crates/sebenza-server/src/services/solution.rs"
+          ],
+          "commit_sha": "c9fccd9"
+        },
+        {
           "id": "phase-7-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the phase verification and checkpoint protocol in workflow.md.",
