@@ -212,6 +212,15 @@ export default function NavRail({
   return (
     <nav className="nav-rail" aria-label="Sections">
       <a
+        href="/inbox/diagrams"
+        className={cls("diagrams")}
+        title={LABELS.diagrams}
+        aria-label={LABELS.diagrams}
+        aria-current={active === "diagrams" ? "page" : undefined}
+      >
+        <Icon name="diagrams" />
+      </a>
+      <a
         href="/inbox"
         className={cls("inbox")}
         title={LABELS.inbox}
@@ -273,15 +282,6 @@ export default function NavRail({
           <Icon name="solutions" />
         </a>
       </div>
-      <a
-        href="/inbox/diagrams"
-        className={cls("diagrams")}
-        title={LABELS.diagrams}
-        aria-label={LABELS.diagrams}
-        aria-current={active === "diagrams" ? "page" : undefined}
-      >
-        <Icon name="diagrams" />
-      </a>
       <div className="nav-rail-spacer" />
       <a
         href="/registry"

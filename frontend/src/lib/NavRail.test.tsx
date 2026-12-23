@@ -64,12 +64,12 @@ describe("NavRail", () => {
     expect(screen.getByLabelText("Registry")).toBeInTheDocument();
   });
 
-  it("leads with the inbox", () => {
+  it("leads with the diagrams, then the inbox", () => {
     render(<NavRail active="inbox" projectBase="/demo" />);
     const labels = [...document.querySelectorAll(".nav-rail-btn")].map((b) =>
       b.getAttribute("aria-label"),
     );
-    expect(labels).toEqual(["Inbox", "Worktrees", "Archived solutions", "Diagrams", "Registry"]);
+    expect(labels).toEqual(["Diagrams", "Inbox", "Worktrees", "Archived solutions", "Registry"]);
   });
 
   it("links to the shared diagrams and marks them when open", () => {
