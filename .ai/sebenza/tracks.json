@@ -71,8 +71,8 @@
       ],
       "progress": {
         "total_tasks": 38,
-        "completed_tasks": 2,
-        "percentage": 5
+        "completed_tasks": 3,
+        "percentage": 8
       },
       "spec_path": "./tracks/shared_diagram_space_20261223/spec.md",
       "plan_path": "./tracks/shared_diagram_space_20261223/plan.json",

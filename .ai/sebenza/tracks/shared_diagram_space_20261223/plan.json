@@ -32,11 +32,12 @@
           "id": "phase-1-task-3",
           "name": "Share the audited write guard and BPMN route helpers",
           "description": "Make the library's Write guard generic over its error and let the new routes use the notes routes' BPMN check and refusal mapping.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/library_routes.rs",
             "crates/sebenza-server/src/inbox_routes.rs"
-          ]
+          ],
+          "commit_sha": "772649b"
         },
         {
           "id": "phase-1-task-4",
