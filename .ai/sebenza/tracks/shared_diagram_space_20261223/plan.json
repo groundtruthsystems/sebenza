@@ -475,19 +475,20 @@
     {
       "id": "phase-7",
       "name": "Docs and final verification",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-7-task-1",
           "name": "Document the shared diagram space",
           "description": "Describe the page, import, CLI, limits and backup in the README and record the change.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "README.md",
             "CHANGE_LOG.md",
             ".ai/sebenza/tech-stack.md"
-          ]
+          ],
+          "commit_sha": "e9612cb"
         },
         {
           "id": "phase-7-task-2",
