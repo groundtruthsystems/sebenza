@@ -1,5 +1,5 @@
 import dagre from "@dagrejs/dagre";
-import { CONTAINER_STEREOTYPE, isGroup, KIND_SPECS, UNLABELLED_SHAPES, type GraphDoc, type GraphNode } from "./model";
+import { isGroup, UNLABELLED_SHAPES, type GraphDoc, type GraphNode } from "./model";
 
 /** Room around a group's children, with extra at the top for its title. */
 const PAD = 24;
@@ -24,7 +24,6 @@ export function estimateSize(doc: GraphDoc, n: GraphNode): Size {
     const rows = n.attributes.length + n.methods.length;
     return { width, height: 36 + Math.max(rows, 1) * 18 + (doc.kind === "class" ? 16 : 0) };
   }
-  if (doc.kind === "deployment") return { width, height: n.shape === "interface" ? 72 : 58 };
   if (n.shape === "actor") return { width: Math.max(80, n.label.length * 7.5), height: 84 };
   if (n.shape === "decision") return { width: width + 30, height: 80 };
   return { width, height: 48 };
@@ -36,7 +35,6 @@ export function estimateSize(doc: GraphDoc, n: GraphNode): Size {
  * their size follows.
  */
 export function autoLayout(doc: GraphDoc, measured: Map<string, Size> = new Map()): GraphDoc {
-  if (KIND_SPECS[doc.kind].nestsContainers) return nestedLayout(doc, measured);
   const g = new dagre.graphlib.Graph({ compound: true, multigraph: true });
   g.setGraph({ rankdir: doc.direction, nodesep: 50, ranksep: 70, marginx: 20, marginy: 20 });
   g.setDefaultEdgeLabel(() => ({}));
@@ -84,61 +82,6 @@ export function autoLayout(doc: GraphDoc, measured: Map<string, Size> = new Map(
     return next;
   });
   return { ...doc, nodes };
-}
-
-/**
- * Layout for kinds whose links join containers, which dagre's clusters cannot
- * express. Each container's contents are laid out on their own, innermost
- * first, and the result is one box in the level above. A link counts at the
- * level where its two ends are in different boxes.
- */
-function nestedLayout(doc: GraphDoc, measured: Map<string, Size>): GraphDoc {
-  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
-  const placed = new Map<string, GraphNode>();
-
-  /** The node at `scope`'s own level that is, or contains, `id`. */
-  const at = (scope: string | undefined, id: string): string | undefined => {
-    let n = byId.get(id);
-    while (n && n.parent !== scope) n = n.parent ? byId.get(n.parent) : undefined;
-    return n?.id;
-  };
-
-  const layoutScope = (scope: string | undefined): Size => {
-    const kids = doc.nodes.filter((n) => n.parent === scope);
-    const g = new dagre.graphlib.Graph({ multigraph: true });
-    g.setGraph({ rankdir: doc.direction, nodesep: 50, ranksep: 60 });
-    for (const n of kids) g.setNode(n.id, { ...sizeOf(n) });
-    for (const e of doc.edges) {
-      const source = at(scope, e.source);
-      const target = at(scope, e.target);
-      if (!source || !target || source === target) continue;
-      const label = e.label ? { width: e.label.length * 7 + 8, height: 18, labelpos: "c" } : {};
-      g.setEdge(source, target, label, e.id);
-    }
-    dagre.layout(g);
-    let right = 0;
-    let bottom = 0;
-    for (const n of kids) {
-      const box = g.node(n.id);
-      const pos = { x: Math.round(box.x - box.width / 2) + PAD, y: Math.round(box.y - box.height / 2) + PAD_TOP + 8 };
-      placed.set(n.id, { ...n, pos, ...(isGroup(doc, n) ? { size: { w: box.width, h: box.height } } : {}) });
-      right = Math.max(right, pos.x + box.width);
-      bottom = Math.max(bottom, pos.y + box.height);
-    }
-    return { width: Math.ceil(right) + PAD, height: Math.ceil(bottom) + PAD };
-  };
-
-  const sizeOf = (n: GraphNode): Size => {
-    if (!isGroup(doc, n)) return measured.get(n.id) ?? estimateSize(doc, n);
-    // The title has to fit on one line as well as the contents below it.
-    const title = Math.ceil(n.label.length * 7.5 + (CONTAINER_STEREOTYPE[n.shape]?.length ?? 0) * 6 + 36);
-    if (!doc.nodes.some((c) => c.parent === n.id)) return { width: Math.max(180, title), height: 100 };
-    const inner = layoutScope(n.id);
-    return { width: Math.max(inner.width, title), height: inner.height };
-  };
-
-  layoutScope(undefined);
-  return { ...doc, nodes: doc.nodes.map((n) => placed.get(n.id) ?? n) };
 }
 
 /** Whether any node still needs a position. */

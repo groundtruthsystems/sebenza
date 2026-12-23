@@ -116,30 +116,4 @@ describe("DiagramEditor", () => {
     await openSource(user);
     expect(source()).toContain("class Order_line {\n    +int qty\n  }");
   });
-
-  it("draws a deployment diagram with nested containers and reopens it", async () => {
-    const user = userEvent.setup();
-    const onSave = vi.fn();
-    const { unmount } = render(<DiagramEditor initialSource={null} onSave={onSave} onCancel={vi.fn()} />);
-    await user.click(screen.getByRole("button", { name: /Deployment diagram/ }));
-    expect(screen.getByLabelText("Direction")).toHaveTextContent(/^Top to bottomLeft to right$/);
-    await user.click(screen.getByRole("button", { name: "+ Node" }));
-    // Each new shape goes into the selected container.
-    await user.click(screen.getByRole("button", { name: "+ Device" }));
-    await user.selectOptions(screen.getByLabelText("Type"), "Execution environment");
-    await user.click(screen.getByRole("button", { name: "+ Artifact" }));
-    expect(screen.getByLabelText("Type")).not.toHaveTextContent("Device");
-
-    await user.click(screen.getByRole("button", { name: "Insert diagram" }));
-    const saved = onSave.mock.calls[0][0] as string;
-    expect(saved).toContain(
-      ['  subgraph d1 ["«node» Node"]', '    subgraph d2 ["«environment» Device"]', '      d3["«artifact» Artifact"]', "    end", "  end"].join("\n"),
-    );
-    unmount();
-
-    render(<DiagramEditor initialSource={saved} onSave={onSave} onCancel={vi.fn()} />);
-    expect(screen.getByRole("heading", { level: 2, name: "Deployment diagram" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "canvas" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("Artifact")).toBeInTheDocument();
-  });
 });

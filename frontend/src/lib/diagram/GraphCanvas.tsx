@@ -16,7 +16,7 @@ import "@xyflow/react/dist/style.css";
 import Btn from "../Btn";
 import GraphInspector from "./Inspector";
 import { autoLayout, estimateSize, type Size } from "./layout";
-import { isGroup, isGroupShape, KIND_SPECS, parentsFirst, type GraphDoc, type GraphNode } from "./model";
+import { isGroup, KIND_SPECS, parentsFirst, type GraphDoc, type GraphNode } from "./model";
 import { CanvasActionsContext, NODE_TYPES, type CanvasActions, type NodeData } from "./nodes";
 import { EDGE_TYPES, MarkerDefs, sideHandles, type DiagramEdgeType } from "./edges";
 import {
@@ -24,7 +24,6 @@ import {
   addEdge,
   addNode,
   deleteItems,
-  dropNode,
   moveNodes,
   resizeNode,
   reverseEdge,
@@ -179,12 +178,7 @@ export default function GraphCanvas({ doc, onChange }: Props) {
       let next = moveNodes(doc, new Map(dragged.map((n) => [n.id, n.position])));
       // Dropping onto a group moves the node into it; dropping outside
       // every group moves it out to the top level.
-      if (spec.nestsContainers) {
-        const size = { width: node.measured?.width ?? 0, height: node.measured?.height ?? 0 };
-        const dropped = dropNode(next, node.id, size);
-        if (dropped.doc !== next) pendingSelect.current = new Set([dropped.id]);
-        next = dropped.doc;
-      } else if (spec.groupShapes) {
+      if (spec.groupShape) {
         const mine = new Set([node.id]);
         const target = flow
           .getIntersectingNodes(node)
@@ -199,7 +193,7 @@ export default function GraphCanvas({ doc, onChange }: Props) {
       }
       onChange(next);
     },
-    [doc, flow, onChange, spec],
+    [doc, flow, onChange, spec.groupShape],
   );
 
   const actions: CanvasActions = useMemo(
@@ -218,8 +212,7 @@ export default function GraphCanvas({ doc, onChange }: Props) {
 
   const add = (shape: string) => {
     // New nodes go into a selected group, or the middle of the view.
-    const nests = spec.nestsContainers || !isGroupShape(doc.kind, shape);
-    const group = selectedNode && isGroup(doc, selectedNode) && nests ? selectedNode : null;
+    const group = selectedNode && isGroup(doc, selectedNode) && shape !== spec.groupShape ? selectedNode : null;
     let pos: { x: number; y: number };
     if (group) {
       const kids = doc.nodes.filter((n) => n.parent === group.id).length;
