@@ -224,17 +224,17 @@ pub async fn delete_component(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// One authorised library write, which audits how it ended.
-struct Write<'a> {
+/// One authorised operator write, which audits how it ended.
+pub(crate) struct Write<'a> {
     state: &'a AppState,
     action: &'static str,
-    /// The component id of the path, when it is one.
-    id: Option<String>,
+    /// The record id of the path, when it is one.
+    pub(crate) id: Option<String>,
     class: CredentialClass,
 }
 
 impl<'a> Write<'a> {
-    fn authorise(
+    pub(crate) fn authorise(
         state: &'a AppState,
         headers: &HeaderMap,
         action: &'static str,
@@ -250,26 +250,34 @@ impl<'a> Write<'a> {
         })
     }
 
-    fn audit(&self, id: Option<&str>, revision: Option<&str>, refusal: Option<&'static str>) {
+    pub(crate) fn audit(
+        &self,
+        id: Option<&str>,
+        revision: Option<&str>,
+        refusal: Option<&'static str>,
+    ) {
         self.state
             .inbox
             .audit_operator(self.action, id, Some(self.class), revision, refusal);
     }
 
     /// `error`, audited as this write's refusal.
-    fn refused(&self, error: ApiError) -> ApiError {
+    pub(crate) fn refused(&self, error: ApiError) -> ApiError {
         let code = error.code.unwrap_or("failed");
         self.audit(self.id.as_deref(), None, Some(code));
         error
     }
 
     /// The request body, or its audited refusal.
-    fn request<T>(&self, body: Result<Json<T>, ApiError>) -> Result<T, ApiError> {
+    pub(crate) fn request<T>(&self, body: Result<Json<T>, ApiError>) -> Result<T, ApiError> {
         body.map(|Json(b)| b).map_err(|e| self.refused(e))
     }
 
-    /// The library's answer, or its audited refusal.
-    fn outcome<T>(&self, result: Result<T, LibraryError>) -> Result<T, ApiError> {
+    /// The service's answer, or its audited refusal.
+    pub(crate) fn outcome<T, E: Into<ApiError>>(
+        &self,
+        result: Result<T, E>,
+    ) -> Result<T, ApiError> {
         result.map_err(|e| self.refused(e.into()))
     }
 }
@@ -285,7 +293,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|_| ApiError::new(500, "task panicked".to_string()))
 }
 
-fn missing_revision() -> ApiError {
+pub(crate) fn missing_revision() -> ApiError {
     ApiError::coded(400, "bad_request", "expectedRevision is required".into())
 }
 

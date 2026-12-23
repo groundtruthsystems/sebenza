@@ -578,7 +578,7 @@ fn authorise_note_write(
 }
 
 /// Runs the shared validator off the async runtime.
-async fn validate_blocking(xml: String, mode: ScanMode) -> Result<Validated, ApiError> {
+pub(crate) async fn validate_blocking(xml: String, mode: ScanMode) -> Result<Validated, ApiError> {
     let validator = BpmnValidator::shared().map_err(|e| ApiError::new(500, e.to_string()))?;
     tokio::task::spawn_blocking(move || validator.validate(&xml, mode))
         .await
@@ -588,7 +588,7 @@ async fn validate_blocking(xml: String, mode: ScanMode) -> Result<Validated, Api
 
 /// A pipeline refusal as the API's error: 422 with the reason code, the
 /// schema reasons, or a sensitive hit's category and location.
-fn rejection_error(rejection: Rejection) -> ApiError {
+pub(crate) fn rejection_error(rejection: Rejection) -> ApiError {
     match rejection {
         Rejection::Internal(message) => ApiError::new(500, message),
         Rejection::SensitiveContent(findings) => sensitive_error("body", &findings),
