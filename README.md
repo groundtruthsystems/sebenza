@@ -617,8 +617,11 @@ an audit comment on the item naming the action, the credential and the hash it a
 
 Once a solution's design is approved it appears in the nav rail under **Worktrees**, as a button
 with its initials and a badge when its worktree agents are waiting on you. It opens a workspace at
-`/inbox/solutions/<id>`: the solution's Design, Coordinator, Requests and Graph pages, and every
-worktree its handovers produced, grouped by project. A live worktree embeds the full terminal view
+`/inbox/solutions/<id>`, on its **Dashboard**: the solution in the centre with the number of requests
+waiting on you, and a panel per worktree, green while its agent works, orange when it needs you, blue
+when its planned tasks are done and gray when inactive or closed. A panel opens its worktree; a
+connection opens that worktree's handover beside it. The menu also has the Coordinator, Design,
+Requests and Graph pages, and every worktree its handovers produced, grouped by project. A live worktree embeds the full terminal view
 (tabs, tracks, Open Session) bound to its own project; one still being created, failed, missing or
 in a project the daemon cannot read shows why instead, and a drafted handover links to its review.
 
