@@ -1,6 +1,6 @@
 /**
- * One accepted solution in one place (UC-02, UC-03): its pages (Design,
- * Coordinator, Requests, Graph) and every worktree it produced, across
+ * One accepted solution in one place (UC-02, UC-03): its Dashboard, its pages
+ * (Coordinator, Design, Requests, Graph) and every worktree it produced, across
  * projects, each opening an embedded {@link WorktreePane}. The header closes
  * it as complete (UC-04) or, once archived, reopens it (UC-06).
  *
@@ -8,7 +8,7 @@
  * archive at `/inbox/solutions`.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import Btn from "./Btn";
 import NavRail from "./NavRail";
 import DesignTab from "./DesignTab";
@@ -37,17 +37,32 @@ import { errorMessage } from "./utils";
 import { useInboxAgentJobs } from "./useInboxItem";
 import type { InboxNote } from "./api";
 
+/** Loaded on demand: it brings the canvas library. */
+const SolutionDashboard = lazy(() => import("./SolutionDashboard"));
+
 /** How often the workspace re-reads its entries while visible. */
 export const WORKSPACE_POLL_MS = 5_000;
 
-export type WorkspacePage = "design" | "coordinator" | "requests" | "graph";
+export type WorkspacePage = "dashboard" | "coordinator" | "design" | "requests" | "graph";
 
-const PAGES: { id: WorkspacePage; label: string }[] = [
-  { id: "design", label: "Design" },
-  { id: "coordinator", label: "Coordinator" },
-  { id: "requests", label: "Requests" },
-  { id: "graph", label: "Graph" },
+interface PageLink {
+  id: WorkspacePage;
+  label: string;
+}
+
+const MENU: { section: string; pages: PageLink[] }[] = [
+  { section: "Overview", pages: [{ id: "dashboard", label: "Dashboard" }] },
+  {
+    section: "Pages",
+    pages: [
+      { id: "coordinator", label: "Coordinator" },
+      { id: "design", label: "Design" },
+      { id: "requests", label: "Requests" },
+      { id: "graph", label: "Graph" },
+    ],
+  },
 ];
+const PAGES = MENU.flatMap((m) => m.pages);
 
 /** Where the browser is: a workspace (`id`) or the archive list. */
 export function parseSolutionRoute(loc: { pathname: string; search: string }): {
@@ -59,14 +74,17 @@ export function parseSolutionRoute(loc: { pathname: string; search: string }): {
   const q = new URLSearchParams(loc.search);
   const page = PAGES.some((p) => p.id === q.get("page"))
     ? (q.get("page") as WorkspacePage)
-    : "design";
+    : // Full-screen design links saved while Design was the default name no page.
+      q.get("view") === "full" && !q.get("request")
+      ? "design"
+      : "dashboard";
   return { id: m ? decodeURIComponent(m[1]) : null, page, worktree: q.get("wt") };
 }
 
 export function workspaceHref(id: string, page?: WorkspacePage, worktree?: string): string {
   const q = new URLSearchParams();
   if (worktree) q.set("wt", worktree);
-  else if (page && page !== "design") q.set("page", page);
+  else if (page && page !== "dashboard") q.set("page", page);
   const s = q.toString();
   return `/inbox/solutions/${encodeURIComponent(id)}${s ? `?${s}` : ""}`;
 }
@@ -157,6 +175,12 @@ function SolutionWorkspace({
     return () => clearInterval(timer);
   }, [load]);
 
+  const openWorktree = useCallback(
+    (e: WorkspaceEntry) => navigate(workspaceHref(id, undefined, entryKey(e))),
+    [id, navigate],
+  );
+  const openRequests = useCallback(() => navigate(workspaceHref(id, "requests")), [id, navigate]);
+
   if (!view) {
     return <Centered>{error || "Loading solution…"}</Centered>;
   }
@@ -225,15 +249,19 @@ function SolutionWorkspace({
       )}
       <div className="flex-1 min-h-0 flex">
         <aside className="w-56 shrink-0 border-r border-edge overflow-y-auto py-2" aria-label="Solution parts">
-          <SectionLabel>Pages</SectionLabel>
-          {PAGES.map((p) => (
-            <SideLink
-              key={p.id}
-              active={!selected && page === p.id}
-              onClick={() => navigate(workspaceHref(id, p.id))}
-            >
-              {p.label}
-            </SideLink>
+          {MENU.map((m) => (
+            <div key={m.section}>
+              <SectionLabel>{m.section}</SectionLabel>
+              {m.pages.map((p) => (
+                <SideLink
+                  key={p.id}
+                  active={!selected && page === p.id}
+                  onClick={() => navigate(workspaceHref(id, p.id))}
+                >
+                  {p.label}
+                </SideLink>
+              ))}
+            </div>
           ))}
           <SectionLabel>Worktrees</SectionLabel>
           {view.entries.length === 0 && (
@@ -259,7 +287,15 @@ function SolutionWorkspace({
           {selected ? (
             <EntryView entry={selected} closed={closed} onOpenHandover={() => navigate(workspaceHref(id, "design"))} />
           ) : (
-            <PageView id={id} page={page} entries={view.entries} closed={closed} />
+            <PageView
+              id={id}
+              title={view.title}
+              page={page}
+              entries={view.entries}
+              closed={closed}
+              onOpenWorktree={openWorktree}
+              onOpenRequests={openRequests}
+            />
           )}
         </section>
       </div>
@@ -292,14 +328,20 @@ function SolutionWorkspace({
 
 function PageView({
   id,
+  title,
   page,
   entries,
   closed,
+  onOpenWorktree,
+  onOpenRequests,
 }: {
   id: string;
+  title: string;
   page: WorkspacePage;
   entries: WorkspaceEntry[];
   closed: boolean;
+  onOpenWorktree: (entry: WorkspaceEntry) => void;
+  onOpenRequests: () => void;
 }) {
   const worktrees = useMemo(
     () =>
@@ -309,6 +351,20 @@ function PageView({
     [entries],
   );
   switch (page) {
+    case "dashboard":
+      return (
+        <Suspense fallback={<Centered>Loading…</Centered>}>
+          <SolutionDashboard
+            key={id}
+            id={id}
+            title={title}
+            entries={entries}
+            closed={closed}
+            onOpenWorktree={onOpenWorktree}
+            onOpenRequests={onOpenRequests}
+          />
+        </Suspense>
+      );
     case "design":
       return (
         <div className="flex-1 overflow-y-auto">

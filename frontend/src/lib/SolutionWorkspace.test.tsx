@@ -23,6 +23,28 @@ vi.mock("./DesignTab", () => ({
     </div>
   ),
 }));
+vi.mock("./SolutionDashboard", () => ({
+  default: ({
+    title,
+    closed,
+    onOpenRequests,
+    onOpenWorktree,
+    entries,
+  }: {
+    title: string;
+    closed: boolean;
+    entries: WorkspaceEntry[];
+    onOpenRequests: () => void;
+    onOpenWorktree: (e: WorkspaceEntry) => void;
+  }) => (
+    <div>
+      dashboard {title}
+      {closed ? " closed" : ""}
+      <button onClick={onOpenRequests}>dash requests</button>
+      <button onClick={() => onOpenWorktree(entries[0])}>dash worktree</button>
+    </div>
+  ),
+}));
 vi.mock("./GraphTab", () => ({ default: () => <div>graph page</div> }));
 vi.mock("./CoordinatorTab", () => ({
   default: ({ readOnly }: { readOnly?: boolean }) => (
@@ -170,8 +192,15 @@ describe("solution routes", () => {
     });
     expect(parseSolutionRoute({ pathname: "/inbox/solutions", search: "" }).id).toBeNull();
     expect(parseSolutionRoute({ pathname: "/inbox/solutions/01S", search: "?page=x" }).page).toBe(
-      "design",
+      "dashboard",
     );
+    expect(parseSolutionRoute({ pathname: "/inbox/solutions/01S", search: "" }).page).toBe("dashboard");
+    // Saved full-screen design links carry no page; they still open Design.
+    for (const search of ["?item=01S&handover=acme&view=full", "?item=01S&view=full&doc=brief", "?item=01S&view=full"])
+      expect(parseSolutionRoute({ pathname: "/inbox/solutions/01S", search }).page).toBe("design");
+    expect(workspaceHref("01S")).toBe("/inbox/solutions/01S");
+    expect(workspaceHref("01S", "dashboard")).toBe("/inbox/solutions/01S");
+    expect(workspaceHref("01S", "design")).toBe("/inbox/solutions/01S?page=design");
     expect(workspaceHref("01S", "requests")).toBe("/inbox/solutions/01S?page=requests");
     expect(workspaceHref("01S", undefined, "acme:b")).toBe("/inbox/solutions/01S?wt=acme%3Ab");
   });
@@ -185,11 +214,19 @@ describe("SolutionWorkspace", () => {
     render(<SolutionsPage />);
     expect(await screen.findByRole("heading", { name: "Billing" })).toBeInTheDocument();
     expect(screen.getByText("handover · acme, portal")).toBeInTheDocument();
-    expect(screen.getByText("design 01S")).toBeInTheDocument();
+    expect(await screen.findByText("dashboard Billing")).toBeInTheDocument();
     const parts = screen.getByLabelText("Solution parts");
-    for (const p of ["Design", "Coordinator", "Requests", "Graph"]) {
-      expect(within(parts).getByRole("button", { name: p })).toBeInTheDocument();
-    }
+    const order = [...parts.querySelectorAll("p, button")].map((n) => n.textContent);
+    expect(order.slice(0, 8)).toEqual([
+      "Overview",
+      "Dashboard",
+      "Pages",
+      "Coordinator",
+      "Design",
+      "Requests",
+      "Graph",
+      "Worktrees",
+    ]);
     expect(within(parts).getByText("acme")).toBeInTheDocument();
     expect(within(parts).getByText("portal")).toBeInTheDocument();
 
@@ -198,6 +235,17 @@ describe("SolutionWorkspace", () => {
     expect(screen.getByText("requests for 1")).toBeInTheDocument();
     await userEvent.click(within(parts).getByRole("button", { name: "Graph" }));
     expect(screen.getByText("graph page")).toBeInTheDocument();
+  });
+
+  it("opens requests and worktrees from the dashboard", async () => {
+    at("/inbox/solutions/01S");
+    render(<SolutionsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "dash requests" }));
+    expect(window.location.search).toBe("?page=requests");
+    await userEvent.click(screen.getByRole("button", { name: "Dashboard" }));
+    expect(window.location.search).toBe("");
+    await userEvent.click(screen.getByRole("button", { name: "dash worktree" }));
+    expect(screen.getByTestId("pane")).toHaveTextContent("/acme factory/acme-1");
   });
 
   // TS-20, TS-22: a live worktree embeds the pane bound to its own project.
