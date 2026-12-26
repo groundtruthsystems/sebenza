@@ -23,7 +23,7 @@
           "id": "phase-1-task-2",
           "name": "Add the confined helper role",
           "description": "Test first, add the role, its launch flags, per-job time limit and own reply parser.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/role_runner/",
             "crates/sebenza-server/src/services/agent_stream.rs",
@@ -31,7 +31,8 @@
             "crates/sebenza-server/src/services/system_agent/",
             "skills/agents/diagram-helper.md",
             "crates/common/src/domain/factory.rs"
-          ]
+          ],
+          "commit_sha": "4b09ce1"
         },
         {
           "id": "phase-1-task-3",
