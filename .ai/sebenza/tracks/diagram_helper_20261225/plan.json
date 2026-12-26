@@ -5,7 +5,7 @@
     {
       "id": "phase-1",
       "name": "Confinement and role",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -30,7 +30,8 @@
             "crates/sebenza-server/src/services/chat/",
             "crates/sebenza-server/src/services/system_agent/",
             "skills/agents/diagram-helper.md",
-            "crates/common/src/domain/factory.rs"
+            "crates/common/src/domain/factory.rs",
+            "skills/MIGRATION.md"
           ],
           "commit_sha": "4b09ce1"
         },
@@ -38,32 +39,36 @@
           "id": "phase-1-task-3",
           "name": "Add the live confinement test",
           "description": "Add the opt-in test with planted files and run it against the installed claude; stop if it fails.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/role_runner/"
-          ]
+          ],
+          "commit_sha": "ad7675a"
         },
         {
           "id": "phase-1-task-4",
           "name": "Execute confinement scenarios",
           "description": "Run TS-32 and TS-39.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/role_runner/"
           ],
           "test_scenarios": [
             "TS-32",
             "TS-39"
-          ]
+          ],
+          "commit_sha": "ad7675a"
         },
         {
           "id": "phase-1-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "ad7675a"
         }
-      ]
+      ],
+      "checkpoint_sha": "ad7675a"
     },
     {
       "id": "phase-2",
