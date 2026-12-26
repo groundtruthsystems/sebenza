@@ -5,7 +5,7 @@
     {
       "id": "phase-1",
       "name": "Pin today's behaviour",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -27,10 +27,12 @@
           "id": "phase-1-task-2",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "12efe2a"
         }
-      ]
+      ],
+      "checkpoint_sha": "12efe2a"
     },
     {
       "id": "phase-2",
