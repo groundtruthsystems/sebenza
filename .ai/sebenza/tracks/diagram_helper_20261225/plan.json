@@ -73,21 +73,22 @@
     {
       "id": "phase-2",
       "name": "Settings and provider",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-2-task-1",
           "name": "Add the helper setting",
           "description": "Test first, add factory.diagrams.helper and keep it on a dashboard save.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/domain/factory.rs",
             "crates/common/src/config.rs",
             ".ai/sebenza.example.yaml",
             "crates/sebenza-server/src/server.rs",
             "crates/sebenza-server/src/operator_routes.rs"
-          ]
+          ],
+          "commit_sha": "d45a228"
         },
         {
           "id": "phase-2-task-2",
