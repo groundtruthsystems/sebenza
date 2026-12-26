@@ -245,18 +245,20 @@
     {
       "id": "phase-4",
       "name": "Conversation and turns",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-4-task-1",
           "name": "Store the conversation",
           "description": "Test first, keep messages, proposals and grants with expiry, limits and recovery.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/diagram_chat/",
             "crates/common/src/services/diagram_space.rs",
+            "crates/common/src/services/diagram_space_tests.rs",
             "crates/common/src/services/diagram_library.rs",
+            "crates/common/src/services/diagram_library_tests.rs",
             "crates/common/src/adapters/",
             "crates/sebenza-server/src/route_table.rs",
             "crates/sebenza-server/src/server.rs",
@@ -264,7 +266,8 @@
             "crates/sebenza-server/src/operator_auth.rs",
             "crates/sebenza-server/src/operator_routes.rs",
             "crates/sebenza-server/src/services/mod.rs"
-          ]
+          ],
+          "commit_sha": "d01abc5"
         },
         {
           "id": "phase-4-task-2",
@@ -275,7 +278,9 @@
             "crates/sebenza-server/src/services/diagram_chat/",
             "crates/common/src/services/content_scan.rs",
             "crates/common/src/services/diagram_library.rs",
-            "crates/common/src/services/diagram_space.rs"
+            "crates/common/src/services/diagram_library_tests.rs",
+            "crates/common/src/services/diagram_space.rs",
+            "crates/common/src/services/diagram_space_tests.rs"
           ]
         },
         {
@@ -332,7 +337,9 @@
           "files": [
             "crates/sebenza-server/src/services/diagram_chat/",
             "crates/common/src/services/diagram_space.rs",
+            "crates/common/src/services/diagram_space_tests.rs",
             "crates/common/src/services/diagram_library.rs",
+            "crates/common/src/services/diagram_library_tests.rs",
             "crates/common/src/diagram_change/",
             "crates/common/src/mermaid/",
             "crates/common/src/bpmn/",
