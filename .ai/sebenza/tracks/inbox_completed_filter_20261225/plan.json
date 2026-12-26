@@ -101,21 +101,22 @@
     {
       "id": "phase-3",
       "name": "Inbox page",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-3-task-1",
           "name": "Show completed, labels and empty text",
           "description": "Test first, replace the toggle, label completed rows and explain hidden matches.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/InboxView.tsx",
             "frontend/src/lib/InboxView.test.tsx",
             "frontend/src/lib/api.ts",
             "frontend/src/lib/api.test.ts",
             "frontend/src/lib/api-contract/"
-          ]
+          ],
+          "commit_sha": "572aaa3"
         },
         {
           "id": "phase-3-task-2",
@@ -136,7 +137,7 @@
           "id": "phase-3-task-3",
           "name": "Execute page scenarios",
           "description": "Run TS-10 to TS-15, TS-19 and TS-20.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/"
           ],
@@ -149,31 +150,35 @@
             "TS-15",
             "TS-19",
             "TS-20"
-          ]
+          ],
+          "commit_sha": "572aaa3"
         },
         {
           "id": "phase-3-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "572aaa3"
         }
-      ]
+      ],
+      "checkpoint_sha": "572aaa3"
     },
     {
       "id": "phase-4",
       "name": "CLI and documentation",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-4-task-1",
           "name": "Update inbox ls",
           "description": "Test first, send both flags, label completed rows and correct the help and empty text.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/"
-          ]
+          ],
+          "commit_sha": "b18a3a9"
         },
         {
           "id": "phase-4-task-2",
