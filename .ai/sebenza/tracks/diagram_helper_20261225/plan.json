@@ -245,7 +245,7 @@
     {
       "id": "phase-4",
       "name": "Conversation and turns",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -323,10 +323,12 @@
           "id": "phase-4-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "3464374"
         }
-      ]
+      ],
+      "checkpoint_sha": "3464374"
     },
     {
       "id": "phase-5",
