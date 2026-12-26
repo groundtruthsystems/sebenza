@@ -24,7 +24,7 @@ const TOKENS: [(&str, &str); 5] = [
 ];
 
 /// A node as the flowchart declares it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Node {
     pub id: String,
     pub shape: &'static str,
@@ -68,13 +68,13 @@ pub struct Flowchart {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
     Header,
-    Meta(String),
-    /// A declaration of this node, or only a mention of it.
-    Node {
-        id: String,
-        declared: bool,
-    },
-    Edge(usize),
+    /// A `sebenza:` line: its key and value.
+    Meta(String, String),
+    /// A node as this line has it, in the group the line is in. Without a
+    /// label span the line only mentions it.
+    Node(Node),
+    /// The edge at this index, and the group its line is in.
+    Edge(usize, Option<String>),
     End(String),
 }
 
@@ -238,7 +238,7 @@ fn subgraph(line: &str) -> Option<(&str, Option<&str>)> {
 impl<'a> Reader<'a> {
     fn line(&mut self, line: &'a str) -> Option<Vec<Said>> {
         if line.starts_with("%%") {
-            return self.meta(line).map(|m| vec![Said::Meta(m)]);
+            return self.meta(line).map(|said| vec![said]);
         }
         if let Some((id, label)) = subgraph(line) {
             let at = self.touch(id);
@@ -247,9 +247,9 @@ impl<'a> Reader<'a> {
             node.shape = "subgraph";
             node.label = label.map_or_else(|| id.to_string(), unquote);
             node.label_span = span;
+            let said = self.here(at);
             self.scope.push(id.to_string());
-            let (id, declared) = (id.to_string(), true);
-            return Some(vec![Said::Node { id, declared }]);
+            return Some(vec![Said::Node(said)]);
         }
         if line == "end" {
             return Some(vec![Said::End(self.scope.pop()?)]);
@@ -272,10 +272,14 @@ impl<'a> Reader<'a> {
                 entry.label = unquote(label);
                 entry.label_span = Some(span);
             }
-            let (id, declared) = (node.id.to_string(), node.shape.is_some());
-            said.push(Said::Node { id, declared });
+            let mut here = self.here(at);
+            if node.shape.is_none() {
+                here.label_span = None;
+            }
+            said.push(Said::Node(here));
             if let Some((source, token, label)) = pending.take() {
-                said.push(Said::Edge(self.out.edges.len()));
+                let group = self.scope.last().cloned();
+                said.push(Said::Edge(self.out.edges.len(), group));
                 self.out.edges.push(Edge {
                     source,
                     target: node.id.to_string(),
@@ -289,6 +293,14 @@ impl<'a> Reader<'a> {
             let (token, label, after) = edge(node.rest)?;
             pending = Some((node.id.to_string(), token, label));
             rest = after;
+        }
+    }
+
+    /// The node at `at`, in the group the current line is in.
+    fn here(&self, at: usize) -> Node {
+        Node {
+            parent: self.scope.last().cloned(),
+            ..self.out.nodes[at].clone()
         }
     }
 
@@ -320,9 +332,9 @@ impl<'a> Reader<'a> {
         start..start + part.len()
     }
 
-    /// A `%% sebenza:<key> <value>` line; its key, or `None` for any other
-    /// comment, which the canvas could not keep.
-    fn meta(&mut self, line: &str) -> Option<String> {
+    /// A `%% sebenza:<key> <value>` line, or `None` for any other comment,
+    /// which the canvas could not keep.
+    fn meta(&mut self, line: &str) -> Option<Said> {
         let rest = trim_start(line.strip_prefix("%%")?).strip_prefix("sebenza:")?;
         let (key, value) = word(rest)?;
         let value = trim_start(value);
@@ -345,18 +357,17 @@ impl<'a> Reader<'a> {
                 let span = self.span(json);
                 let entry = (id.to_string(), json.to_string(), span);
                 self.out.meta.elements.push(entry);
-                return Some(format!("element {id}"));
             }
             "kind" if meta.kind.is_none() => meta.kind = Some(trim(value).to_string()),
             "format" if meta.format.is_none() => meta.format = Some(trim(value).to_string()),
             _ => return None,
         }
-        Some(key.to_string())
+        Some(Said::Meta(key.to_string(), value.to_string()))
     }
 }
 
 /// Positions by element id. Anything but lists of numbers marks it damaged.
-fn read_layout(json: &str, damaged: &mut bool) -> HashMap<String, Vec<f64>> {
+pub fn read_layout(json: &str, damaged: &mut bool) -> HashMap<String, Vec<f64>> {
     let Ok(Value::Object(entries)) = serde_json::from_str(json) else {
         *damaged = true;
         return HashMap::new();

@@ -3,7 +3,7 @@
 
 use super::flowchart::{self, Flowchart, Node, Said};
 use super::rules::{
-    MAX_LABEL, MAX_TEXT, decode, has_line_end, is_line, is_stereotype, read_element, trim,
+    MAX_LABEL, MAX_TEXT, decode, has_line_end, is_line, is_stereotype, read_element, trim, word,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -139,15 +139,42 @@ pub struct UmlDoc {
     pub direction: &'static str,
     pub elements: Vec<Element>,
     pub connections: Vec<Connection>,
-    /// Per source line, what it says without its spelling. A line that adds
-    /// nothing to the fields above starts with `extra`.
+    /// Per source line, what it says without its spelling.
     #[serde(skip)]
-    pub statements: Vec<String>,
+    pub statements: Vec<Vec<String>>,
 }
 
 impl UmlDoc {
     pub fn element(&self, id: &str) -> Option<&Element> {
         self.elements.iter().find(|e| e.id == id)
+    }
+
+    /// The statements that say everything in this diagram once. What
+    /// [`Self::statements`] has more or less of is not part of the diagram.
+    pub fn plain_statements(&self) -> Vec<String> {
+        let mut out = vec![
+            format!("direction {}", self.direction),
+            format!("kind {}", self.kind.as_str()),
+            format!("format {FORMAT}"),
+        ];
+        for e in &self.elements {
+            out.push(say_element(e));
+            if self.kind.can_contain(e.shape, "note") {
+                out.push(format!("end {}", e.id));
+            }
+            if e.details_span.is_some() {
+                out.push(say_details(&e.id, &e.properties, e.component.as_ref()));
+            }
+        }
+        out.extend(self.connections.iter().map(|c| say_connection(c, None)));
+        let placed = self.elements.iter();
+        let mut placed = placed
+            .filter_map(|e| Some((e.id.as_str(), e.position.as_ref()?)))
+            .peekable();
+        if placed.peek().is_some() {
+            out.push(say_layout(placed));
+        }
+        out
     }
 }
 
@@ -190,7 +217,7 @@ pub fn read_uml(kind: UmlKind, src: &str) -> Option<UmlDoc> {
         let parent = e.parent.as_deref().map(|p| shapes.get(p).copied());
         parent.is_none_or(|p| kind.can_contain(p.unwrap_or_default(), e.shape))
     });
-    let statements = statements(&chart, &connections);
+    let statements = statements(kind, &chart, &connections);
     contained.then_some(UmlDoc {
         kind,
         direction: chart.direction,
@@ -280,35 +307,63 @@ fn read_edge(kind: UmlKind, edge: &flowchart::Edge) -> Option<Connection> {
     })
 }
 
-/// What each line says, so two texts can be compared without their spelling.
-fn statements(chart: &Flowchart, connections: &[Connection]) -> Vec<String> {
-    let mut declared = std::collections::HashSet::new();
-    let ids: std::collections::HashSet<&str> = chart.nodes.iter().map(|n| n.id.as_str()).collect();
-    let mut line = |said: &Vec<Said>| {
-        let has_edge = said.iter().any(|s| matches!(s, Said::Edge(_)));
-        let parts = said.iter().filter_map(|s| match s {
-            Said::Header => Some("header".to_string()),
-            Said::End(id) => Some(format!("end {id}")),
-            Said::Meta(key) => Some(match key.strip_prefix("element ") {
-                Some(id) if !ids.contains(id) => format!("extra {key}"),
-                _ => key.clone(),
-            }),
-            Said::Edge(at) => {
-                let Connection {
-                    source,
-                    target,
-                    rel,
-                    ..
-                } = &connections[*at];
-                Some(format!("connect {source} {rel} {target}"))
-            }
-            Said::Node { id, declared: true } => Some(match declared.insert(id.clone()) {
-                true => format!("declare {id}"),
-                false => format!("extra declare {id}"),
-            }),
-            Said::Node { id, .. } => (!has_edge).then(|| format!("extra mention {id}")),
-        });
-        parts.collect::<Vec<_>>().join("; ")
+/// What each line says, in terms of the diagram rather than its spelling.
+fn statements(kind: UmlKind, chart: &Flowchart, connections: &[Connection]) -> Vec<Vec<String>> {
+    let say = |said: &Said| match said {
+        Said::Header => format!("direction {}", chart.direction),
+        Said::End(id) => format!("end {id}"),
+        Said::Meta(key, value) => say_meta(key, value),
+        Said::Edge(at, group) => say_connection(&connections[*at], group.as_deref()),
+        Said::Node(node) => match read_node(kind, node) {
+            Some(element) => say_element(&element),
+            None => format!("mention {} {:?} in {:?}", node.id, node.label, node.parent),
+        },
     };
-    chart.lines.iter().map(&mut line).collect()
+    let line = |line: &Vec<Said>| {
+        let has_edge = line.iter().any(|s| matches!(s, Said::Edge(..)));
+        // An edge already names the nodes it only mentions.
+        let named = |s: &&Said| !(has_edge && matches!(s, Said::Node(n) if n.label_span.is_none()));
+        line.iter().filter(named).map(say).collect()
+    };
+    chart.lines.iter().map(line).collect()
+}
+
+fn say_element(e: &Element) -> String {
+    let Element { id, shape, .. } = e;
+    let (label, stereotype, parent) = (&e.label, &e.stereotype, &e.parent);
+    format!("element {id} {shape} {label:?} {stereotype:?} in {parent:?}")
+}
+
+fn say_connection(c: &Connection, group: Option<&str>) -> String {
+    let (source, rel, target, label) = (&c.source, c.rel, &c.target, &c.label);
+    format!("connect {source} {rel} {target} {label:?} in {group:?}")
+}
+
+fn say_details(id: &str, properties: &[String], link: Option<&Link>) -> String {
+    let mut properties = properties.to_vec();
+    properties.sort();
+    format!("details {id} {properties:?} {link:?}")
+}
+
+fn say_layout<'a>(positions: impl Iterator<Item = (&'a str, &'a Vec<f64>)>) -> String {
+    let mut positions: Vec<_> = positions.collect();
+    positions.sort_by_key(|(id, _)| *id);
+    format!("layout {positions:?}")
+}
+
+fn say_meta(key: &str, value: &str) -> String {
+    match key {
+        "layout" => {
+            let layout = flowchart::read_layout(value, &mut false);
+            say_layout(layout.iter().map(|(id, p)| (id.as_str(), p)))
+        }
+        "element" => {
+            let details = word(value).and_then(|(id, json)| Some((id, read_element(json)?)));
+            match details {
+                Some((id, (properties, link))) => say_details(id, &properties, link.as_ref()),
+                None => format!("details {value}"),
+            }
+        }
+        _ => format!("{key} {}", trim(value)),
+    }
 }
