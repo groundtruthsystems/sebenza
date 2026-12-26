@@ -141,7 +141,7 @@
     {
       "id": "phase-3",
       "name": "Proposal checks",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -235,10 +235,12 @@
           "id": "phase-3-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "93afd4c"
         }
-      ]
+      ],
+      "checkpoint_sha": "93afd4c"
     },
     {
       "id": "phase-4",
