@@ -431,21 +431,23 @@
     {
       "id": "phase-6",
       "name": "Panel, CLI and documentation",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-6-task-1",
           "name": "Add the contract and client calls",
           "description": "Test first, add the routes to the API contract and api.ts.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/",
             "frontend/src/lib/api.ts",
             "frontend/src/lib/api.test.ts",
             "frontend/src/lib/api-contract/",
-            "frontend/src/lib/operatorSession*"
-          ]
+            "frontend/src/lib/operatorSession*",
+            "crates/common/tests/fixtures/"
+          ],
+          "commit_sha": "3f20251"
         },
         {
           "id": "phase-6-task-2",
@@ -497,7 +499,8 @@
             "crates/common/src/bpmn/",
             "crates/common/src/lib.rs",
             "crates/common/tests/",
-            "crates/common/Cargo.toml"
+            "crates/common/Cargo.toml",
+            "crates/sebenza-server/src/diagram_chat_e2e_tests.rs"
           ],
           "test_scenarios": [
             "TS-13",
