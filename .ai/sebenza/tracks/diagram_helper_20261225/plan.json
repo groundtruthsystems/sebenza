@@ -551,7 +551,7 @@
           "id": "phase-7-task-2",
           "name": "Re-run the whole test plan",
           "description": "Run every scenario on the finished feature and close gaps.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/",
             "frontend/src/"
@@ -599,7 +599,8 @@
             "TS-40",
             "TS-41",
             "TS-42"
-          ]
+          ],
+          "commit_sha": "58b3fe7"
         },
         {
           "id": "phase-7-task-3",
