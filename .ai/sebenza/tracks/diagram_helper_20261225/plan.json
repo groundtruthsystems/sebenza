@@ -273,15 +273,18 @@
           "id": "phase-4-task-2",
           "name": "Build the turn",
           "description": "Test first, scan, apply grants, write copies and assemble the prompt and history.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/diagram_chat/",
             "crates/common/src/services/content_scan.rs",
             "crates/common/src/services/diagram_library.rs",
             "crates/common/src/services/diagram_library_tests.rs",
             "crates/common/src/services/diagram_space.rs",
-            "crates/common/src/services/diagram_space_tests.rs"
-          ]
+            "crates/common/src/services/diagram_space_tests.rs",
+            "crates/common/src/adapters/",
+            "crates/sebenza-server/src/services/role_runner/"
+          ],
+          "commit_sha": "c53acdc"
         },
         {
           "id": "phase-4-task-3",
