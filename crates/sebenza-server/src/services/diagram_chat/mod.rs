@@ -431,6 +431,10 @@ impl DiagramChatService {
         };
         self.open(|chat| {
             self.settle_turn(chat);
+            // Before looking for the same grant: one that went stale since the
+            // last message must not work again once its item or provider is back.
+            self.end_stale_grants(&mut chat.conversation, &grant.provider);
+            chat.save(self.now())?;
             let c = &mut chat.conversation;
             let item = grant.item_id.as_deref();
             if let Some(same) = c.grant_for(grant.kind, item, &grant.revision, &grant.provider) {

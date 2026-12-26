@@ -569,6 +569,47 @@ async fn ts26_a_revoked_or_changed_item_is_not_sent_again() {
 }
 
 #[tokio::test]
+async fn ts26_granting_ends_stale_grants_without_a_message_between() {
+    // Another provider, seen only by a grant made there.
+    let mut rig = Rig::new();
+    rig.diagram(FLAGGED, ACTIVITY);
+    rig.diagram(FLAGGED, ACTIVITY);
+    rig.ask(say("first"), answer("x")).await;
+    let items = rig.read().withheld;
+    let first = rig.allow(&items[0]).unwrap();
+    rig.machine
+        .set("ANTHROPIC_BASE_URL", "https://proxy.example");
+    rig.restart();
+    let provider = rig.chat.host.provider().unwrap();
+    rig.allow(&Withheld {
+        provider,
+        ..items[1].clone()
+    })
+    .unwrap();
+    rig.machine.env.retain(|(k, _)| k != "ANTHROPIC_BASE_URL");
+    rig.restart();
+    let ended = |rig: &Rig, id: &str| {
+        let grants = rig.read().grants;
+        grants.iter().find(|g| g.id == id).unwrap().ended_why
+    };
+    assert_eq!(ended(&rig, &first.id), Some(GrantEnd::Provider));
+    let again = rig.allow(&items[0]).unwrap();
+    assert_ne!(again.id, first.id);
+
+    // Another text, seen only by a grant for it.
+    let rig = Rig::new();
+    let flagged = rig.diagram(FLAGGED, ACTIVITY);
+    rig.ask(say("first"), answer("x")).await;
+    let item = rig.read().withheld[0].clone();
+    let first = rig.allow(&item).unwrap();
+    let edited = rig.edit(&flagged, &format!("{ACTIVITY}  a2 --> a1\n"));
+    let revision = edited.revision();
+    rig.allow(&Withheld { revision, ..item }).unwrap();
+    rig.edit(&flagged, ACTIVITY);
+    assert_eq!(ended(&rig, &first.id), Some(GrantEnd::Changed));
+}
+
+#[tokio::test]
 async fn ts26_a_grant_must_match_what_is_there_now() {
     let rig = Rig::new();
     let flagged = rig.diagram(FLAGGED, ACTIVITY);
