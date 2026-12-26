@@ -211,7 +211,7 @@
           "id": "phase-3-task-5",
           "name": "Execute check scenarios",
           "description": "Run TS-05, TS-07 to TS-11.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/diagram_change/",
             "crates/common/src/mermaid/",
@@ -228,7 +228,8 @@
             "TS-09",
             "TS-10",
             "TS-11"
-          ]
+          ],
+          "commit_sha": "eabe150"
         },
         {
           "id": "phase-3-task-6",
