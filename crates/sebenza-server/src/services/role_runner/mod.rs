@@ -822,6 +822,8 @@ impl RoleRunner {
 
 #[cfg(test)]
 mod conformance_tests;
+#[cfg(test)]
+mod launch_goldens;
 /// A runner whose every CLI is the checked-in stub, for tests outside this
 /// module. Short timeouts; never a real CLI.
 #[cfg(test)]
