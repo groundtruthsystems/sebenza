@@ -184,10 +184,11 @@
           "id": "phase-4-task-2",
           "name": "Document the behaviour",
           "description": "Describe the filter, toggle and --all in the README.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "README.md"
-          ]
+          ],
+          "commit_sha": "721796d"
         },
         {
           "id": "phase-4-task-3",

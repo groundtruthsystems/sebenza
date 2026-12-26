@@ -71,8 +71,8 @@
       ],
       "progress": {
         "total_tasks": 17,
-        "completed_tasks": 11,
-        "percentage": 65
+        "completed_tasks": 12,
+        "percentage": 71
       },
       "spec_path": "./tracks/inbox_completed_filter_20261225/spec.md",
       "plan_path": "./tracks/inbox_completed_filter_20261225/plan.json",
