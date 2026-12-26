@@ -79,8 +79,7 @@
             "crates/common/src/config.rs",
             ".ai/sebenza.example.yaml",
             "crates/sebenza-server/src/server.rs",
-            "crates/sebenza-server/src/solution_routes.rs",
-            "crates/sebenza-server/src/services/"
+            "crates/sebenza-server/src/operator_routes.rs"
           ]
         },
         {
@@ -97,6 +96,7 @@
             "crates/sebenza-server/src/server.rs",
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/src/operator_auth.rs",
+            "crates/sebenza-server/src/operator_routes.rs",
             "crates/sebenza-server/src/services/mod.rs"
           ]
         },
@@ -243,6 +243,7 @@
             "crates/sebenza-server/src/server.rs",
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/src/operator_auth.rs",
+            "crates/sebenza-server/src/operator_routes.rs",
             "crates/sebenza-server/src/services/mod.rs"
           ]
         },
@@ -333,6 +334,7 @@
             "crates/sebenza-server/src/server.rs",
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/src/operator_auth.rs",
+            "crates/sebenza-server/src/operator_routes.rs",
             "crates/sebenza-server/src/services/mod.rs"
           ]
         },
@@ -349,6 +351,7 @@
             "crates/sebenza-server/src/server.rs",
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/src/operator_auth.rs",
+            "crates/sebenza-server/src/operator_routes.rs",
             "crates/sebenza-server/src/services/mod.rs"
           ],
           "test_scenarios": [
