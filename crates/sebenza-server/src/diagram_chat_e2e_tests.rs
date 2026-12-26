@@ -207,6 +207,52 @@ async fn ts34_a_cli_login_may_read_and_ask_but_not_consent() {
     assert_eq!(v["messages"][1]["text"], "Hello");
 }
 
+/// The members of `value` as the page's contract test reads them: every
+/// object must have the same ones as the fixture's.
+#[track_caller]
+fn same_members(fixture: &Value, sent: &Value, at: &str) {
+    match (fixture, sent) {
+        (Value::Object(want), Value::Object(got)) => {
+            let names =
+                |o: &serde_json::Map<String, Value>| -> Vec<String> { o.keys().cloned().collect() };
+            assert_eq!(names(want), names(got), "{at}");
+            for (key, value) in want {
+                same_members(value, &got[key], &format!("{at}.{key}"));
+            }
+        }
+        (Value::Array(want), Value::Array(got)) => {
+            assert!(!got.is_empty() || want.is_empty(), "{at} is empty");
+            for (i, value) in got.iter().enumerate().filter(|_| !want.is_empty()) {
+                same_members(&want[0], value, &format!("{at}[{i}]"));
+            }
+        }
+        _ => {}
+    }
+}
+
+#[tokio::test]
+async fn the_page_reads_what_is_sent() {
+    let fixture = include_str!("../../../frontend/src/lib/api-contract/diagramChat.fixture.json");
+    let fixture: Value = serde_json::from_str(fixture).unwrap();
+    let d = Daemon::start().await;
+    let op = d.operator_token().await;
+    let one = diagram(&d, "Intake", ACTIVITY);
+    let secret = format!("MRN 12345{}", 67);
+    diagram(&d, &secret, ACTIVITY);
+    diagram(&d, &format!("{secret} again"), ACTIVITY);
+    let reply = json!({"reply": "Renamed", "proposals": [
+        {"diagramId": one.id, "edits": [{"find": "Assess", "replace": "Review"}]},
+    ]});
+    let say = json!({"text": "Rename", "selectedId": one.id});
+    let v = ask(&d, &op, say, &reply.to_string()).await;
+    let mut grant = v["withheld"][0].clone();
+    grant.as_object_mut().unwrap().remove("title");
+    let grants = format!("{ROOT}/grants");
+    let granted = call(&d, "POST", &grants, &op, grant).await.1;
+    same_members(&fixture["grants"][0], &granted, "grant");
+    same_members(&fixture, &chat(&d, &op).await, "chat");
+}
+
 #[tokio::test]
 async fn the_whole_flow_over_http() {
     let d = Daemon::start().await;

@@ -1,0 +1,40 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "a1",
+      "shape": "action",
+      "label": "Assess"
+    },
+    {
+      "id": "a2",
+      "shape": "action",
+      "label": "Page \"the\" nurse",
+      "properties": [
+        "os: linux «1»"
+      ],
+      "component": {
+        "id": "01JFAKE0000000000000000C01",
+        "valuesRevision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "id": "a3",
+      "shape": "action",
+      "label": "Bill",
+      "component": {
+        "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+        "valuesRevision": "0123456789abcdef0123456789abcdef01234567"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "source": "a1",
+      "target": "a2",
+      "rel": "control",
+      "label": ""
+    }
+  ]
+}

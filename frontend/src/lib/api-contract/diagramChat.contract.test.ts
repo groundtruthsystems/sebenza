@@ -1,5 +1,5 @@
-// The contract parses what the diagram chat routes send. The daemon's own test
-// compares its answer with the same fixture.
+// The contract parses what the diagram chat routes send. The daemon's
+// `the_page_reads_what_is_sent` compares its answer with the same fixture.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   allowDiagramChatItem,

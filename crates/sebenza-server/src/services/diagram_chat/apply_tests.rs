@@ -1,4 +1,4 @@
-//! Apply and Ignore: TS-02 to TS-04, TS-12, TS-14 to TS-19 and TS-23.
+//! Apply and Ignore: TS-02 to TS-04, TS-12, TS-14 to TS-19, TS-22 and TS-23.
 
 use super::apply::{Applied, Point};
 use super::chat_tests::{ACTIVITY, FLAGGED, Rig, about, answer, files, say};
@@ -421,6 +421,39 @@ async fn ts15_other_diagrams_and_components_need_their_own_approval() {
     };
     let p = rig.propose(message, vec![proposal]).await.remove(0);
     assert!(!p.is_unrequested && rig.ticked(&p.id).approved.is_empty());
+}
+
+/// Ids in it differ on every run, so they are replaced to compare it with the
+/// file the page's test reads.
+#[tokio::test]
+async fn ts22_an_attached_component_is_saved_with_the_daemons_values_and_link() {
+    let rig = Rig::new();
+    let start = ACTIVITY.replace("  a1 --> a2", "  a3(\"«action» Bill\")\n  a1 --> a2")
+        + "  %% sebenza:element a3 {\"component\":{\"id\":\"01ARZ3NDEKTSV4RRFFQ69G5FAV\",\"valuesRevision\":\"0123456789abcdef0123456789abcdef01234567\"}}\n";
+    let d = rig.diagram("Intake", &start);
+    let part = rig.component("action", "Page \"the\" nurse");
+    update(&rig, &part, "linux «1»");
+    let part = rig.chat.library.get(&part.id).unwrap();
+    let message = Say {
+        component_ids: vec![part.id.clone()],
+        ..about("Use it", &d)
+    };
+    let proposal = json!({
+        "diagramId": d.id,
+        "edits": [],
+        "components": [{"elementId": "a2", "componentId": part.id}],
+    });
+    let p = rig.propose(message, vec![proposal]).await.remove(0);
+    assert_eq!(p.state, ProposalState::Pending, "{:?}", p.reason);
+    rig.apply(&p.id, &rig.ticked(&p.id)).unwrap();
+    let saved = rig.body(&d.id);
+    assert!(saved.contains(&part.values_revision()));
+    let fixed = saved
+        .replace(&part.id, "01JFAKE0000000000000000C01")
+        .replace(&part.values_revision(), &"a".repeat(40));
+    let expected =
+        include_str!("../../../../common/tests/fixtures/mermaid/accept/placed-component.mmd");
+    assert_eq!(fixed, expected);
 }
 
 #[tokio::test]

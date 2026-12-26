@@ -191,6 +191,47 @@ fn ts12_a_new_diagram_without_layout_takes_positions() {
     assert!(check_laid_out(&checked.body, &positions("X")).is_err());
 }
 
+/// The text of each element of the model, without its layout.
+fn model_text(body: &str) -> String {
+    let start = body.find("<bpmndi:BPMNDiagram").unwrap_or(body.len());
+    let end = body
+        .find("</bpmndi:BPMNDiagram>")
+        .map_or(start, |i| i + "</bpmndi:BPMNDiagram>".len());
+    let rest = format!("{}{}", &body[..start], &body[end..]);
+    rest.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+// The payloads are what the page's own layout makes of each file, which
+// `layoutPositions.test.ts` proves.
+#[test]
+fn ts13_the_pages_own_layouts_draw_every_element() {
+    let files = [
+        (
+            include_str!("../../tests/fixtures/bpmn/layout/flat.bpmn"),
+            include_str!("../../tests/fixtures/bpmn/layout/flat.json"),
+        ),
+        (
+            include_str!("../../tests/fixtures/bpmn/layout/subprocess.bpmn"),
+            include_str!("../../tests/fixtures/bpmn/layout/subprocess.json"),
+        ),
+        (
+            include_str!("../../tests/fixtures/bpmn/layout/nested.bpmn"),
+            include_str!("../../tests/fixtures/bpmn/layout/nested.json"),
+        ),
+    ];
+    for (bare, payload) in files {
+        let checked = check_new("diagram", "New", bare, &[], &HashMap::new()).unwrap();
+        assert!(checked.needs_layout);
+        let positions: Positions = serde_json::from_str(payload).unwrap();
+        let drawn = check_laid_out(&checked.body, &positions).unwrap().body;
+        assert_eq!(crate::bpmn::layout_problems(&drawn).unwrap().len(), 0);
+        assert_eq!(model_text(&drawn), model_text(bare));
+        for id in positions.shapes.iter().map(|s| &s.element_id) {
+            assert!(drawn.contains(&format!("bpmnElement=\"{id}\"")), "{id}");
+        }
+    }
+}
+
 #[test]
 fn a_component_is_written_only_on_its_element() {
     let checked = check_change(
