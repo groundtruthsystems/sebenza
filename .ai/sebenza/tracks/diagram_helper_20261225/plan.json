@@ -333,14 +333,14 @@
     {
       "id": "phase-5",
       "name": "Apply and API",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-5-task-1",
           "name": "Apply a proposal once",
           "description": "Test first, recheck, require approvals, save by id and recover from a stop.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/diagram_chat/",
             "crates/common/src/services/diagram_space.rs",
@@ -353,7 +353,8 @@
             "crates/common/src/lib.rs",
             "crates/common/tests/",
             "crates/common/Cargo.toml"
-          ]
+          ],
+          "commit_sha": "042d6f6"
         },
         {
           "id": "phase-5-task-2",
