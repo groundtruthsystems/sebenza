@@ -1227,6 +1227,35 @@ impl Http {
     }
 }
 
+const CHAT_PATH: &str = "/api/diagram-chat";
+
+impl Http {
+    /// `GET /api/diagram-chat`: the diagram helper's conversation (operator token).
+    pub async fn diagram_chat(&self, token: &str) -> Result<Value> {
+        self.newer_request(
+            "the diagram helper",
+            reqwest::Method::GET,
+            CHAT_PATH,
+            None,
+            Some(token),
+        )
+        .await
+    }
+
+    /// `POST /api/diagram-chat/messages`: `{messageId}` (operator token).
+    pub async fn diagram_chat_say(&self, body: &Value, token: &str) -> Result<Value> {
+        let path = format!("{CHAT_PATH}/messages");
+        self.newer_request(
+            "the diagram helper",
+            reqwest::Method::POST,
+            &path,
+            Some(body),
+            Some(token),
+        )
+        .await
+    }
+}
+
 impl Http {
     /// Like `read_json`, but a refusal keeps its whole body as [`ApiFailure`].
     async fn read_api(&self, resp: reqwest::Response) -> Result<Value> {
