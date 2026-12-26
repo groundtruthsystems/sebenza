@@ -73,7 +73,7 @@
     {
       "id": "phase-2",
       "name": "Settings and provider",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -113,7 +113,7 @@
           "id": "phase-2-task-3",
           "name": "Execute settings scenarios",
           "description": "Run TS-27, TS-30 and TS-33.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/diagram_chat/",
             "crates/sebenza-server/src/services/role_runner/",
@@ -124,28 +124,31 @@
             "TS-27",
             "TS-30",
             "TS-33"
-          ]
+          ],
+          "commit_sha": "a198202"
         },
         {
           "id": "phase-2-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "a198202"
         }
-      ]
+      ],
+      "checkpoint_sha": "a198202"
     },
     {
       "id": "phase-3",
       "name": "Proposal checks",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-3-task-1",
           "name": "Read the Sebenza Mermaid form in Rust",
           "description": "Test first with fixtures shared with the frontend.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/diagram_change/",
             "crates/common/src/mermaid/",
@@ -154,7 +157,8 @@
             "crates/common/tests/",
             "crates/common/Cargo.toml",
             "frontend/src/lib/diagram/mermaid/"
-          ]
+          ],
+          "commit_sha": "a539acb"
         },
         {
           "id": "phase-3-task-2",
