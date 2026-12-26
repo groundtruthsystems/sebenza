@@ -164,7 +164,7 @@
           "id": "phase-3-task-2",
           "name": "Check BPMN layout rules",
           "description": "Test first, add the check without layout, the layout rules and writing positions.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/diagram_change/",
             "crates/common/src/mermaid/",
@@ -172,7 +172,8 @@
             "crates/common/src/lib.rs",
             "crates/common/tests/",
             "crates/common/Cargo.toml"
-          ]
+          ],
+          "commit_sha": "4d93794"
         },
         {
           "id": "phase-3-task-3",
