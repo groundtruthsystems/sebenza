@@ -87,10 +87,20 @@ impl Rig {
 
     fn with_max_jobs(roles: Option<Arc<RoleRunner>>) -> Rig {
         let machine = Machine::new();
+        let host = machine.host();
+        Rig::on(machine, host, roles)
+    }
+
+    /// A rig whose helper runs with `host`'s environment.
+    pub(crate) fn with_host(host: HelperHost) -> Rig {
+        Rig::on(Machine::new(), host, None)
+    }
+
+    fn on(machine: Machine, host: HelperHost, roles: Option<Arc<RoleRunner>>) -> Rig {
         std::fs::create_dir(machine.dir.join("tmp")).unwrap();
         let day = Arc::new(Mutex::new(0));
         let audit = Arc::new(Lines::default());
-        let chat = Rig::service(&machine, &day, &audit, roles);
+        let chat = Rig::service(&machine, host, &day, &audit, roles);
         Rig {
             machine,
             chat,
@@ -101,6 +111,7 @@ impl Rig {
 
     fn service(
         machine: &Machine,
+        host: HelperHost,
         day: &Arc<Mutex<i64>>,
         audit: &Arc<Lines>,
         roles: Option<Arc<RoleRunner>>,
@@ -120,7 +131,7 @@ impl Rig {
             library: Arc::new(DiagramLibraryService::new(library)),
             roles: roles.unwrap_or_else(|| Arc::new(test_runner(dir))),
             factory: Arc::new(FactorySettings::new(dir.join("sebenza.yaml"))),
-            host: machine.host(),
+            host,
             audit: audit.clone(),
         };
         Arc::new(DiagramChatService::new(parts).with_clock(Arc::new(clock)))
@@ -128,7 +139,8 @@ impl Rig {
 
     /// A daemon started again on the same files and environment.
     pub(crate) fn restart(&mut self) {
-        self.chat = Rig::service(&self.machine, &self.day, &self.audit, None);
+        let host = self.machine.host();
+        self.chat = Rig::service(&self.machine, host, &self.day, &self.audit, None);
     }
 
     pub(crate) fn diagram(&self, title: &str, body: &str) -> SharedDiagram {

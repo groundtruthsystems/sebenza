@@ -513,3 +513,5 @@ fn needed_grants(
 mod apply_tests;
 #[cfg(test)]
 pub(crate) mod chat_tests;
+#[cfg(test)]
+mod live_tests;
