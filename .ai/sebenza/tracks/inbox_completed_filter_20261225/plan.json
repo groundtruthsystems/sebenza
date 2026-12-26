@@ -1,0 +1,257 @@
+{
+  "$schema": "sebenza-plan-v1",
+  "track_id": "inbox_completed_filter_20261225",
+  "phases": [
+    {
+      "id": "phase-1",
+      "name": "Pin today's behaviour",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-1-task-1",
+          "name": "Pin the open-request count and system-agent items",
+          "description": "Write TS-01 and TS-02 with literal values and see them pass on the unchanged code.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/services/system_agent/",
+            "crates/common/src/services/inbox_service.rs"
+          ],
+          "test_scenarios": [
+            "TS-01",
+            "TS-02"
+          ]
+        },
+        {
+          "id": "phase-1-task-2",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
+          "status": "backlog",
+          "files": []
+        }
+      ]
+    },
+    {
+      "id": "phase-2",
+      "name": "Daemon list scopes",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-2-task-1",
+          "name": "Add the list scope",
+          "description": "Test first, replace the dropped flag with a required scope and name it at every caller.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/inbox_service.rs",
+            "crates/sebenza-server/src/services/system_agent/",
+            "crates/sebenza-server/src/inbox_routes.rs"
+          ]
+        },
+        {
+          "id": "phase-2-task-2",
+          "name": "Add the query flags and the item's closedAt",
+          "description": "Test first, read both flags in the list route and send closedAt on a single item.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/sebenza-server/src/closure_e2e_tests.rs",
+            "crates/sebenza-server/src/services/system_agent/",
+            "crates/common/src/services/inbox_service.rs"
+          ]
+        },
+        {
+          "id": "phase-2-task-3",
+          "name": "Execute daemon scenarios",
+          "description": "Run TS-03 to TS-09.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/sebenza-server/src/closure_e2e_tests.rs",
+            "crates/sebenza-server/src/services/system_agent/",
+            "crates/common/src/services/inbox_service.rs"
+          ],
+          "test_scenarios": [
+            "TS-03",
+            "TS-04",
+            "TS-05",
+            "TS-06",
+            "TS-07",
+            "TS-08",
+            "TS-09"
+          ]
+        },
+        {
+          "id": "phase-2-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
+          "status": "backlog",
+          "files": []
+        }
+      ]
+    },
+    {
+      "id": "phase-3",
+      "name": "Inbox page",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-3-task-1",
+          "name": "Show completed, labels and empty text",
+          "description": "Test first, replace the toggle, label completed rows and explain hidden matches.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/InboxView.tsx",
+            "frontend/src/lib/InboxView.test.tsx",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api.test.ts",
+            "frontend/src/lib/api-contract/"
+          ]
+        },
+        {
+          "id": "phase-3-task-2",
+          "name": "Read-only and refresh from the item",
+          "description": "Test first, take read-only from the open item, clear it on reopen and refresh when visible.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/InboxView.tsx",
+            "frontend/src/lib/InboxView.test.tsx",
+            "frontend/src/lib/useInboxItem*",
+            "frontend/src/lib/RequestFullscreen*",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api-contract/"
+          ]
+        },
+        {
+          "id": "phase-3-task-3",
+          "name": "Execute page scenarios",
+          "description": "Run TS-10 to TS-15, TS-19 and TS-20.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/"
+          ],
+          "test_scenarios": [
+            "TS-10",
+            "TS-11",
+            "TS-12",
+            "TS-13",
+            "TS-14",
+            "TS-15",
+            "TS-19",
+            "TS-20"
+          ]
+        },
+        {
+          "id": "phase-3-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
+          "status": "backlog",
+          "files": []
+        }
+      ]
+    },
+    {
+      "id": "phase-4",
+      "name": "CLI and documentation",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-4-task-1",
+          "name": "Update inbox ls",
+          "description": "Test first, send both flags, label completed rows and correct the help and empty text.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/src/"
+          ]
+        },
+        {
+          "id": "phase-4-task-2",
+          "name": "Document the behaviour",
+          "description": "Describe the filter, toggle and --all in the README.",
+          "status": "backlog",
+          "files": [
+            "README.md"
+          ]
+        },
+        {
+          "id": "phase-4-task-3",
+          "name": "Execute CLI scenarios",
+          "description": "Run TS-16 and TS-17.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/src/"
+          ],
+          "test_scenarios": [
+            "TS-16",
+            "TS-17"
+          ]
+        },
+        {
+          "id": "phase-4-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
+          "status": "backlog",
+          "files": []
+        }
+      ]
+    },
+    {
+      "id": "phase-5",
+      "name": "Final verification",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-5-task-1",
+          "name": "Re-run the whole test plan",
+          "description": "Run every automated scenario on the finished change and confirm the pinned values are unchanged.",
+          "status": "backlog",
+          "files": [
+            "crates/",
+            "frontend/src/"
+          ],
+          "test_scenarios": [
+            "TS-01",
+            "TS-02",
+            "TS-03",
+            "TS-04",
+            "TS-05",
+            "TS-06",
+            "TS-07",
+            "TS-08",
+            "TS-09",
+            "TS-10",
+            "TS-11",
+            "TS-12",
+            "TS-13",
+            "TS-14",
+            "TS-15",
+            "TS-16",
+            "TS-17",
+            "TS-19",
+            "TS-20"
+          ]
+        },
+        {
+          "id": "phase-5-task-2",
+          "name": "Operator walk-through",
+          "description": "The operator confirms TS-18 in a browser and from the CLI.",
+          "status": "backlog",
+          "files": [],
+          "test_scenarios": [
+            "TS-18"
+          ]
+        },
+        {
+          "id": "phase-5-task-3",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
+          "status": "backlog",
+          "files": []
+        }
+      ]
+    }
+  ]
+}
