@@ -194,7 +194,7 @@
           "id": "phase-3-task-4",
           "name": "Write component values and links",
           "description": "Test first, write them only on the target element.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/diagram_change/",
             "crates/common/src/mermaid/",
@@ -204,7 +204,8 @@
             "crates/common/Cargo.toml",
             "crates/common/src/services/diagram_library.rs",
             "crates/common/src/domain/"
-          ]
+          ],
+          "commit_sha": "7a1b910"
         },
         {
           "id": "phase-3-task-5",
