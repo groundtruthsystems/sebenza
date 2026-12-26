@@ -179,7 +179,7 @@
           "id": "phase-3-task-3",
           "name": "Apply edits and list parts",
           "description": "Test first, apply exact edits and compare every diagram kind, with the unexplained difference as backstop.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/diagram_change/",
             "crates/common/src/mermaid/",
@@ -187,7 +187,8 @@
             "crates/common/src/lib.rs",
             "crates/common/tests/",
             "crates/common/Cargo.toml"
-          ]
+          ],
+          "commit_sha": "cee49fb"
         },
         {
           "id": "phase-3-task-4",
