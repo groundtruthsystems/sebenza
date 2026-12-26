@@ -1646,6 +1646,74 @@ mod tests {
         }
     }
 
+    // TS-01 (inbox_completed_filter): recovery and the digest cover closed
+    // solutions, and neither dropped nor unparseable items. The expected
+    // values were taken before the inbox list learned to hide closed items.
+    #[tokio::test]
+    async fn ts01_recovery_and_digest_keep_their_items() {
+        use crate::domain::solution::CredentialClass;
+        let h = harness("ok", |_| {});
+        let draft = h.item("Draft item");
+        let promoted = h.item("Promoted item");
+        h.store
+            .merge_frontmatter(
+                &promoted,
+                common::adapters::inbox_store::FrontmatterAuthor::Job,
+                common::adapters::inbox_store::FrontmatterPatch {
+                    status: Some(DraftStatus::Promoted),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let closed = h.item("Closed item");
+        let dropped = h.item("Dropped item");
+        for (id, rid) in [
+            (&draft, "R-draft"),
+            (&promoted, "R-promoted"),
+            (&closed, "R-closed"),
+            (&dropped, "R-dropped"),
+        ] {
+            h.request(id, rid);
+        }
+        h.store
+            .append_event(
+                &closed,
+                EventAuthor::operator(),
+                None,
+                InboxEventKind::SolutionClosed {
+                    credential: CredentialClass::OperatorSession,
+                    note: None,
+                    warnings: vec![],
+                },
+            )
+            .unwrap();
+        h.inbox.drop_draft(&dropped).unwrap();
+        std::fs::write(
+            h.store.dir().join("01ARZ3NDEKTSV4RRFFQ69G5FAV.md"),
+            "---\nstatus: [unterminated\n---\nbody\n",
+        )
+        .unwrap();
+
+        assert_eq!(h.svc.recover_on_startup(), 3);
+        let queued: Vec<_> = [&draft, &promoted, &closed, &dropped]
+            .iter()
+            .flat_map(|id| h.svc.jobs_for(id))
+            .filter_map(|j| j.request_id)
+            .collect();
+        assert_eq!(queued, ["R-draft", "R-promoted", "R-closed"]);
+
+        let context = load_context(&h.inbox, &draft, JobKind::Triage).unwrap();
+        let mut titles: Vec<_> = context.digest.iter().map(|d| d.title.as_str()).collect();
+        titles.sort_unstable();
+        assert_eq!(titles, ["Closed item", "Promoted item"]);
+
+        for id in [&draft, &promoted, &closed] {
+            for job in h.svc.jobs_for(id) {
+                h.finish(&job.job_id).await;
+            }
+        }
+    }
+
     // --- Triage application (phase 4) ---------------------------------------
 
     /// A harness whose finished jobs are applied to the inbox, as in production.

@@ -6456,6 +6456,49 @@ mod resolution_tests {
         assert!(f.pane.sent().last().unwrap().1.contains(&format!("{rid}:dismissal")));
     }
 
+    // TS-02 (inbox_completed_filter): the navigation count leaves out dropped
+    // items and closed solutions. The expected value was taken before the
+    // inbox list learned to hide closed items.
+    #[test]
+    fn ts02_the_open_request_count_is_unchanged() {
+        use crate::domain::solution::CredentialClass;
+        let f = fixture();
+        let (_draft, _) = with_request(&f, "draft");
+        let (promoted, _) = with_request(&f, "promoted");
+        f.store
+            .merge_frontmatter(
+                &promoted,
+                FrontmatterAuthor::Job,
+                FrontmatterPatch {
+                    status: Some(DraftStatus::Promoted),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let (closed, _) = with_request(&f, "closed");
+        f.store
+            .append_event(
+                &closed,
+                EventAuthor::operator(),
+                None,
+                InboxEventKind::SolutionClosed {
+                    credential: CredentialClass::OperatorSession,
+                    note: None,
+                    warnings: vec![],
+                },
+            )
+            .unwrap();
+        let (dropped, _) = with_request(&f, "dropped");
+        f.svc.drop_draft(&dropped).unwrap();
+        std::fs::write(
+            f.store.dir().join("01ARZ3NDEKTSV4RRFFQ69G5FAV.md"),
+            "---\nstatus: [unterminated\n---\nbody\n",
+        )
+        .unwrap();
+
+        assert_eq!(f.svc.summary().unwrap().open_requests, 2);
+    }
+
     // TS-33: notice outcomes never change request status.
     #[test]
     fn notice_outcomes_never_change_status() {
