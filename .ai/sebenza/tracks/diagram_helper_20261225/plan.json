@@ -382,7 +382,7 @@
           "id": "phase-5-task-3",
           "name": "Execute API scenarios",
           "description": "Run TS-01 to TS-04, TS-12, TS-14 to TS-19, TS-23, TS-34, TS-36 and TS-38.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/diagram_chat_routes.rs",
             "crates/sebenza-server/src/services/diagram_chat/",
@@ -414,7 +414,8 @@
             "TS-34",
             "TS-36",
             "TS-38"
-          ]
+          ],
+          "commit_sha": "5bf0c7b"
         },
         {
           "id": "phase-5-task-4",
