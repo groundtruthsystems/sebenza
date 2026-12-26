@@ -687,6 +687,14 @@ impl RoleRunner {
         }
     }
 
+    /// Hold every slot, so the next job has to wait. For tests.
+    #[cfg(test)]
+    pub(crate) async fn hold_every_slot(&self) -> tokio::sync::OwnedSemaphorePermit {
+        let every = self.all.available_permits() as u32;
+        let slots = self.all.clone().acquire_many_owned(every).await;
+        slots.expect("open semaphore")
+    }
+
     /// Where this runner's agent runs stream (subscribe to watch one live).
     pub fn stream(&self) -> &Arc<AgentStreamManager> {
         &self.stream

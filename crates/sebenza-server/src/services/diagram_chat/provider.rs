@@ -139,6 +139,11 @@ impl HelperHost {
             .map(|(_, v)| v.as_str())
     }
 
+    /// The operator's home folder.
+    pub fn home(&self) -> PathBuf {
+        PathBuf::from(self.var("HOME").unwrap_or("/root"))
+    }
+
     /// The child's whole environment.
     fn child_env(&self) -> HashMap<String, String> {
         let mut env = child_env(self.env.clone());

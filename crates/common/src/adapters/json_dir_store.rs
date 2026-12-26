@@ -194,15 +194,15 @@ impl JsonDirStore {
         fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))
     }
 
-    /// Hold the lock file `name` until the returned file is dropped, or
+    /// Hold the lock file `name` until the returned lock is dropped, or
     /// `None` while anyone else holds it. For work too long for [`locked`].
     ///
     /// [`locked`]: Self::locked
-    pub fn try_hold(&self, name: &str) -> io::Result<Option<File>> {
+    pub fn try_hold(&self, name: &str) -> io::Result<Option<HeldLock>> {
         self.ensure_folder()?;
         let file = self.open_lock(name)?;
         match file.try_lock() {
-            Ok(()) => Ok(Some(file)),
+            Ok(()) => Ok(Some(HeldLock(file))),
             Err(TryLockError::WouldBlock) => Ok(None),
             Err(TryLockError::Error(e)) => Err(e),
         }
@@ -230,6 +230,19 @@ impl JsonDirStore {
             }
         }
         Ok(())
+    }
+}
+
+/// A lock held for longer than one change. Dropping it unlocks at once:
+/// closing the file alone would not while a child process that is just being
+/// started still shares it.
+#[derive(Debug)]
+pub struct HeldLock(File);
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        // Closing the file is the fallback.
+        let _ = self.0.unlock();
     }
 }
 

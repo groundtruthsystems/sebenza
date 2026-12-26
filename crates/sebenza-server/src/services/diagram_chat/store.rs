@@ -6,12 +6,11 @@
 //! proposal found while its lock is free was abandoned, and is settled.
 
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
-use common::adapters::json_dir_store::{DirKind, JsonDirStore, LockedDir, ReadError};
+use common::adapters::json_dir_store::{DirKind, HeldLock, JsonDirStore, LockedDir, ReadError};
 use common::diagram_change::PlacedComponent;
 use common::domain::shared_diagram::MAX_FILE_BYTES;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 
@@ -242,7 +241,7 @@ pub struct TurnMarker {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Conversation {
-    schema_version: u64,
+    pub(super) schema_version: u64,
     #[serde(default)]
     pub messages: Vec<Message>,
     #[serde(default)]
@@ -376,7 +375,7 @@ impl ChatStore {
     }
 
     /// Take the turn, or `None` while one runs.
-    pub fn try_turn(&self) -> io::Result<Option<File>> {
+    pub fn try_turn(&self) -> io::Result<Option<HeldLock>> {
         self.files.try_hold(TURN_LOCK)
     }
 

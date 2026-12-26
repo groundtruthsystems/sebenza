@@ -1,0 +1,862 @@
+//! Whole turns against the stub CLI: TS-01, TS-21, TS-24 to TS-31, TS-42.
+
+use super::provider::tests::Machine;
+use super::store::{Proposal, ProposalState};
+use super::*;
+use crate::services::role_runner::test_runner;
+use common::adapters::diagram_library_store::LibraryStore;
+use common::adapters::diagram_space_store::DiagramStore;
+use common::domain::diagram_component::{Component, ComponentFields};
+use common::domain::shared_diagram::DiagramFields;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+/// Text the scan flags as patient data.
+pub(crate) const FLAGGED: &str = "MRN 1234567";
+pub(crate) const ACTIVITY: &str = "flowchart TB\n  %% sebenza:kind activity\n  a1(\"«action» Assess\")\n  a2(\"«action» Treat\")\n  a1 --> a2\n";
+
+/// Keeps the audit lines.
+#[derive(Default)]
+pub(crate) struct Lines(Mutex<Vec<ChatAudit>>);
+
+impl ChatAuditSink for Lines {
+    fn record(&self, line: &ChatAudit) {
+        self.0.lock().unwrap().push(line.clone());
+    }
+}
+
+impl Lines {
+    pub(crate) fn of(&self, action: &str) -> Vec<ChatAudit> {
+        let lines = self.0.lock().unwrap();
+        lines
+            .iter()
+            .filter(|l| l.action == action)
+            .cloned()
+            .collect()
+    }
+}
+
+/// A chat service over temporary folders, with the stub as `claude`.
+pub(crate) struct Rig {
+    pub machine: Machine,
+    pub chat: Arc<DiagramChatService>,
+    pub audit: Arc<Lines>,
+    /// Days the clock is ahead.
+    pub day: Arc<Mutex<i64>>,
+}
+
+impl Rig {
+    pub(crate) fn new() -> Rig {
+        Rig::with_max_jobs(None)
+    }
+
+    fn with_max_jobs(roles: Option<Arc<RoleRunner>>) -> Rig {
+        let machine = Machine::new();
+        std::fs::create_dir(machine.dir.join("tmp")).unwrap();
+        let day = Arc::new(Mutex::new(0));
+        let audit = Arc::new(Lines::default());
+        let chat = Rig::service(&machine, &day, &audit, roles);
+        Rig {
+            machine,
+            chat,
+            audit,
+            day,
+        }
+    }
+
+    fn service(
+        machine: &Machine,
+        day: &Arc<Mutex<i64>>,
+        audit: &Arc<Lines>,
+        roles: Option<Arc<RoleRunner>>,
+    ) -> Arc<DiagramChatService> {
+        let dir = &machine.dir;
+        let day = day.clone();
+        let clock = move || {
+            let start = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+            start + chrono::Duration::days(*day.lock().unwrap())
+        };
+        let library = LibraryStore::with_dir(dir.join("library"));
+        let diagrams = DiagramStore::with_dir(dir.join("diagrams"));
+        let parts = ChatParts {
+            dir: dir.join("diagram-chat"),
+            temp_root: dir.join("tmp"),
+            diagrams: Arc::new(DiagramSpaceService::new(diagrams)),
+            library: Arc::new(DiagramLibraryService::new(library)),
+            roles: roles.unwrap_or_else(|| Arc::new(test_runner(dir))),
+            factory: Arc::new(FactorySettings::new(dir.join("sebenza.yaml"))),
+            host: machine.host(),
+            audit: audit.clone(),
+        };
+        Arc::new(DiagramChatService::new(parts).with_clock(Arc::new(clock)))
+    }
+
+    /// A daemon started again on the same files and environment.
+    pub(crate) fn restart(&mut self) {
+        self.chat = Rig::service(&self.machine, &self.day, &self.audit, None);
+    }
+
+    pub(crate) fn diagram(&self, title: &str, body: &str) -> SharedDiagram {
+        self.typed("uml", title, body)
+    }
+
+    pub(crate) fn typed(&self, diagram_type: &str, title: &str, body: &str) -> SharedDiagram {
+        let fields = DiagramFields {
+            diagram_type: diagram_type.into(),
+            title: title.into(),
+            body: body.into(),
+            ..DiagramFields::default()
+        };
+        self.chat.diagrams.create(fields, true).unwrap().diagram
+    }
+
+    /// Save `body` over a diagram, as its editor would.
+    pub(crate) fn edit(&self, diagram: &SharedDiagram, body: &str) -> SharedDiagram {
+        let now = self.chat.diagrams.get(&diagram.id).unwrap();
+        let fields = DiagramFields {
+            body: body.into(),
+            ..now.fields.clone()
+        };
+        let saved = self
+            .chat
+            .diagrams
+            .update(&now.id, &now.revision(), fields, true);
+        saved.unwrap().diagram
+    }
+
+    pub(crate) fn component(&self, uml_type: &str, name: &str) -> Component {
+        let fields = ComponentFields {
+            uml_type: uml_type.into(),
+            name: name.into(),
+            properties: BTreeMap::from([("os".into(), "Linux".into())]),
+            ..ComponentFields::default()
+        };
+        self.chat.library.create(fields, true).unwrap()
+    }
+
+    /// `text` with the lines that steer the stub: what to reply, and where to
+    /// record what it was given.
+    pub(crate) fn steered(&self, text: &str, reply: &Value) -> String {
+        let file = self.machine.dir.join(format!("reply-{}", random_ulid()));
+        std::fs::write(&file, reply.to_string()).unwrap();
+        let log = self.log().display().to_string();
+        format!("{text}\nSTUB-LOG: {log}\nSTUB-REPLY: {}", file.display())
+    }
+
+    pub(crate) fn log(&self) -> PathBuf {
+        self.machine.dir.join("log")
+    }
+
+    pub(crate) async fn send(&self, say: Say) -> Result<String, ChatError> {
+        let id = self.chat.say(say, CredentialClass::OperatorSession).await?;
+        self.idle().await;
+        Ok(id)
+    }
+
+    /// Send `text`, answered with `reply`, and return the last message.
+    pub(crate) async fn ask(&self, say: Say, reply: Value) -> Message {
+        let text = self.steered(&say.text, &reply);
+        self.send(Say { text, ..say }).await.unwrap();
+        self.read().messages.pop().unwrap()
+    }
+
+    pub(crate) async fn idle(&self) {
+        for _ in 0..1000 {
+            if self.chat.store.try_turn().unwrap().is_some() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the turn did not end");
+    }
+
+    pub(crate) fn read(&self) -> Conversation {
+        self.chat.store.read().unwrap()
+    }
+
+    /// The proposals of the last answer.
+    pub(crate) fn proposals(&self) -> Vec<Proposal> {
+        let c = self.read();
+        let last = c.messages.last().unwrap().id.clone();
+        let of_last = c.proposals.into_iter().filter(|p| p.message_id == last);
+        of_last.collect()
+    }
+
+    /// What the stub recorded under `name`, one entry per run.
+    pub(crate) fn recorded(&self, name: &str) -> Vec<PathBuf> {
+        let Ok(dir) = std::fs::read_dir(self.log()) else {
+            return Vec::new();
+        };
+        let prefix = format!("{name}.");
+        let of_name = |p: &PathBuf| {
+            let file = p.file_name().unwrap().to_string_lossy();
+            file.starts_with(&prefix)
+        };
+        let mut found: Vec<PathBuf> = dir.flatten().map(|e| e.path()).filter(of_name).collect();
+        found.sort_by_key(|p| std::fs::metadata(p).unwrap().modified().unwrap());
+        found
+    }
+
+    pub(crate) fn last_prompt(&self) -> String {
+        std::fs::read_to_string(self.recorded("prompt").last().unwrap()).unwrap()
+    }
+
+    /// Forget what the stub recorded.
+    pub(crate) fn forget(&self) {
+        let _ = std::fs::remove_dir_all(self.log());
+    }
+
+    fn allow(&self, item: &Withheld) -> Result<Grant, ChatError> {
+        let request = GrantRequest {
+            kind: item.kind,
+            id: item.id.clone(),
+            revision: item.revision.clone(),
+            provider: item.provider.clone(),
+        };
+        self.chat.grant(request, CredentialClass::OperatorSession)
+    }
+
+    fn turn_folders(&self) -> usize {
+        std::fs::read_dir(self.machine.dir.join("tmp"))
+            .unwrap()
+            .count()
+    }
+}
+
+pub(crate) fn say(text: &str) -> Say {
+    Say {
+        text: text.into(),
+        ..Say::default()
+    }
+}
+
+pub(crate) fn about(text: &str, diagram: &SharedDiagram) -> Say {
+    Say {
+        selected_id: Some(diagram.id.clone()),
+        ..say(text)
+    }
+}
+
+pub(crate) fn answer(text: &str) -> Value {
+    json!({"reply": text})
+}
+
+/// Every file under `dir` with its text.
+pub(crate) fn files(dir: &std::path::Path) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if entry.path().is_dir() {
+            for (inner, text) in files(&entry.path()) {
+                out.insert(format!("{name}/{inner}"), text);
+            }
+        } else {
+            out.insert(name, std::fs::read_to_string(entry.path()).unwrap());
+        }
+    }
+    out
+}
+
+fn needed(result: Result<String, ChatError>) -> Vec<Withheld> {
+    match result {
+        Err(ChatError::NeedsGrant(items)) => items,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn ts01_a_question_is_answered_with_or_without_a_selection() {
+    let rig = Rig::new();
+    let intake = rig.diagram("Intake", ACTIVITY);
+    let other = rig.diagram("Other", "sequenceDiagram\n  A->>B: hi");
+    let node = rig.component("node", "Server");
+
+    let reply = rig.ask(say("What is there?"), answer("Two diagrams")).await;
+    assert_eq!(
+        (reply.author, reply.text.as_str()),
+        (Author::Helper, "Two diagrams")
+    );
+    let turn = files(&rig.recorded("turn")[0]);
+    let names: Vec<&str> = turn.keys().map(String::as_str).collect();
+    let expected = [
+        format!("diagrams/{}.mmd", intake.id),
+        format!("diagrams/{}.mmd", other.id),
+        "index.jsonl".to_string(),
+        format!("library/{}.json", node.id),
+    ];
+    assert_eq!(names, expected);
+    assert_eq!(turn[&expected[0]], ACTIVITY);
+    let index: Vec<Value> = turn["index.jsonl"]
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(index.len(), 4);
+    assert!(index.iter().all(|l| l["selected"] != json!(true)));
+    assert_eq!(
+        index[3],
+        json!({"kind": "not shown", "withheld": 0, "unreadable": 0})
+    );
+
+    let picked = Say {
+        target_ids: vec![other.id.clone()],
+        component_ids: vec![node.id.clone()],
+        ..about("And this?", &intake)
+    };
+    rig.ask(picked, answer("Intake")).await;
+    let turn = files(rig.recorded("turn").last().unwrap());
+    let first: Value = serde_json::from_str(turn["index.jsonl"].lines().next().unwrap()).unwrap();
+    assert_eq!(first["id"], json!(intake.id));
+    assert_eq!(
+        (&first["selected"], &first["target"]),
+        (&json!(true), &json!(true))
+    );
+    let prompt = rig.last_prompt();
+    assert!(prompt.contains(&format!("Selected diagram: {}\n", intake.id)));
+    assert!(prompt.contains(&format!("changes: {}\n", other.id)));
+    assert!(prompt.contains(&format!("attached: {}\n", node.id)));
+    assert!(
+        prompt.contains("\"text\":\"Two diagrams\""),
+        "history: {prompt}"
+    );
+    assert_eq!(rig.turn_folders(), 0);
+    let audit = rig.audit.of("diagram_chat.turn");
+    assert_eq!(audit.len(), 2);
+    assert_eq!(
+        (audit[1].outcome, audit[1].caller.as_str()),
+        ("ok", "operator_session")
+    );
+}
+
+#[tokio::test]
+async fn a_message_must_have_text_and_valid_picks() {
+    let rig = Rig::new();
+    let d = rig.diagram("Intake", ACTIVITY);
+    let code = |r: Result<String, ChatError>| r.unwrap_err().code();
+    assert_eq!(code(rig.send(say(" \n")).await), "invalid");
+    assert_eq!(
+        code(rig.send(say(&"x".repeat(MAX_TEXT_BYTES + 1))).await),
+        "too_large"
+    );
+    let bad_id = Say {
+        target_ids: vec!["../x".into()],
+        ..say("x")
+    };
+    assert_eq!(code(rig.send(bad_id).await), "invalid");
+    let not_picked = Say {
+        allow_changes: Some(d.id.clone()),
+        ..say("x")
+    };
+    assert_eq!(code(rig.send(not_picked).await), "invalid");
+    let gone = Say {
+        selected_id: Some(random_ulid()),
+        ..say("x")
+    };
+    assert_eq!(code(rig.send(gone).await), "not_found");
+    assert!(rig.read().messages.is_empty());
+}
+
+#[tokio::test]
+async fn ts24_flagged_items_are_withheld_until_each_is_allowed() {
+    let rig = Rig::new();
+    let clean = rig.diagram("Intake", ACTIVITY);
+    let flagged = rig.diagram(&format!("Visit {FLAGGED}"), ACTIVITY);
+    let part = rig.component("node", FLAGGED);
+
+    rig.ask(say("List them"), answer("One")).await;
+    let turn = files(rig.recorded("turn").last().unwrap());
+    assert!(turn.contains_key(&format!("diagrams/{}.mmd", clean.id)));
+    let all: String = turn.values().cloned().collect();
+    assert!(!all.contains(FLAGGED) && !all.contains(&flagged.id) && !all.contains(&part.id));
+    assert!(all.contains("\"withheld\":2"), "counted, not named");
+    let withheld = rig.read().withheld;
+    let ids: Vec<_> = withheld.iter().map(|w| w.id.clone().unwrap()).collect();
+    assert_eq!(ids, [flagged.id.clone(), part.id.clone()]);
+    assert_eq!(withheld[0].title, format!("Visit {FLAGGED}"));
+
+    let grant = rig.allow(&withheld[0]).unwrap();
+    assert_eq!(rig.allow(&withheld[0]).unwrap(), grant, "allowed once");
+    rig.ask(say("Again"), answer("Two")).await;
+    let turn = files(rig.recorded("turn").last().unwrap());
+    assert!(turn.contains_key(&format!("diagrams/{}.mmd", flagged.id)));
+    assert!(!turn.values().any(|t| t.contains(&part.id)));
+    let read = rig.read();
+    assert!(
+        read.messages
+            .iter()
+            .rev()
+            .take(2)
+            .all(|m| m.grants_used == [grant.id.clone()])
+    );
+    assert_eq!(rig.audit.of("diagram_chat.grant").len(), 1);
+}
+
+#[tokio::test]
+async fn ts24_a_flagged_message_or_selection_stops_the_turn() {
+    let rig = Rig::new();
+    let flagged = rig.diagram("Visit", &format!("sequenceDiagram\n  A->>B: {FLAGGED}"));
+    let text = rig.steered(&format!("Who is {FLAGGED}?"), &answer("No one"));
+    let ask = about(&text, &flagged);
+    let items = needed(rig.send(ask.clone()).await);
+    let kinds: Vec<ItemKind> = items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [ItemKind::Message, ItemKind::Diagram]);
+    assert_eq!(items[0].revision, sha256_hex(&text));
+    assert_eq!(items[1].title, "Visit");
+    assert!(rig.read().messages.is_empty() && rig.recorded("prompt").is_empty());
+
+    rig.allow(&items[0]).unwrap();
+    assert_eq!(needed(rig.send(ask.clone()).await).len(), 1);
+    rig.allow(&items[1]).unwrap();
+    rig.send(ask.clone()).await.unwrap();
+    assert!(rig.last_prompt().contains(FLAGGED));
+    let other = Say {
+        text: format!("{text} "),
+        ..ask
+    };
+    assert_eq!(
+        needed(rig.send(other).await)[0].kind,
+        ItemKind::Message,
+        "that text only"
+    );
+}
+
+#[tokio::test]
+async fn ts25_a_canary_in_any_field_reaches_no_file_and_no_prompt() {
+    let rig = Rig::new();
+    let field = |set: fn(&mut DiagramFields)| {
+        let mut fields = DiagramFields {
+            diagram_type: "uml".into(),
+            title: "Named".into(),
+            body: ACTIVITY.into(),
+            ..DiagramFields::default()
+        };
+        set(&mut fields);
+        rig.chat.diagrams.create(fields, true).unwrap();
+    };
+    field(|f| f.title = FLAGGED.into());
+    field(|f| f.description = FLAGGED.into());
+    field(|f| f.tags = vec![FLAGGED.into()]);
+    field(|f| f.body = format!("sequenceDiagram\n  A->>B: {FLAGGED}"));
+    let part = |set: fn(&mut ComponentFields)| {
+        let mut fields = ComponentFields {
+            uml_type: "node".into(),
+            name: random_ulid(),
+            ..ComponentFields::default()
+        };
+        set(&mut fields);
+        rig.chat.library.create(fields, true).unwrap();
+    };
+    part(|f| f.name = FLAGGED.into());
+    part(|f| f.stereotype = FLAGGED.into());
+    part(|f| f.description = FLAGGED.into());
+    part(|f| f.tags = vec![FLAGGED.into()]);
+    part(|f| f.properties = BTreeMap::from([("MRN".into(), "1234567".into())]));
+    let long = format!("sequenceDiagram\n  A->>B: {}", "word ".repeat(1000));
+    let kept = rig.diagram("Long", &long);
+
+    rig.ask(say("Look"), answer("ok")).await;
+    let turn = files(rig.recorded("turn").last().unwrap());
+    assert_eq!(turn.len(), 2, "{:?}", turn.keys());
+    assert!(!turn.values().any(|t| t.contains("1234567")));
+    assert!(!rig.last_prompt().contains("1234567"));
+    assert_eq!(rig.read().withheld.len(), 9);
+    // A copy is the scanned text but for the marker the prompt names.
+    let prompt = rig.last_prompt();
+    let marker = prompt.split("not part of the file: ").nth(1).unwrap();
+    let marker = marker.lines().next().unwrap();
+    let copy = &turn[&format!("diagrams/{}.mmd", kept.id)];
+    assert!(copy.contains(marker));
+    assert_eq!(copy.replace(&format!("{marker}\n"), ""), kept.fields.body);
+}
+
+#[tokio::test]
+async fn ts26_a_revoked_or_changed_item_is_not_sent_again() {
+    let mut rig = Rig::new();
+    let flagged = rig.diagram(FLAGGED, ACTIVITY);
+    rig.ask(say("first"), answer("nothing")).await;
+    let grant = rig.allow(&rig.read().withheld[0]).unwrap();
+    rig.ask(say("second"), answer("about it")).await;
+    let sent = |rig: &Rig| {
+        let turn = files(rig.recorded("turn").last().unwrap());
+        turn.values().any(|t| t.contains(&flagged.id))
+    };
+    assert!(sent(&rig));
+
+    // An edit ends the grant but keeps the messages; the old text back does
+    // not bring it back.
+    rig.edit(&flagged, &format!("{ACTIVITY}  a2 --> a1\n"));
+    rig.ask(say("third"), answer("still here")).await;
+    assert!(!sent(&rig) && rig.last_prompt().contains("about it"));
+    rig.edit(&flagged, ACTIVITY);
+    rig.ask(say("fourth"), answer("x")).await;
+    assert!(!sent(&rig));
+    assert_eq!(rig.read().grants[0].ended_why, Some(GrantEnd::Changed));
+
+    // Revoking the ended grant drops what was said under it.
+    let caller = CredentialClass::OperatorSession;
+    rig.chat.revoke(&grant.id, caller).unwrap();
+    assert_eq!(
+        rig.chat.revoke("none", caller).unwrap_err().code(),
+        "not_found"
+    );
+    rig.ask(say("fifth"), answer("x")).await;
+    let prompt = rig.last_prompt();
+    assert!(!prompt.contains("about it") && !prompt.contains("second"));
+    assert!(prompt.contains("\"first"));
+
+    // Another provider gets neither old replies nor old grants.
+    let grant = rig.allow(&rig.read().withheld[0]).unwrap();
+    rig.machine
+        .set("ANTHROPIC_BASE_URL", "https://proxy.example");
+    rig.restart();
+    rig.ask(say("sixth"), answer("x")).await;
+    let prompt = rig.last_prompt();
+    assert!(!prompt.contains("nothing") && !prompt.contains("first") && !sent(&rig));
+    rig.machine.env.retain(|(k, _)| k != "ANTHROPIC_BASE_URL");
+    rig.restart();
+    rig.ask(say("seventh"), answer("x")).await;
+    assert!(!sent(&rig), "the grant stays ended");
+    let read = rig.read();
+    let ended = read.grants.iter().find(|g| g.id == grant.id).unwrap();
+    assert_eq!(ended.ended_why, Some(GrantEnd::Provider));
+}
+
+#[tokio::test]
+async fn ts26_a_grant_must_match_what_is_there_now() {
+    let rig = Rig::new();
+    let flagged = rig.diagram(FLAGGED, ACTIVITY);
+    rig.ask(say("first"), answer("x")).await;
+    let item = rig.read().withheld[0].clone();
+    let refused = |item: Withheld| rig.allow(&item).unwrap_err().code();
+    let provider = "claude via elsewhere".to_string();
+    assert_eq!(
+        refused(Withheld {
+            provider,
+            ..item.clone()
+        }),
+        "stale_grant"
+    );
+    let gone = Some(random_ulid());
+    assert_eq!(
+        refused(Withheld {
+            id: gone,
+            ..item.clone()
+        }),
+        "stale_grant"
+    );
+    assert_eq!(
+        refused(Withheld {
+            id: None,
+            ..item.clone()
+        }),
+        "invalid"
+    );
+    let text = Withheld {
+        kind: ItemKind::Message,
+        id: None,
+        revision: "not a hash".into(),
+        ..item.clone()
+    };
+    assert_eq!(refused(text), "stale_grant");
+    rig.edit(&flagged, &format!("{ACTIVITY}  a2 --> a1\n"));
+    assert_eq!(refused(item), "stale_grant");
+    assert!(rig.read().grants.is_empty());
+}
+
+#[tokio::test]
+async fn ts26_clear_forgets_messages_and_grants() {
+    let rig = Rig::new();
+    rig.diagram(FLAGGED, ACTIVITY);
+    rig.ask(say("first"), answer("x")).await;
+    rig.allow(&rig.read().withheld[0]).unwrap();
+    rig.chat.clear(CredentialClass::OperatorSession).unwrap();
+    assert_eq!(
+        rig.read(),
+        Conversation {
+            schema_version: 1,
+            ..Conversation::default()
+        }
+    );
+    rig.ask(say("second"), answer("x")).await;
+    assert!(!rig.last_prompt().contains("first"));
+    assert_eq!(rig.read().withheld.len(), 1);
+    assert_eq!(rig.audit.of("diagram_chat.clear").len(), 1);
+}
+
+#[tokio::test]
+async fn ts27_a_provider_changed_before_sending_sends_nothing() {
+    let rig = Rig::new();
+    let ready = rig.chat.host.ready().await.unwrap();
+    let message = say(&rig.steered("hello", &answer("x")));
+    let accepted = rig
+        .chat
+        .accept(message, ready, CredentialClass::OperatorSession)
+        .unwrap();
+    rig.machine
+        .user_settings(json!({"env": {"CLAUDE_CODE_USE_BEDROCK": "1"}}));
+    rig.chat.clone().run_turn(accepted).await;
+    assert!(rig.recorded("prompt").is_empty());
+    let read = rig.read();
+    assert_eq!(read.messages[0].provider, "", "it was never sent");
+    assert_eq!(
+        read.messages[1].text,
+        run::TurnFailure::ProviderChanged.to_string()
+    );
+    assert_eq!(rig.turn_folders(), 0);
+}
+
+#[tokio::test]
+async fn ts24_a_selection_flagged_after_it_was_accepted_is_not_sent() {
+    let rig = Rig::new();
+    let d = rig.diagram("Intake", ACTIVITY);
+    let ready = rig.chat.host.ready().await.unwrap();
+    let message = about(&rig.steered("hello", &answer("x")), &d);
+    let accepted = rig
+        .chat
+        .accept(message, ready, CredentialClass::OperatorSession)
+        .unwrap();
+    rig.edit(&d, &format!("sequenceDiagram\n  A->>B: {FLAGGED}"));
+    rig.chat.clone().run_turn(accepted).await;
+    assert!(rig.recorded("prompt").is_empty());
+    assert_eq!(rig.audit.of("diagram_chat.turn")[0].outcome, "needs_grant");
+}
+
+#[tokio::test]
+async fn ts29_a_failed_turn_says_so_and_the_next_one_runs() {
+    let rig = Rig::new();
+    std::fs::write(rig.machine.dir.join("bad"), "not json").unwrap();
+    let bad = format!(
+        "Hi\nSTUB-LOG: {}\nSTUB-REPLY: {}/bad",
+        rig.log().display(),
+        rig.machine.dir.display()
+    );
+    rig.send(say(&bad)).await.unwrap();
+    let last = rig.read().messages.pop().unwrap();
+    assert_eq!(
+        (last.author, last.text),
+        (Author::Error, run::TurnFailure::InvalidOutput.to_string())
+    );
+    assert_eq!(rig.recorded("prompt").len(), 2, "one retry");
+
+    rig.send(say("Hi\nSTUB-MODE: exit")).await.unwrap();
+    let last = rig.read().messages.pop().unwrap();
+    assert_eq!(last.text, run::TurnFailure::AgentFailed.to_string());
+
+    let limit = "factory:\n  diagrams:\n    helper: { timeout_secs: 1 }\n";
+    std::fs::write(rig.machine.dir.join("sebenza.yaml"), limit).unwrap();
+    rig.send(say("Hi\nSTUB-MODE: hang")).await.unwrap();
+    let last = rig.read().messages.pop().unwrap();
+    assert_eq!(last.text, run::TurnFailure::Timeout.to_string());
+
+    assert_eq!(rig.ask(say("Hi"), answer("here")).await.text, "here");
+    let outcomes: Vec<_> = rig
+        .audit
+        .of("diagram_chat.turn")
+        .iter()
+        .map(|l| l.outcome)
+        .collect();
+    assert_eq!(
+        outcomes,
+        ["invalid_output", "agent_failed", "timeout", "ok"]
+    );
+}
+
+#[tokio::test]
+async fn ts29_nothing_else_may_happen_while_a_turn_runs() {
+    let rig = Rig::new();
+    let slow = rig.steered("Hi", &answer("done")) + "\nSTUB-MODE: slow";
+    let caller = CredentialClass::OperatorSession;
+    rig.chat.say(say(&slow), caller).await.unwrap();
+    assert!(rig.read().turn.is_some());
+    let code = |r: Result<(), ChatError>| r.unwrap_err().code();
+    assert_eq!(
+        code(rig.chat.say(say("again"), caller).await.map(|_| ())),
+        "turn_running"
+    );
+    let item = Withheld {
+        kind: ItemKind::Message,
+        id: None,
+        title: String::new(),
+        revision: "0".repeat(64),
+        provider: "p".into(),
+    };
+    assert_eq!(code(rig.allow(&item).map(|_| ())), "turn_running");
+    assert_eq!(code(rig.chat.revoke("g", caller)), "turn_running");
+    assert_eq!(code(rig.chat.clear(caller)), "turn_running");
+    // The hourly check leaves a running turn alone.
+    rig.chat.settle().unwrap();
+    assert!(rig.read().turn.is_some());
+    rig.idle().await;
+    assert_eq!(rig.read().messages.last().unwrap().text, "done");
+}
+
+/// A turn whose daemon stopped: its marker and its folder are left.
+fn abandon(rig: &Rig) -> PathBuf {
+    let dir = turn::new_directory(&rig.chat.temp_root);
+    std::fs::create_dir_all(dir.join("diagrams")).unwrap();
+    let leave = |chat: &mut OpenChat<'_>| {
+        let asked = rig.chat.new_message(Author::Operator, "left".into());
+        chat.conversation.turn = Some(TurnMarker {
+            message_id: asked.id.clone(),
+            directory: dir.clone(),
+            started_at: asked.created_at.clone(),
+        });
+        chat.conversation.messages.push(asked);
+        chat.save(rig.chat.now())
+    };
+    rig.chat.store.locked(leave).unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn ts29_ts31_an_abandoned_turn_is_settled_at_startup_or_the_next_message() {
+    let interrupted = run::TurnFailure::Interrupted.to_string();
+    let mut rig = Rig::new();
+    let dir = abandon(&rig);
+    rig.restart();
+    rig.chat.settle().unwrap();
+    let read = rig.read();
+    assert!(read.turn.is_none() && !dir.exists());
+    assert_eq!(read.messages[1].text, interrupted);
+
+    let dir = abandon(&rig);
+    rig.ask(say("next"), answer("fine")).await;
+    let texts: Vec<String> = rig.read().messages.into_iter().map(|m| m.text).collect();
+    assert_eq!(texts[3], interrupted);
+    assert_eq!(texts.last().unwrap(), "fine");
+    assert!(!dir.exists());
+}
+
+#[tokio::test]
+async fn ts30_a_helper_that_cannot_run_is_refused_before_anything_is_stored() {
+    let rig = Rig::new();
+    rig.machine.install("stub-old-claude.sh");
+    let err = rig
+        .send(say(&rig.steered("Hi", &answer("x"))))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "agent_refused");
+    assert!(err.to_string().contains("2.1.358"), "{err}");
+    assert!(!rig.machine.dir.join("diagram-chat").exists());
+    assert!(rig.recorded("prompt").is_empty());
+}
+
+#[tokio::test]
+async fn ts31_the_copies_are_owner_only_and_never_in_a_denied_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new();
+    rig.diagram("Intake", ACTIVITY);
+    rig.component("node", "Server");
+    rig.ask(say("Hi"), answer("x")).await;
+    let turn = rig.recorded("turn").pop().unwrap();
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&turn), 0o700);
+    assert_eq!(mode(&turn.join("diagrams")), 0o700);
+    assert_eq!(mode(&turn.join("index.jsonl")), 0o600);
+
+    let home = std::path::Path::new("/home/x");
+    assert!(turn::is_denied(home, &home.join(".ai/tmp")));
+    assert!(turn::is_denied(home, &home.join(".config")));
+    assert!(!turn::is_denied(home, &home.join("tmp")) && !turn::is_denied(home, "/tmp".as_ref()));
+}
+
+#[tokio::test]
+async fn ts31_a_turn_without_a_slot_shows_that_it_waits() {
+    let base = std::env::temp_dir().join(format!("sebenza-chat-slot-{}", random_ulid()));
+    std::fs::create_dir_all(&base).unwrap();
+    let stream = Arc::new(crate::services::agent_stream::AgentStreamManager::new());
+    let roles = Arc::new(RoleRunner::new(stream, base.join("roles"), 1));
+    let rig = Rig::with_max_jobs(Some(roles.clone()));
+    let held = roles.clone();
+    let (free, wait) = tokio::sync::oneshot::channel::<()>();
+    let holder = tokio::spawn(async move {
+        let slot = held.hold_every_slot().await;
+        let _ = wait.await;
+        drop(slot);
+    });
+    tokio::task::yield_now().await;
+    let text = rig.steered("Hi", &answer("done"));
+    let caller = CredentialClass::OperatorSession;
+    rig.chat.say(say(&text), caller).await.unwrap();
+    for _ in 0..500 {
+        if rig.chat.is_waiting() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(rig.chat.is_waiting());
+    // The limit counts from the slot, not from the message.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    free.send(()).unwrap();
+    holder.await.unwrap();
+    rig.idle().await;
+    assert!(!rig.chat.is_waiting());
+    assert_eq!(rig.read().messages.last().unwrap().text, "done");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn ts42_an_unsafe_answer_is_never_stored_or_sent_on() {
+    let rig = Rig::new();
+    let secret = "AKIAABCDEFGHIJKLMNOP";
+    let kept = rig.ask(say("Hi"), answer(&format!("Use {secret}"))).await;
+    assert_eq!(kept.text, "Use [redacted: AWS access key]");
+    let kept = rig
+        .ask(say("Hi"), answer(&format!("Patient {FLAGGED}")))
+        .await;
+    assert!(kept.text.contains("looked like it held patient data"));
+    let file = files(&rig.machine.dir.join("diagram-chat"));
+    assert!(
+        !file
+            .values()
+            .any(|t| t.contains(secret) || t.contains("1234567"))
+    );
+    rig.ask(say("Next"), answer("x")).await;
+    assert!(!rig.last_prompt().contains(secret) && !rig.last_prompt().contains("1234567"));
+}
+
+#[tokio::test]
+async fn ts21_proposals_are_judged_apart_and_expire() {
+    let mut rig = Rig::new();
+    let one = rig.diagram("One", ACTIVITY);
+    let two = rig.diagram("Two", ACTIVITY);
+    let change = |id: &str, find: &str| json!({"diagramId": id, "edits": [{"find": find, "replace": "Review"}]});
+    let reply = json!({"reply": "Three changes", "proposals": [
+        change(&one.id, "Assess"),
+        change(&two.id, "nowhere"),
+        change(&one.id, "Treat"),
+        change(&random_ulid(), "Treat"),
+        {"new": {"type": "uml", "title": "Fresh", "body": ACTIVITY}},
+        {"new": {"type": "uml", "title": "Token", "body": format!("sequenceDiagram\n  A->>B: op_{}", "a1".repeat(32))}},
+    ]});
+    rig.ask(about("Change it", &one), reply).await;
+    let found = rig.proposals();
+    let states: Vec<_> = found.iter().map(|p| p.state).collect();
+    use ProposalState::{Pending, Refused, Stale};
+    assert_eq!(
+        states,
+        [Pending, Refused, Refused, Refused, Pending, Refused]
+    );
+    let reasons: Vec<&str> = found.iter().filter_map(|p| p.reason.as_deref()).collect();
+    for (reason, part) in
+        reasons
+            .iter()
+            .zip(["not in the diagram", "second change", "not sent", "tokens"])
+    {
+        assert!(reason.contains(part), "{reason}");
+    }
+    assert!(!found[0].is_unrequested && found[0].read_revision == Some(one.revision()));
+    let body = rig.chat.store.body(&found[0].id).unwrap();
+    assert_eq!(body, ACTIVITY.replace("Assess", "Review"));
+    assert_eq!(found[0].body_hash, sha256_hex(&body));
+    assert!(found[4].is_new && found[4].diagram_id.is_some() && found[4].title == "Fresh");
+    // No diagram changed.
+    assert_eq!(rig.chat.diagrams.get(&one.id).unwrap(), one);
+    assert_eq!(rig.chat.diagrams.ids().unwrap().len(), 2);
+
+    *rig.day.lock().unwrap() = 8;
+    rig.restart();
+    rig.chat.settle().unwrap();
+    assert_eq!(rig.read().proposals[0].state, Stale);
+    assert!(rig.chat.store.body(&found[0].id).is_err());
+}
