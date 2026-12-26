@@ -20,7 +20,7 @@ use crate::services::inbox_convert::{
 };
 use crate::services::inbox_jobs::{JobEvent, JobSnapshot, JobSubscription};
 use crate::services::inbox_service::{
-    CommentGroups, DraftSummary, InboxService, InboxServiceError, ListQuery, NoteActor,
+    CommentGroups, DraftSummary, InboxService, InboxServiceError, ListQuery, ListScope, NoteActor,
     ProjectLink, parse_worktree_ingress,
 };
 use crate::services::system_agent::{EnqueueError, JobRecord};
@@ -136,6 +136,11 @@ pub struct DraftWire {
     /// `solution` for a software-factory item; absent for a note.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<common::domain::solution::DraftKind>,
+    /// Set by `GET /api/inbox/{id}` while the item is a closed solution, so a
+    /// page opened by link need not rely on the list. Writes never set it:
+    /// they are refused while an item is closed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed_at: Option<String>,
 }
 
 /// One note as the API shows it: the codec's fields plus its edit token.
@@ -195,6 +200,7 @@ fn to_wire(view: InboxDraftView, link: Option<ProjectLink>) -> DraftWire {
                 conversions: d.frontmatter.conversions,
                 raw: None,
                 kind: d.frontmatter.kind,
+                closed_at: None,
             }
         }
         InboxDraftView::Raw {
@@ -220,6 +226,7 @@ fn to_wire(view: InboxDraftView, link: Option<ProjectLink>) -> DraftWire {
                 error,
             }),
             kind: None,
+            closed_at: None,
         },
     }
 }
@@ -397,17 +404,32 @@ use crate::server::AppState;
 #[serde(rename_all = "camelCase")]
 pub struct ListParams {
     pub search: Option<String>,
+    /// Also list closed solutions and dropped items.
+    pub include_completed: Option<bool>,
+    /// The former name of `includeCompleted`, kept for one release so an
+    /// older CLI's `inbox ls --all` still works.
     pub include_dropped: Option<bool>,
 }
 
-/// `GET /api/inbox` — every draft, newest first.
+impl ListParams {
+    fn scope(&self) -> ListScope {
+        if self.include_completed == Some(true) || self.include_dropped == Some(true) {
+            ListScope::All
+        } else {
+            ListScope::Active
+        }
+    }
+}
+
+/// `GET /api/inbox` — active drafts by priority, then newest first; closed
+/// solutions and dropped items only with `includeCompleted=true`.
 pub async fn list_drafts(
     State(state): State<AppState>,
     Query(params): Query<ListParams>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let query = ListQuery {
+        scope: params.scope(),
         search: params.search,
-        include_dropped: params.include_dropped.unwrap_or(false),
     };
     let drafts: Vec<DraftSummaryWire> = inbox(&state)
         .list(&query)?
@@ -945,8 +967,12 @@ pub async fn get_draft(
     State(state): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<DraftWire>, ApiError> {
-    let (view, link) = inbox(&state).get(&id)?;
-    Ok(Json(to_wire(view, link)))
+    let svc = inbox(&state);
+    let (view, link) = svc.get(&id)?;
+    Ok(Json(DraftWire {
+        closed_at: svc.closed_at(&id),
+        ..to_wire(view, link)
+    }))
 }
 
 #[derive(Debug, Deserialize)]

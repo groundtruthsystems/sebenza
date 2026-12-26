@@ -25,7 +25,7 @@ use crate::domain::config::SystemAgentConfig;
 use crate::domain::inbox_events::{AgentSession, InboxEvent, RequestStatus};
 use crate::domain::model::{InboxDraft, InboxDraftView};
 use crate::services::agent_stream::AgentStreamManager;
-use crate::services::inbox_service::{InboxService, ListQuery, RequestObserver};
+use crate::services::inbox_service::{InboxService, ListQuery, ListScope, RequestObserver};
 use crate::util::id::random_ulid;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -746,7 +746,7 @@ impl SystemAgentService {
         if !self.config.enabled {
             return 0;
         }
-        let items = match self.inbox.list(&ListQuery::default()) {
+        let items = match self.inbox.list(&ListQuery::in_scope(ListScope::Working)) {
             Ok(items) => items,
             Err(e) => {
                 tracing::warn!("system agent recovery: cannot list the inbox: {e}");
@@ -797,7 +797,7 @@ fn load_context(inbox: &InboxService, draft_id: &str, kind: JobKind) -> Result<J
         .map_err(|e| format!("cannot read the item's session: {e}"))?;
     let digest = if kind == JobKind::Triage {
         let items = inbox
-            .list(&ListQuery::default())
+            .list(&ListQuery::in_scope(ListScope::Working))
             .map_err(|e| format!("cannot list the inbox: {e}"))?;
         prompt::build_digest(&items, draft_id)
     } else {
