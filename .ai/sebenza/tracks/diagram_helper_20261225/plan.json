@@ -301,7 +301,7 @@
           "id": "phase-4-task-4",
           "name": "Execute turn scenarios",
           "description": "Run TS-06, TS-21, TS-24 to TS-26, TS-28, TS-29, TS-31 and TS-42.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/diagram_chat/",
             "crates/sebenza-server/src/services/role_runner/"
@@ -316,7 +316,8 @@
             "TS-29",
             "TS-31",
             "TS-42"
-          ]
+          ],
+          "commit_sha": "b906f07"
         },
         {
           "id": "phase-4-task-5",

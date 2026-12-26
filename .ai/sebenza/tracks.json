@@ -138,8 +138,8 @@
       ],
       "progress": {
         "total_tasks": 34,
-        "completed_tasks": 18,
-        "percentage": 53
+        "completed_tasks": 19,
+        "percentage": 56
       },
       "spec_path": "./tracks/diagram_helper_20261225/spec.md",
       "plan_path": "./tracks/diagram_helper_20261225/plan.json",
