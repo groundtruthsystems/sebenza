@@ -453,14 +453,15 @@
           "id": "phase-6-task-2",
           "name": "Build the chat panel",
           "description": "Test first, show chat, pickers, parts, preview, grants and Apply beside the diagram.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/",
             "frontend/src/lib/api.ts",
             "frontend/src/lib/api.test.ts",
             "frontend/src/lib/api-contract/",
             "frontend/src/lib/operatorSession*"
-          ]
+          ],
+          "commit_sha": "dfee578"
         },
         {
           "id": "phase-6-task-3",
