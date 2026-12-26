@@ -5,18 +5,19 @@
     {
       "id": "phase-1",
       "name": "Confinement and role",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-1-task-1",
           "name": "Pin other roles' launches",
           "description": "Capture other roles' arguments, environment and reply handling on unchanged code.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/role_runner/",
             "crates/sebenza-server/src/services/agent_stream.rs"
-          ]
+          ],
+          "commit_sha": "e727632"
         },
         {
           "id": "phase-1-task-2",
