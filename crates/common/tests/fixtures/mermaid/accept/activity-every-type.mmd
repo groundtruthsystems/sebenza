@@ -1,0 +1,21 @@
+flowchart TB
+  %% sebenza:kind activity
+  %% sebenza:format 1
+  subgraph l1 ["«swimlane, clinical» Nurse"]
+    i1(("«initial»"))
+    a1("«action» Assess")
+    o1["«object» Chart"]
+    s1["«send» Page doctor"]
+    r1["«receive» Reply"]
+    d1{"Urgent?"}
+    m1{"«merge»"}
+    k1["«fork»"]
+    j1["«join»"]
+    f1(("«final»"))
+    x1(("«flow-final»"))
+  end
+  n1["«note» Ask twice"]
+  a1 -.->|"«object» chart"| o1
+  a1 -.->|"«object»"| s1
+  n1 -.- a1
+  d1 -->|"[yes]"| m1

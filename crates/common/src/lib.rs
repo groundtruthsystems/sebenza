@@ -9,5 +9,6 @@ pub mod adapters;
 pub mod bpmn;
 pub mod config;
 pub mod domain;
+pub mod mermaid;
 pub mod services;
 pub mod util;

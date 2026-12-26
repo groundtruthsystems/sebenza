@@ -102,7 +102,7 @@ flowchart LR
 - **Deployment connections:** `---|"HTTPS"|` is a communication path with its protocol. `-.->|"«deploy»"|` and `-.->|"«use»"|` are deployment and dependency.
 - **Notes:** `-.-` ties a note to an element, without a label.
 - **Properties:** `%% sebenza:element <id> {"properties":["name: value"]}`, one line per element, at the end.
-- **Leave out** `classDef`, `style`, `click`, other comments, and any positions: the canvas lays the diagram out. If you add an element to a diagram that has a `%% sebenza:layout` line, remove that line.
+- **Leave out** `classDef`, `style`, `click`, other comments, and any positions: the canvas places new elements. Leave an existing `%% sebenza:layout` line exactly as it is.
 - **Components:** never write a `component` link or copy a component's values. Write the element with your best name and list it in `components`; the daemon fills in its name, values and link.
 
 Other Mermaid diagram types (class, sequence, use case drawn as a flowchart, and so on) are plain Mermaid. A change keeps the diagram's type.

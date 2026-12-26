@@ -1,0 +1,25 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "a1",
+      "shape": "action",
+      "label": "50% \"done\" «ok» #35;",
+      "stereotype": "x#y"
+    },
+    {
+      "id": "d1",
+      "shape": "decision",
+      "label": "\"Sure\"?"
+    }
+  ],
+  "connections": [
+    {
+      "source": "a1",
+      "target": "d1",
+      "rel": "control",
+      "label": "[#1]"
+    }
+  ]
+}

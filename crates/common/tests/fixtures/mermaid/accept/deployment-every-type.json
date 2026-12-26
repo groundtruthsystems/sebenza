@@ -1,0 +1,76 @@
+{
+  "kind": "deployment",
+  "direction": "LR",
+  "elements": [
+    {
+      "id": "n1",
+      "shape": "node",
+      "label": "Server"
+    },
+    {
+      "id": "d1",
+      "shape": "device",
+      "label": "Box",
+      "parent": "n1"
+    },
+    {
+      "id": "e1",
+      "shape": "environment",
+      "label": "JVM",
+      "parent": "d1"
+    },
+    {
+      "id": "a1",
+      "shape": "artifact",
+      "label": "app.jar",
+      "parent": "e1"
+    },
+    {
+      "id": "c1",
+      "shape": "component",
+      "label": "Api"
+    },
+    {
+      "id": "b1",
+      "shape": "database",
+      "label": "Visits",
+      "stereotype": "postgres"
+    },
+    {
+      "id": "i1",
+      "shape": "interface",
+      "label": "REST"
+    },
+    {
+      "id": "t1",
+      "shape": "note",
+      "label": "Behind the firewall"
+    }
+  ],
+  "connections": [
+    {
+      "source": "c1",
+      "target": "n1",
+      "rel": "path",
+      "label": "HTTPS"
+    },
+    {
+      "source": "a1",
+      "target": "e1",
+      "rel": "deploy",
+      "label": "nightly"
+    },
+    {
+      "source": "c1",
+      "target": "b1",
+      "rel": "use",
+      "label": ""
+    },
+    {
+      "source": "t1",
+      "target": "c1",
+      "rel": "anchor",
+      "label": ""
+    }
+  ]
+}

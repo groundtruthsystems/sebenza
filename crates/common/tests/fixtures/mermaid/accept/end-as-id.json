@@ -1,0 +1,19 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "end1",
+      "shape": "action",
+      "label": "A"
+    }
+  ],
+  "connections": [
+    {
+      "source": "end1",
+      "target": "end1",
+      "rel": "control",
+      "label": ""
+    }
+  ]
+}
