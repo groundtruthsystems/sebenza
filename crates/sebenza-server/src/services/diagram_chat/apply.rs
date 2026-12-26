@@ -266,9 +266,19 @@ impl DiagramChatService {
         request: &ApplyRequest,
     ) -> Result<Applied, ApplyError> {
         let id = &proposal.id;
+        let fields = fields_to_save(proposal, current, checked);
+        // Recorded before the save, so settling after a stop can audit it.
+        let mut confirmed = Vec::new();
+        for (_, finding) in self.diagrams.sensitive_in(&fields) {
+            super::run::add_kind(&mut confirmed, finding.kind);
+        }
+        let record = ApplyRecord {
+            confirmed,
+            ..record
+        };
         self.set_state(chat, id, ProposalState::Applying, Some(record.clone()))?;
         self.stop_point(Point::Applying)?;
-        let saved = match self.save_diagram(proposal, current, checked, request) {
+        let saved = match self.save_diagram(proposal, current, fields, request) {
             Ok(saved) => saved,
             Err(ApplyError::StaleRevision) => {
                 self.make_stale(chat, id)?;
@@ -280,14 +290,6 @@ impl DiagramChatService {
             }
         };
         self.stop_point(Point::Saved)?;
-        let mut confirmed = Vec::new();
-        for (_, finding) in &saved.confirmed {
-            super::run::add_kind(&mut confirmed, finding.kind);
-        }
-        let record = ApplyRecord {
-            confirmed,
-            ..record
-        };
         let applied = self.applied(chat, id, record, &saved.diagram)?;
         self.stop_point(Point::Applied)?;
         Ok(applied)
@@ -297,28 +299,15 @@ impl DiagramChatService {
         &self,
         proposal: &Proposal,
         current: Option<&SharedDiagram>,
-        checked: &Checked,
+        fields: DiagramFields,
         request: &ApplyRequest,
     ) -> Result<Saved, ApplyError> {
-        let body = checked.body.clone();
         let confirmed = request.confirm_sensitive;
         let saved = match current {
-            // Only the body changes; the title and tags stay the operator's.
-            Some(d) => {
-                let fields = DiagramFields {
-                    body,
-                    ..d.fields.clone()
-                };
-                self.diagrams
-                    .update(&d.id, &d.revision(), fields, confirmed)
-            }
+            Some(d) => self
+                .diagrams
+                .update(&d.id, &d.revision(), fields, confirmed),
             None => {
-                let fields = DiagramFields {
-                    diagram_type: proposal.diagram_type.clone(),
-                    title: proposal.title.clone(),
-                    body,
-                    ..DiagramFields::default()
-                };
                 let id = proposal.diagram_id.as_deref().unwrap_or_default();
                 self.diagrams.create_with_id(id, fields, confirmed)
             }
@@ -451,3 +440,25 @@ impl DiagramChatService {
 
 /// Why a proposal whose diagram moved on is stale.
 pub(super) const CHANGED: &str = "The diagram changed after the helper read it.";
+
+/// What applying `proposal` saves.
+fn fields_to_save(
+    proposal: &Proposal,
+    current: Option<&SharedDiagram>,
+    checked: &Checked,
+) -> DiagramFields {
+    let body = checked.body.clone();
+    match current {
+        // Only the body changes; the title and tags stay the operator's.
+        Some(d) => DiagramFields {
+            body,
+            ..d.fields.clone()
+        },
+        None => DiagramFields {
+            diagram_type: proposal.diagram_type.clone(),
+            title: proposal.title.clone(),
+            body,
+            ..DiagramFields::default()
+        },
+    }
+}

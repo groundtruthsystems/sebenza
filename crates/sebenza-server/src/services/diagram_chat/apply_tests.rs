@@ -755,6 +755,29 @@ async fn ts19_a_stopped_apply_is_settled_without_a_second_save() {
 }
 
 #[tokio::test]
+async fn ts19_a_settled_apply_still_names_what_was_confirmed() {
+    for point in [Point::Saved, Point::Applied] {
+        let mut rig = Rig::new();
+        let d = rig.diagram("Intake", ACTIVITY);
+        let p = rig.pending(&d, "Assess", FLAGGED).await;
+        let mut request = rig.ticked(&p.id);
+        request.confirm_sensitive = true;
+        rig.stop_at(Some(point));
+        assert!(rig.apply(&p.id, &request).is_err());
+        rig.restart();
+        let left = rig.diagram_files();
+        rig.chat.settle().unwrap();
+        assert_eq!(rig.diagram_files(), left, "{point:?}");
+        assert_eq!(rig.state(&p.id), ProposalState::Applied);
+        let lines = rig.audit.of("diagram_chat.apply");
+        assert_eq!(lines.len(), 1, "{point:?}");
+        let confirmed = &lines[0].confirmed;
+        assert!(!confirmed.is_empty(), "{point:?}");
+        assert!(!confirmed.contains("1234567"));
+    }
+}
+
+#[tokio::test]
 async fn ts19_what_the_operator_did_after_a_stop_is_kept() {
     for kind in KINDS {
         for point in [Point::Applying, Point::Saved] {

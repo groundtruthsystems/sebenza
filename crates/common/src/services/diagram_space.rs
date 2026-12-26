@@ -182,6 +182,14 @@ impl DiagramSpaceService {
         })
     }
 
+    /// The sensitive-looking text a save of `fields` has the operator confirm;
+    /// none for fields a save refuses.
+    pub fn sensitive_in(&self, fields: &DiagramFields) -> FieldFindings {
+        screened(fields.clone(), true)
+            .map(|(_, findings)| findings)
+            .unwrap_or_default()
+    }
+
     /// Delete diagram `id`, which must still be at `expected_revision`.
     /// Imported copies stay.
     pub fn delete(&self, id: &str, expected_revision: &str) -> Result<(), DiagramSpaceError> {
