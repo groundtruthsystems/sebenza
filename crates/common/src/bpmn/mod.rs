@@ -26,6 +26,7 @@
 //! once per process; libxml2 never loads a DTD and never touches the
 //! network (see [`schema`]).
 
+mod layout;
 mod plane;
 mod prepass;
 mod schema;
@@ -38,6 +39,9 @@ use crate::domain::note_codec::normalize_newlines;
 use crate::services::content_scan::{ScanFinding, scan_findings};
 
 pub use crate::domain::note_codec::MAX_DIAGRAM_BYTES;
+pub use layout::{
+    EdgePosition, Point, Positions, ShapePosition, has_layout, layout_problems, write_layout,
+};
 pub use schema::{PARSE_OPTIONS, vendored_schema};
 
 /// Deepest element nesting the pre-pass accepts (the root is depth 1).
@@ -301,6 +305,21 @@ impl BpmnValidator {
 
     /// Runs steps 0–3 on `xml`. Blocking: may wait for a permit.
     pub fn validate(&self, xml: &str, scan: ScanMode) -> Result<Validated, Rejection> {
+        self.run(xml, scan, plane::check)
+    }
+
+    /// [`validate`](Self::validate) for a diagram whose layout is still to be
+    /// made, which must be one process without pools or lanes.
+    pub fn validate_model(&self, xml: &str, scan: ScanMode) -> Result<Validated, Rejection> {
+        self.run(xml, scan, plane::check_model)
+    }
+
+    fn run(
+        &self,
+        xml: &str,
+        scan: ScanMode,
+        last_step: fn(&roxmltree::Document<'_>) -> Result<(), Rejection>,
+    ) -> Result<Validated, Rejection> {
         // Step 0 runs before the permit: refusing on size never waits.
         if xml.len() > MAX_DIAGRAM_BYTES {
             return Err(too_large(xml.len()));
@@ -333,7 +352,7 @@ impl BpmnValidator {
             return Err(Rejection::SchemaInvalid(issues));
         }
 
-        plane::check(&doc)?;
+        last_step(&doc)?;
         drop(doc);
         Ok(Validated {
             xml: normalised,
