@@ -7,11 +7,15 @@
 //! "other text" part.
 
 mod bpmn_parts;
+mod components;
 mod edits;
 mod line_parts;
+mod proposal;
 mod uml_parts;
 
+pub use components::{ComponentUse, PlacedComponent};
 pub use edits::{Edit, apply_edits};
+pub use proposal::{Checked, check_body, check_change, check_laid_out, check_new, needs_approval};
 
 use crate::mermaid::{MermaidKind, detect_kind, read_uml};
 use serde::{Deserialize, Serialize};
@@ -213,5 +217,7 @@ fn respelled(before: &[(String, &str)], after: &[(String, &str)]) -> bool {
     spelled || order(before) != order(after)
 }
 
+#[cfg(test)]
+mod proposal_tests;
 #[cfg(test)]
 mod tests;

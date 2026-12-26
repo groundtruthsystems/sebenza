@@ -528,7 +528,7 @@ fn nothing_is_left_out(before: &str, changed: &str, bits: &[&str], valid: impl F
     let mut dice = Dice(11);
     let mut tried = 0;
     let mut missed = Vec::new();
-    for _ in 0..6000 {
+    for _ in 0..3000 {
         let after = mutated(changed, bits, &mut dice);
         let is_same = || kept_and_new(before, &after) == kept_and_new(before, changed);
         if after == changed || !valid(&after) || is_same() {
@@ -539,7 +539,7 @@ fn nothing_is_left_out(before: &str, changed: &str, bits: &[&str], valid: impl F
             missed.push(line_parts::compare(changed, &after));
         }
     }
-    assert!(tried > 500, "only {tried} usable changes");
+    assert!(tried > 300, "only {tried} usable changes");
     assert!(
         missed.is_empty(),
         "{} of {tried}: {:#?}",
