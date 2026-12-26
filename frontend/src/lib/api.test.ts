@@ -465,6 +465,20 @@ describe("inbox priority, comments and requests", () => {
     });
   });
 
+  // TS-19 (inbox_completed_filter)
+  it("asks for completed items by name and reads an item's closedAt", async () => {
+    const closedAt = "2026-12-20T10:00:00Z";
+    const seen = recordFetch({ drafts: [], ...draft, closedAt });
+    const api = await loadApiAt("/inbox");
+    await api.fetchInboxDrafts({ search: "x", includeCompleted: false });
+    await api.fetchInboxDrafts({ search: "x", includeCompleted: true });
+    expect(seen.map((s) => new URL(s.url, "http://hub").search)).toEqual([
+      "?search=x&includeCompleted=false",
+      "?search=x&includeCompleted=true",
+    ]);
+    expect((await api.fetchInboxDraft(draft.id)).closedAt).toBe(closedAt);
+  });
+
   // The solutions page never loaded the control token, so its confirms went
   // out bare and came back 401: each call now fetches the token it is missing.
   describe("with no control token loaded", () => {

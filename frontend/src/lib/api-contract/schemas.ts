@@ -1069,6 +1069,8 @@ export const InboxDraftSchema = z.object({
   raw: z.object({ text: z.string(), error: z.string() }).nullable(),
   /** `solution` for a software-factory item; absent for a note. */
   kind: z.enum(["note", "solution"]).optional().catch(undefined),
+  /** Set while the item is a closed solution; only a read of the item sends it. */
+  closedAt: z.string().optional(),
 });
 
 export const CreateInboxDraftRequestSchema = z.object({

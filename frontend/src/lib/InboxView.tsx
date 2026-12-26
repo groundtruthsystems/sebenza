@@ -40,8 +40,8 @@ import {
 import Toggle from "./Toggle";
 import ConvertDraftDialog, { type ConvertTarget } from "./ConvertDraftDialog";
 import { fetchProjects } from "./api";
-import { saveDraftBody, type DraftLike } from "./inbox-editor";
-import { CLOSED_STATUS, draftSaveDeps, useDraftEditor, useInboxAgentJobs } from "./useInboxItem";
+import { isSolutionClosed, saveDraftBody, type DraftLike } from "./inbox-editor";
+import { draftSaveDeps, useDraftEditor, useInboxAgentJobs } from "./useInboxItem";
 import { ApiResponseError } from "./api-contract/client";
 import type { ProjectSummary } from "./types";
 import PriorityControl, { PriorityBadge } from "./InboxPriority";
@@ -76,6 +76,28 @@ interface Summary {
   isRaw: boolean;
   /** Set while the item is a closed solution. */
   closedAt?: string;
+}
+
+/** How a completed row is marked; `null` while the item is active. */
+function completedLabel(d: Summary): { text: string; title: string } | null {
+  if (d.closedAt) {
+    return { text: "Closed", title: "Closed as complete; open it from Archived solutions" };
+  }
+  return d.status === "Dropped" ? { text: "Dropped", title: "Dropped; it is not being worked on" } : null;
+}
+
+/** Why the list is empty, naming completed matches the filter hides. */
+function emptyListText(
+  search: string,
+  includeCompleted: boolean,
+  hidden: { search: string; count: number } | null,
+): string {
+  if (!search) return includeCompleted ? "No items yet." : "No active items.";
+  if (includeCompleted) return "No matches.";
+  if (hidden?.search !== search) return "No active matches.";
+  if (hidden.count === 0) return "No matches.";
+  const matches = hidden.count === 1 ? "1 completed item matches" : `${hidden.count} completed items match`;
+  return `No active matches. ${matches}: turn on "Show completed".`;
 }
 
 type PageTab = "notes" | "graph" | "coordinator" | "design";
@@ -116,6 +138,8 @@ interface Draft extends DraftLike {
     /** The notes this worktree was sent, to flag later edits. */
     notesListHash?: string;
   }[];
+  /** Set while the item is a closed solution. */
+  closedAt?: string;
 }
 
 /** The worktrees an item was converted into, for the comment composer. */
@@ -136,7 +160,9 @@ export default function InboxView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState("");
-  const [includeDropped, setIncludeDropped] = useState(false);
+  const [includeCompleted, setIncludeCompleted] = useState(false);
+  /** Completed items matching `search` while the active list has none. */
+  const [hiddenMatches, setHiddenMatches] = useState<{ search: string; count: number } | null>(null);
   const [status, setStatus] = useState("");
 
   // The rail's project-scoped destinations need a project to point at; with
@@ -186,19 +212,29 @@ export default function InboxView() {
   /** A request to scroll into view once its row is listed. */
   const [revealId, setRevealId] = useState<string | null>(null);
 
+  /** The newest list request; a reply to an older one is ignored. */
+  const listRequest = useRef(0);
+
   const refresh = useCallback(async () => {
+    const request = ++listRequest.current;
+    const isNewest = () => request === listRequest.current;
     try {
       const data = await fetchInboxDrafts({
         search: search || undefined,
-        includeDropped,
+        includeCompleted,
       });
+      if (!isNewest()) return;
       // The server already orders the list; sorting again keeps a stale
       // response or a test fixture from ever disagreeing with it.
       setDrafts(sortInboxItems(data.drafts as Summary[]));
+      if (data.drafts.length > 0 || !search || includeCompleted) return;
+      // No active item matched, so every match of the wider list is hidden.
+      const all = await fetchInboxDrafts({ search, includeCompleted: true }).catch(() => null);
+      if (isNewest()) setHiddenMatches(all && { search, count: all.drafts.length });
     } catch (err) {
-      setStatus((err as Error).message);
+      if (isNewest()) setStatus((err as Error).message);
     }
-  }, [search, includeDropped]);
+  }, [search, includeCompleted]);
 
   useEffect(() => {
     void loadInboxControlToken().then(refresh);
@@ -257,8 +293,12 @@ export default function InboxView() {
     return () => clearInterval(timer);
   }, [streamDown, helpPending, parsedId, settleHelp]);
 
-  /** Re-read the list and the open item's priority — never its body, which
-   *  the editor owns. */
+  const onReopened = useRef(() => {});
+  // Text held in an open merge is saved from there, not over it.
+  onReopened.current = () => editor.reopen(merge === null);
+
+  /** Re-read the list and the open item's priority and closure — never its
+   *  body, which the editor owns. */
   const onActivityChanged = useCallback(() => {
     void refresh();
     if (!selectedId) return;
@@ -267,12 +307,35 @@ export default function InboxView() {
         const fresh = d as Draft;
         setDraft((prev) =>
           prev && prev.id === fresh.id
-            ? { ...prev, priority: fresh.priority, prioritySource: fresh.prioritySource }
+            ? {
+                ...prev,
+                priority: fresh.priority,
+                prioritySource: fresh.prioritySource,
+                closedAt: fresh.closedAt,
+              }
             : prev,
         );
+        if (!fresh.closedAt && selectedRef.current === fresh.id) onReopened.current();
       })
       .catch(() => undefined);
   }, [refresh, selectedId]);
+
+  // An item may be closed or reopened in another tab, or on the solution
+  // workspace before a Back that restores this page as it was left.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") onActivityChanged();
+    };
+    const onRestored = (e: PageTransitionEvent) => {
+      if (e.persisted) onActivityChanged();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onRestored);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onRestored);
+    };
+  }, [onActivityChanged]);
 
   const open = useCallback(async (id: string) => {
     debouncer.cancel();
@@ -362,9 +425,9 @@ export default function InboxView() {
 
   const activeTab: PageTab = tabsFor(draft).includes(pageTab) ? pageTab : tabsFor(draft)[0];
 
-  // Closed per the list, or found closed by a save from this (stale) tab.
-  const itemClosed =
-    !!draft && (editor.closed || !!drafts.find((d) => d.id === draft.id)?.closedAt);
+  // Closed per the item itself, or found closed by a save from this (stale)
+  // tab. Never per the list, which usually leaves closed solutions out.
+  const itemClosed = !!draft && (editor.closed || !!draft.closedAt);
 
   // The coordinator badge needs the solution fold; notes never fetch it.
   useEffect(() => {
@@ -433,7 +496,7 @@ export default function InboxView() {
         break;
       }
       case "closed":
-        setStatus(CLOSED_STATUS);
+        editor.markClosed();
         break;
       case "conflict":
         setMerge({
@@ -459,7 +522,12 @@ export default function InboxView() {
         helpNote.id,
         { body: helpProposal.proposed_body },
         helpNote.hash,
-      );
+      ).catch((err: unknown) => {
+        if (isSolutionClosed(err)) editor.markClosed();
+        else setStatus((err as Error).message);
+        return null;
+      });
+      if (!out) return;
       if (out.kind === "conflict") {
         setStatus("That note changed since you asked; reload it and ask again.");
         return;
@@ -634,7 +702,6 @@ export default function InboxView() {
           item={fullItem}
           doc={route.doc}
           onClose={() => closeFullscreen(fullItem)}
-          open={drafts.some((d) => d.id === fullItem && !d.closedAt)}
         />
       )}
       {showNewDialog && (
@@ -714,12 +781,12 @@ export default function InboxView() {
           <div className="mt-2 flex items-center gap-2 text-[11px] text-muted">
             <label className="flex items-center gap-2 cursor-pointer">
               <Toggle
-                checked={includeDropped}
+                checked={includeCompleted}
                 size="sm"
-                aria-label="Show dropped drafts"
-                onToggle={setIncludeDropped}
+                aria-label="Show completed items"
+                onToggle={setIncludeCompleted}
               />
-              <span>Show dropped</span>
+              <span>Show completed</span>
             </label>
           </div>
         </div>
@@ -727,11 +794,12 @@ export default function InboxView() {
         <ul ref={listRef} aria-label="Requests" className="list-none overflow-y-auto flex-1 min-h-0 p-2">
           {drafts.length === 0 && (
             <li className="px-3 py-4 text-xs text-muted text-center">
-              No drafts yet.
+              {emptyListText(search, includeCompleted, hiddenMatches)}
             </li>
           )}
           {drafts.map((d) => {
             const isActive = d.id === selectedId;
+            const completed = completedLabel(d);
             return (
               <li key={d.id} className="mb-0.5 relative group">
                 <button
@@ -741,7 +809,7 @@ export default function InboxView() {
                   onClick={() => void open(d.id)}
                   className={`w-full px-3 py-2.5 rounded-md border cursor-pointer flex flex-col gap-1 text-left text-sm bg-transparent hover:bg-hover ${
                     isActive ? "bg-active border-accent" : "border-transparent"
-                  } ${d.status === "Dropped" ? "opacity-60" : ""}`}
+                  } ${completed ? "opacity-60" : ""}`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
                     {!d.isRaw && (
@@ -753,12 +821,12 @@ export default function InboxView() {
                     <span className="font-medium truncate">
                       {d.isRaw ? "(unparseable)" : d.title || "(untitled)"}
                     </span>
-                    {d.closedAt && (
+                    {completed && (
                       <span
                         className="ml-auto shrink-0 rounded border border-edge px-1 text-[10px] text-muted"
-                        title="Closed as complete; open it from Archived solutions"
+                        title={completed.title}
                       >
-                        Closed
+                        {completed.text}
                       </span>
                     )}
                     {(d.openRequestCount ?? 0) > 0 && (
@@ -780,7 +848,7 @@ export default function InboxView() {
                     )}
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10px] text-muted">
-                    {d.status !== "Draft" && (
+                    {d.status !== "Draft" && d.status !== "Dropped" && (
                       <span className="shrink-0 px-1.5 py-0.5 rounded border border-edge">
                         {d.status}
                       </span>

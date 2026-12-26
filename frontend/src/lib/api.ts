@@ -594,7 +594,8 @@ async function fetchControlToken(): Promise<void> {
 
 export async function fetchInboxDrafts(params?: {
   search?: string;
-  includeDropped?: boolean;
+  /** Also list closed solutions and dropped items. */
+  includeCompleted?: boolean;
 }) {
   return hubApi.fetchInboxDrafts({ query: params ?? {} });
 }

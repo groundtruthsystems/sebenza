@@ -191,20 +191,33 @@ describe("InboxView", () => {
     expect(await screen.findByText("(unparseable)")).toBeInTheDocument();
   });
 
-  it("asks the server for dropped drafts only when the filter is on", async () => {
+  // TS-10 (inbox_completed_filter)
+  it("lists completed items, labelled and dimmed, only when asked", async () => {
     const user = userEvent.setup();
+    const active = summary({ id: "01A", title: "Active one" });
+    const completed = [
+      summary({ id: "01B", title: "Shipped", closedAt: "2026-12-20T10:00:00Z" }),
+      summary({ id: "01C", title: "Never mind", status: "Dropped" }),
+    ];
+    drafts.mockImplementation((q: { includeCompleted?: boolean }) =>
+      Promise.resolve({ drafts: q.includeCompleted ? [active, ...completed] : [active] }),
+    );
     render(<InboxView />);
-    await waitFor(() => expect(drafts).toHaveBeenCalled());
-    expect(drafts).toHaveBeenLastCalledWith(
-      expect.objectContaining({ includeDropped: false }),
-    );
+    await screen.findByText("Active one");
+    expect(drafts).toHaveBeenLastCalledWith({ search: undefined, includeCompleted: false });
+    expect(screen.queryByText("Shipped")).toBeNull();
+    expect(screen.queryByText(/show dropped/i)).toBeNull();
 
-    await user.click(screen.getByLabelText(/show dropped/i));
-    await waitFor(() =>
-      expect(drafts).toHaveBeenLastCalledWith(
-        expect.objectContaining({ includeDropped: true }),
-      ),
-    );
+    await user.click(screen.getByLabelText("Show completed items"));
+    const row = async (title: string) => (await screen.findByText(title)).closest("button") as HTMLElement;
+    expect(within(await row("Shipped")).getByText("Closed")).toBeInTheDocument();
+    expect(await row("Shipped")).toHaveClass("opacity-60");
+    expect(within(await row("Never mind")).getAllByText("Dropped")).toHaveLength(1);
+    expect(await row("Never mind")).toHaveClass("opacity-60");
+    expect(await row("Active one")).not.toHaveClass("opacity-60");
+
+    await user.type(screen.getByLabelText(/search drafts/i), "s");
+    await waitFor(() => expect(drafts).toHaveBeenLastCalledWith({ search: "s", includeCompleted: true }));
   });
 
   it("passes the search box through to the server", async () => {
@@ -661,7 +674,7 @@ describe("InboxView closed solutions", () => {
   it("opens a closed solution read-only", async () => {
     const user = userEvent.setup();
     drafts.mockResolvedValue({ drafts: [summary({ closedAt })] });
-    draft.mockResolvedValue(full());
+    draft.mockResolvedValue(full({ closedAt }));
     render(<InboxView />);
     await user.click(await screen.findByText("Rework the scorer"));
     const note = await screen.findByRole("note", { name: "Closed solution" });
@@ -1099,5 +1112,252 @@ describe("InboxView full screen", () => {
     } finally {
       viewMock.mockResolvedValue(solutionView());
     }
+  });
+});
+
+// Items leaving, returning to and hidden from the active list
+// (inbox_completed_filter_20261225).
+describe("InboxView active list", () => {
+  const closedAt = "2026-12-20T10:00:00Z";
+  const wait = { timeout: 3000 };
+  const type = (text: string) => userEvent.setup().type(screen.getByLabelText(/search drafts/i), text);
+  const showCompleted = () => userEvent.setup().click(screen.getByLabelText("Show completed items"));
+  const closedNote = () => screen.queryByRole("note", { name: "Closed solution" });
+
+  const comeBack = {
+    visibilitychange: () => document.dispatchEvent(new Event("visibilitychange")),
+    pageshow: () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })),
+  };
+
+  async function openItem() {
+    render(<InboxView />);
+    await userEvent.setup().click(await screen.findByText("Rework the scorer"));
+    return screen.findByLabelText("Draft body");
+  }
+
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  // TS-11
+  it("takes a dropped item off the list and keeps it open", async () => {
+    draft.mockResolvedValue(full());
+    patch.mockResolvedValue({});
+    await openItem();
+    drafts.mockResolvedValue({ drafts: [] });
+    draft.mockResolvedValue(full({ status: "Dropped" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Drop" }));
+    expect(await screen.findByText("No active items.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Draft body")).toHaveValue("## notes");
+  });
+
+  // TS-12
+  it.each(["visibilitychange", "pageshow"] as const)("follows a close and a reopen elsewhere on %s", async (event) => {
+    draft.mockResolvedValue(full());
+    const editor = await openItem();
+    expect(editor).toBeEnabled();
+
+    drafts.mockResolvedValue({ drafts: [] });
+    draft.mockResolvedValue(full({ closedAt }));
+    act(() => void comeBack[event]());
+    await waitFor(() => expect(closedNote()).toBeInTheDocument());
+    expect(screen.getByLabelText("Draft body")).toBeDisabled();
+    expect(screen.getByText("No active items.")).toBeInTheDocument();
+
+    drafts.mockResolvedValue({ drafts: [summary()] });
+    draft.mockResolvedValue(full());
+    act(() => void comeBack[event]());
+    await waitFor(() => expect(closedNote()).toBeNull());
+    expect(screen.getByLabelText("Draft body")).toBeEnabled();
+    expect(await screen.findByRole("button", { name: /^P2.*Rework the scorer|Rework the scorer$/ })).toBeInTheDocument();
+  });
+
+  // TS-13
+  it("shows a closed solution opened by link as read-only", async () => {
+    window.history.replaceState(null, "", `/inbox?item=${ID}`);
+    drafts.mockResolvedValue({ drafts: [] });
+    draft.mockResolvedValue(full({ closedAt }));
+    render(<InboxView />);
+    await waitFor(() => expect(closedNote()).toBeInTheDocument());
+    expect(screen.getByLabelText("Draft body")).toBeDisabled();
+    for (const name of ["Convert", "Drop", "Delete", "Draft help"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+
+  // TS-14
+  describe("empty list", () => {
+    const answer = (active: unknown[], all: unknown[] | Error) =>
+      drafts.mockImplementation((q: { includeCompleted?: boolean }) => {
+        if (!q.includeCompleted) return Promise.resolve({ drafts: active });
+        return all instanceof Error ? Promise.reject(all) : Promise.resolve({ drafts: all });
+      });
+
+    it("says so when nothing is active, or nothing exists", async () => {
+      answer([], []);
+      render(<InboxView />);
+      expect(await screen.findByText("No active items.")).toBeInTheDocument();
+      await showCompleted();
+      expect(await screen.findByText("No items yet.")).toBeInTheDocument();
+    });
+
+    it.each([
+      [2, 'No active matches. 2 completed items match: turn on "Show completed".'],
+      [1, 'No active matches. 1 completed item matches: turn on "Show completed".'],
+      [0, "No matches."],
+    ])("counts %i hidden matches", async (count, text) => {
+      answer([], Array.from({ length: count }, (_, i) => summary({ id: `01${i}`, closedAt })));
+      render(<InboxView />);
+      await screen.findByText("No active items.");
+      await type("x");
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    });
+
+    it("says less when the hidden matches cannot be counted", async () => {
+      answer([], new Error("offline"));
+      render(<InboxView />);
+      await screen.findByText("No active items.");
+      await type("x");
+      await waitFor(() => expect(drafts).toHaveBeenLastCalledWith({ search: "x", includeCompleted: true }));
+      expect(screen.getByText("No active matches.")).toBeInTheDocument();
+    });
+
+    it("asks for no count when rows were found or completed items are shown", async () => {
+      answer([summary()], []);
+      render(<InboxView />);
+      await screen.findByText("Rework the scorer");
+      await type("x");
+      await waitFor(() => expect(drafts).toHaveBeenLastCalledWith({ search: "x", includeCompleted: false }));
+      expect(drafts.mock.calls.some(([q]) => q.includeCompleted)).toBe(false);
+      drafts.mockClear();
+      await showCompleted();
+      expect(await screen.findByText("No matches.")).toBeInTheDocument();
+      expect(drafts).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // TS-15
+  it("ignores replies to an older search", async () => {
+    const replies = new Map<string, (rows: unknown[]) => void>();
+    drafts.mockImplementation(
+      (q: { search?: string; includeCompleted?: boolean }) =>
+        new Promise((resolve) =>
+          replies.set(`${q.search ?? ""}|${q.includeCompleted}`, (rows) => resolve({ drafts: rows })),
+        ),
+    );
+    const reply = (key: string, rows: unknown[]) => act(async () => replies.get(key)!(rows));
+    render(<InboxView />);
+    await waitFor(() => expect(replies.has("|false")).toBe(true));
+    await type("a");
+    await waitFor(() => expect(replies.has("a|false")).toBe(true));
+    await reply("a|false", []);
+    await waitFor(() => expect(replies.has("a|true")).toBe(true));
+    await type("b");
+    await waitFor(() => expect(replies.has("ab|false")).toBe(true));
+    await reply("ab|false", [summary({ title: "Newest" })]);
+    await reply("a|true", [summary({ id: "01Z", closedAt })]);
+    await reply("|false", [summary({ id: "01Y", title: "Oldest" })]);
+    expect(screen.getByText("Newest")).toBeInTheDocument();
+    expect(screen.queryByText("Oldest")).toBeNull();
+    expect(screen.queryByText(/completed item/)).toBeNull();
+  });
+
+  // TS-20
+  describe("after a save refused as closed", () => {
+    const refuse = async () => {
+      const { ApiResponseError } = await import("./api-contract/client");
+      save.mockRejectedValue(new ApiResponseError("This solution is closed.", 409, "solution_closed"));
+    };
+    const reopenElsewhere = async (now = full()) => {
+      draft.mockResolvedValue(now);
+      act(() => void comeBack.visibilitychange());
+      await waitFor(() => expect(closedNote()).toBeNull());
+    };
+
+    it("saves the typed text once the item is reopened", async () => {
+      draft.mockResolvedValue(full());
+      await refuse();
+      await userEvent.setup().type(await openItem(), " more");
+      await waitFor(() => expect(closedNote()).toBeInTheDocument(), wait);
+      save.mockReset().mockResolvedValue(full({ body: "## notes more", bodyHash: "h2" }));
+      await reopenElsewhere();
+      await waitFor(() => expect(save).toHaveBeenCalledWith(ID, "h1", "## notes more"));
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText("Draft body")).toBeEnabled();
+    });
+
+    it("asks which version to keep if the body changed meanwhile", async () => {
+      const { ApiResponseError } = await import("./api-contract/client");
+      draft.mockResolvedValue(full());
+      await refuse();
+      await userEvent.setup().type(await openItem(), " more");
+      await waitFor(() => expect(closedNote()).toBeInTheDocument(), wait);
+      save.mockReset().mockRejectedValue(new ApiResponseError("stale", 409, undefined));
+      await reopenElsewhere(full({ body: "theirs", bodyHash: "h9" }));
+      expect(await screen.findByText(/changed on disk while you were editing/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Draft body")).toHaveValue("## notes more");
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save).toHaveBeenCalledWith(ID, "h1", "## notes more");
+    });
+
+    async function acceptHelp(user: ReturnType<typeof userEvent.setup>) {
+      draftHelp.mockResolvedValue({ jobId: "J1" });
+      await user.click(screen.getByRole("button", { name: "Draft help" }));
+      await user.click(await screen.findByRole("button", { name: "Ask agent" }));
+      await waitFor(() => expect(draftHelp).toHaveBeenCalled());
+      act(() => stream!.onJob(job()));
+      await user.click(await screen.findByRole("button", { name: "Accept" }));
+    }
+
+    it("keeps a draft-help proposal to accept again", async () => {
+      const user = userEvent.setup();
+      draft.mockResolvedValue(full());
+      await refuse();
+      await openItem();
+      await acceptHelp(user);
+      await waitFor(() => expect(closedNote()).toBeInTheDocument());
+      save.mockReset().mockResolvedValue(full({ body: "proposed body", bodyHash: "h2" }));
+      await reopenElsewhere();
+      expect(save).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Accept" }));
+      await waitFor(() => expect(save).toHaveBeenCalledWith(ID, "h1", "proposed body"));
+    });
+
+    it("keeps a merge to save again, without overwriting it", async () => {
+      const user = userEvent.setup();
+      draft.mockResolvedValue(full());
+      await refuse();
+      await user.type(await openItem(), "!");
+      // Typing not yet saved turns the accepted proposal into a merge.
+      await acceptHelp(user);
+      const merge = await screen.findByRole("region", { name: "Resolve conflict" });
+      await user.clear(within(merge).getByLabelText("Merged body"));
+      await user.type(within(merge).getByLabelText("Merged body"), "both");
+      await user.click(within(merge).getByRole("button", { name: "Save merged" }));
+      await waitFor(() => expect(closedNote()).toBeInTheDocument());
+      save.mockReset().mockResolvedValue(full({ body: "both", bodyHash: "h2" }));
+      await reopenElsewhere();
+      expect(save).not.toHaveBeenCalled();
+      expect(within(merge).getByLabelText("Merged body")).toHaveValue("both");
+      await user.click(within(merge).getByRole("button", { name: "Save merged" }));
+      await waitFor(() => expect(save).toHaveBeenCalledWith(ID, "h1", "both"));
+    });
+  });
+
+  // A note's own save can be the one that finds the item closed.
+  it("goes read-only when draft help for one note is refused", async () => {
+    const { ApiResponseError } = await import("./api-contract/client");
+    const user = userEvent.setup();
+    const note = (id: string, title: string) => ({ id, type: "general", title, body: title, hash: `h-${id}` });
+    draft.mockResolvedValue(full({ notes: [note("n1", "Note"), note("n2", "Second")], listHash: "lh" }));
+    draftHelp.mockResolvedValue({ jobId: "J1" });
+    updateNote.mockRejectedValue(new ApiResponseError("This solution is closed.", 409, "solution_closed"));
+    render(<InboxView />);
+    await user.click(await screen.findByText("Rework the scorer"));
+    const second = await screen.findByRole("region", { name: "Note: Second" });
+    await user.click(within(second).getByRole("button", { name: "Improve with agent" }));
+    await user.click(await screen.findByRole("button", { name: "Ask agent" }));
+    await waitFor(() => expect(draftHelp).toHaveBeenCalled());
+    act(() => stream!.onJob(job()));
+    await user.click(await screen.findByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(closedNote()).toBeInTheDocument());
   });
 });

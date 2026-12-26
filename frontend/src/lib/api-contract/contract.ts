@@ -683,7 +683,7 @@ export const apiContract = c.router(
       path: apiPaths.fetchInboxDrafts,
       query: z.object({
         search: z.string().optional(),
-        includeDropped: z.boolean().optional(),
+        includeCompleted: z.boolean().optional(),
       }),
       responses: { 200: InboxDraftListSchema, 500: ErrorResponseSchema },
     },

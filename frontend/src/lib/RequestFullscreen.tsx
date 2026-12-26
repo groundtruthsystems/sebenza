@@ -19,6 +19,8 @@ interface FullscreenRequest {
   body: string;
   raw: { text: string; error: string } | null;
   notes?: InboxNote[];
+  /** Set while the request is a closed solution. */
+  closedAt?: string;
 }
 
 interface Section {
@@ -103,7 +105,9 @@ function SectionList({ sections, open }: { sections: Section[]; open: boolean })
   );
 }
 
-function Body({ request, doc, item, open }: { request: FullscreenRequest; doc: string | null; item: string; open: boolean }) {
+function Body({ request, doc, item }: { request: FullscreenRequest; doc: string | null; item: string }) {
+  // A closed solution's diagrams do not show library updates.
+  const open = !request.closedAt;
   const isRequirements = doc === "requirements";
   const requirements = useLoaded(
     isRequirements ? () => solutionApi.doc(item, REQUIREMENTS_DOC) : null,
@@ -163,13 +167,10 @@ export default function RequestFullscreen({
   item,
   doc,
   onClose,
-  open = false,
 }: {
   item: string;
   doc: string | null;
   onClose: () => void;
-  /** Known not to be a closed solution: its diagrams show library updates. */
-  open?: boolean;
 }) {
   const request = useLoaded(() => fetchInboxDraft(item) as Promise<FullscreenRequest>, [item]);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -199,7 +200,7 @@ export default function RequestFullscreen({
       <div className="flex-1 min-h-0 overflow-y-auto p-6 flex flex-col gap-4 max-w-4xl w-full mx-auto">
         {request.kind === "loading" && <p className="m-0 text-xs text-muted">Loading…</p>}
         {request.kind === "missing" && <NotFound>This request was not found, or you cannot open it.</NotFound>}
-        {request.kind === "ok" && <Body request={request.value} doc={doc} item={item} open={open} />}
+        {request.kind === "ok" && <Body request={request.value} doc={doc} item={item} />}
       </div>
     </div>
   );

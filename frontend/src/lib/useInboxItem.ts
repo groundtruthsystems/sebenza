@@ -48,6 +48,8 @@ export function useDraftEditor({
   /** A save found the item closed: the typing is kept, nothing more is sent. */
   const [closed, setClosed] = useState(false);
   const loadedRef = useRef<DraftLike>({ body: "", bodyHash: "" });
+  const bodyRef = useRef(body);
+  bodyRef.current = body;
   const debouncer = useMemo(() => createDebouncer(AUTOSAVE_MS), []);
 
   useEffect(() => () => debouncer.cancel(), [debouncer]);
@@ -87,6 +89,22 @@ export function useDraftEditor({
     [id, onSaved, setStatus],
   );
 
+  /** A save made outside this editor found the item closed. */
+  const markClosed = () => {
+    setClosed(true);
+    setStatus(CLOSED_STATUS);
+  };
+
+  /** The item is open again: make it editable and, with `saveTyped`, save the
+   *  text a refused save left behind. Its hash is still checked, so a body
+   *  that moved meanwhile surfaces as a conflict. */
+  const reopen = (saveTyped: boolean) => {
+    if (!closed) return;
+    setClosed(false);
+    setStatus("");
+    if (saveTyped && bodyRef.current !== loadedRef.current.body) void persist(bodyRef.current);
+  };
+
   const onBodyChange = (next: string) => {
     setBody(next);
     if (closed) return;
@@ -121,6 +139,8 @@ export function useDraftEditor({
     debouncer,
     load,
     persist,
+    markClosed,
+    reopen,
     onBodyChange,
     takeTheirs,
     keepMine,
