@@ -167,7 +167,7 @@
     {
       "id": "phase-4",
       "name": "CLI and documentation",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -194,35 +194,38 @@
           "id": "phase-4-task-3",
           "name": "Execute CLI scenarios",
           "description": "Run TS-16 and TS-17.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/"
           ],
           "test_scenarios": [
             "TS-16",
             "TS-17"
-          ]
+          ],
+          "commit_sha": "b18a3a9"
         },
         {
           "id": "phase-4-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "b18a3a9"
         }
-      ]
+      ],
+      "checkpoint_sha": "b18a3a9"
     },
     {
       "id": "phase-5",
       "name": "Final verification",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-5-task-1",
           "name": "Re-run the whole test plan",
           "description": "Run every automated scenario on the finished change and confirm the pinned values are unchanged.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/",
             "frontend/src/"
@@ -247,7 +250,8 @@
             "TS-17",
             "TS-19",
             "TS-20"
-          ]
+          ],
+          "commit_sha": "5d2001c"
         },
         {
           "id": "phase-5-task-2",
