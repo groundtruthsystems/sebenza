@@ -360,7 +360,7 @@
           "id": "phase-5-task-2",
           "name": "Add the routes",
           "description": "Test first, add operator-only routes with web-only consent and audit lines.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/diagram_chat_routes.rs",
             "crates/sebenza-server/src/services/diagram_chat/",
@@ -369,8 +369,14 @@
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/src/operator_auth.rs",
             "crates/sebenza-server/src/operator_routes.rs",
-            "crates/sebenza-server/src/services/mod.rs"
-          ]
+            "crates/sebenza-server/src/services/mod.rs",
+            "crates/sebenza-server/src/library_routes.rs",
+            "crates/sebenza-server/src/e2e_tests.rs",
+            "crates/sebenza-server/src/operator_e2e_tests.rs",
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/sebenza-server/src/diagram_chat_e2e_tests.rs"
+          ],
+          "commit_sha": "7d13845"
         },
         {
           "id": "phase-5-task-3",
@@ -386,7 +392,11 @@
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/src/operator_auth.rs",
             "crates/sebenza-server/src/operator_routes.rs",
-            "crates/sebenza-server/src/services/mod.rs"
+            "crates/sebenza-server/src/services/mod.rs",
+            "crates/sebenza-server/src/library_routes.rs",
+            "crates/sebenza-server/src/e2e_tests.rs",
+            "crates/sebenza-server/src/operator_e2e_tests.rs",
+            "crates/sebenza-server/src/inbox_routes.rs"
           ],
           "test_scenarios": [
             "TS-01",
