@@ -37,7 +37,7 @@
     {
       "id": "phase-2",
       "name": "Daemon list scopes",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
@@ -55,13 +55,14 @@
           "id": "phase-2-task-2",
           "name": "Add the query flags and the item's closedAt",
           "description": "Test first, read both flags in the list route and send closedAt on a single item.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/inbox_routes.rs",
             "crates/sebenza-server/src/closure_e2e_tests.rs",
             "crates/sebenza-server/src/services/system_agent/",
             "crates/common/src/services/inbox_service.rs"
-          ]
+          ],
+          "commit_sha": "a49de79"
         },
         {
           "id": "phase-2-task-3",
