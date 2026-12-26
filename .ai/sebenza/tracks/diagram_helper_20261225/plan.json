@@ -94,7 +94,7 @@
           "id": "phase-2-task-2",
           "name": "Check the CLI version, provider and user settings",
           "description": "Test first, name the provider the child will use and refuse unsafe setups.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/diagram_chat/",
             "crates/sebenza-server/src/services/chat/",
@@ -106,7 +106,8 @@
             "crates/sebenza-server/src/operator_auth.rs",
             "crates/sebenza-server/src/operator_routes.rs",
             "crates/sebenza-server/src/services/mod.rs"
-          ]
+          ],
+          "commit_sha": "a198202"
         },
         {
           "id": "phase-2-task-3",
