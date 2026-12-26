@@ -86,7 +86,7 @@ impl DiagramChatService {
         })
     }
 
-    fn show(&self, conversation: &Conversation, p: &Proposal) -> ProposalView {
+    pub(super) fn show(&self, conversation: &Conversation, p: &Proposal) -> ProposalView {
         let mut view = ProposalView {
             id: p.id.clone(),
             message_id: p.message_id.clone(),

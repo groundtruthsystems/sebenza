@@ -37,6 +37,40 @@ impl Lines {
     }
 }
 
+/// The service of a test daemon that keeps everything under `base`, with the
+/// stub as `claude`.
+pub(crate) fn test_service(
+    base: &std::path::Path,
+    diagrams: Arc<DiagramSpaceService>,
+    library: Arc<DiagramLibraryService>,
+    factory: Arc<FactorySettings>,
+) -> Arc<DiagramChatService> {
+    let bin = base.join("helper-bin");
+    for dir in [&bin, &base.join("helper-tmp"), &base.join("helper-home")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let stub = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/services/role_runner/testdata/stub-role.sh"
+    );
+    let _ = std::os::unix::fs::symlink(stub, bin.join("claude"));
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let home = base.join("helper-home").display().to_string();
+    let env = vec![("PATH".into(), path), ("HOME".into(), home)];
+    let roles = test_runner(base);
+    roles.add_known_secret(crate::operator_e2e_tests::TOKEN);
+    Arc::new(DiagramChatService::new(ChatParts {
+        dir: base.join("diagram-chat"),
+        temp_root: base.join("helper-tmp"),
+        diagrams,
+        library,
+        roles: Arc::new(roles),
+        factory,
+        host: HelperHost::new(env, base.join("helper-managed")),
+        audit: Arc::new(audit::TracingChatAudit),
+    }))
+}
+
 /// A chat service over temporary folders, with the stub as `claude`.
 pub(crate) struct Rig {
     pub machine: Machine,

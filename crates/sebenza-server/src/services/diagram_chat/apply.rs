@@ -6,6 +6,7 @@ use super::audit::ChatAudit;
 use super::store::{
     ApplyRecord, Author, ChatStoreError, Conversation, OpenChat, Proposal, ProposalState,
 };
+use super::view::ProposalView;
 use common::adapters::diagram_library_store::LibraryListing;
 use common::bpmn::Positions;
 use common::diagram_change::{Agreed, Checked, check_body, check_laid_out, needs_approval};
@@ -418,8 +419,8 @@ impl DiagramChatService {
         }
     }
 
-    /// Decide against proposal `id`.
-    pub fn ignore(&self, id: &str, caller: CredentialClass) -> Result<(), ApplyError> {
+    /// Decide against proposal `id`, and return it.
+    pub fn ignore(&self, id: &str, caller: CredentialClass) -> Result<ProposalView, ApplyError> {
         self.open(|chat| {
             chat.save(self.now())?;
             let proposal = chat.conversation.proposal(id).ok_or(ApplyError::NotFound)?;
@@ -432,7 +433,8 @@ impl DiagramChatService {
                 item,
                 ..ChatAudit::new("diagram_chat.ignore", caller, id)
             });
-            Ok(())
+            let ignored = chat.conversation.proposal(id).ok_or(ApplyError::NotFound)?;
+            Ok(self.show(&chat.conversation, ignored))
         })
     }
 

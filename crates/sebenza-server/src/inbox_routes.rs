@@ -2408,6 +2408,16 @@ mod tests {
             base.join("sebenza.yaml"),
         ));
         let inbox_for_solution = inbox.clone();
+        let library = Arc::new(
+            common::services::diagram_library::DiagramLibraryService::new(
+                common::adapters::diagram_library_store::LibraryStore::with_dir(
+                    base.join("diagram-library"),
+                ),
+            ),
+        );
+        let diagrams = Arc::new(common::services::diagram_space::DiagramSpaceService::new(
+            common::adapters::diagram_space_store::DiagramStore::with_dir(base.join("diagrams")),
+        ));
         let state = AppState {
             manager: Arc::new(crate::services::project_manager::ProjectManager::new(
                 ProjectsRegistry::with_file(base.join("server-projects.json")),
@@ -2443,20 +2453,14 @@ mod tests {
                     base.join("reviews"),
                 ),
             ),
-            library: Arc::new(
-                common::services::diagram_library::DiagramLibraryService::new(
-                    common::adapters::diagram_library_store::LibraryStore::with_dir(
-                        base.join("diagram-library"),
-                    ),
-                ),
+            diagram_chat: crate::services::diagram_chat::chat_tests::test_service(
+                &base,
+                diagrams.clone(),
+                library.clone(),
+                factory.clone(),
             ),
-            diagrams: Arc::new(
-                common::services::diagram_space::DiagramSpaceService::new(
-                    common::adapters::diagram_space_store::DiagramStore::with_dir(
-                        base.join("diagrams"),
-                    ),
-                ),
-            ),
+            library,
+            diagrams,
             frontend_dist: None,
         };
         Fixture {

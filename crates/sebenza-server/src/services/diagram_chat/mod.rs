@@ -10,7 +10,7 @@ pub mod reply;
 mod run;
 pub mod store;
 pub mod turn;
-mod view;
+pub mod view;
 
 use crate::operator_routes::FactorySettings;
 use crate::services::role_runner::RoleRunner;

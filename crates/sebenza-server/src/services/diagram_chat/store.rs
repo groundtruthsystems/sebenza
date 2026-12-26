@@ -346,6 +346,12 @@ pub struct ChatStore {
     bodies: JsonDirStore,
 }
 
+/// `~/.ai/sebenza/diagram-chat`.
+pub fn default_dir() -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
+    PathBuf::from(home).join(".ai/sebenza/diagram-chat")
+}
+
 impl ChatStore {
     pub fn new(dir: PathBuf) -> Self {
         ChatStore {

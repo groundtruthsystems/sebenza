@@ -72,6 +72,8 @@ pub struct AppState {
     pub library: Arc<common::services::diagram_library::DiagramLibraryService>,
     /// The diagrams any inbox item can import a copy of.
     pub diagrams: Arc<common::services::diagram_space::DiagramSpaceService>,
+    /// The Diagrams page's chat helper.
+    pub diagram_chat: Arc<crate::services::diagram_chat::DiagramChatService>,
     pub frontend_dist: Option<PathBuf>,
 }
 
@@ -107,6 +109,22 @@ impl AppState {
 /// per-project auto-pull of the main branch (config interval). Both iterate the
 /// live project set each tick, so newly-added projects are picked up.
 pub fn spawn_background_loops(state: AppState) {
+    // Diagram chat: settle what the last daemon left, then expire hourly.
+    {
+        let chat = state.diagram_chat.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+            loop {
+                tick.tick().await;
+                let chat = chat.clone();
+                let settled = tokio::task::spawn_blocking(move || chat.settle()).await;
+                if let Ok(Err(e)) = settled {
+                    tracing::warn!("diagram chat could not be settled: {e}");
+                }
+            }
+        });
+    }
+
     // PR/CI monitor — only syncs projects a client is currently viewing.
     {
         let state = state.clone();
