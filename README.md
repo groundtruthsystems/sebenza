@@ -248,6 +248,11 @@ by an opaque id rather than its title, so renaming never moves the file. They ar
 ordinary files: edit them in the dashboard or in your own editor, and the dashboard
 notices an external change rather than overwriting it.
 
+The list shows active items. Closed solutions and dropped items are left out until you turn
+on **Show completed**, or pass `--all` to `sebenza-cli inbox ls`; they are then marked
+Closed or Dropped. Nothing is deleted: a link to a completed item still opens it, and a search
+with no active match says how many completed items match.
+
 > **Do not put PHI in the inbox.** Drafts, comments and requests are stored in plaintext
 > and, when the system agent is enabled, sent to its model provider. The editor and the
 > comment box say so permanently; the scan described under [Warnings](#warnings) is a
