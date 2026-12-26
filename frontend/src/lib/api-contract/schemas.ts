@@ -1850,6 +1850,133 @@ export const SharedDiagramRefusalSchema = NoteRefusalSchema.extend({
   field: z.string().optional(),
 });
 
+const WithheldItemSchema = z.object({
+  kind: z.enum(["diagram", "component", "message"]),
+  /** Null for the message being sent. */
+  id: z.string().nullable(),
+  title: z.string(),
+  revision: z.string(),
+  provider: z.string(),
+});
+
+const ChatMessageSchema = z.object({
+  id: z.string(),
+  author: z.enum(["operator", "helper", "error"]),
+  text: z.string(),
+  createdAt: z.string(),
+  /** Where it was sent or came from; empty when it was never sent. */
+  provider: z.string(),
+  grantsUsed: z.array(z.string()),
+  selectedId: z.string().nullable(),
+  targetIds: z.array(z.string()),
+  componentIds: z.array(z.string()),
+  allowChanges: z.string().nullable(),
+});
+
+/** One difference a proposal makes. */
+const ChangePartSchema = z.object({
+  id: z.string(),
+  action: z.enum(["added", "changed", "removed"]),
+  kind: z.string(),
+  name: z.string(),
+  before: z.string().optional(),
+  after: z.string().optional(),
+  needsApproval: z.boolean(),
+});
+
+export const DiagramProposalSchema = z.object({
+  id: z.string(),
+  messageId: z.string(),
+  diagramId: z.string().nullable(),
+  isNew: z.boolean(),
+  title: z.string(),
+  /** Empty when it was refused before its diagram was known. */
+  type: z.string(),
+  state: z.enum(["pending", "applying", "applied", "ignored", "refused", "stale"]),
+  reason: z.string().nullable(),
+  createdAt: z.string(),
+  /** Only while it is pending. */
+  body: z.string().nullable(),
+  bodyHash: z.string(),
+  parts: z.array(ChangePartSchema),
+  /** The operator did not pick this diagram. */
+  isUnrequested: z.boolean(),
+  /** A BPMN diagram that needs positions with Apply. */
+  needsLayout: z.boolean(),
+  /** Kinds of sensitive-looking text in it. */
+  sensitive: z.array(z.string()),
+});
+
+export const ChatGrantSchema = z.object({
+  id: z.string(),
+  kind: WithheldItemSchema.shape.kind,
+  itemId: z.string().nullable(),
+  revision: z.string(),
+  provider: z.string(),
+  createdAt: z.string(),
+  endedAt: z.string().nullable(),
+  endedWhy: z.enum(["revoked", "changed", "provider"]).nullable(),
+});
+
+/** `GET /api/diagram-chat`: the diagram helper's conversation. */
+export const DiagramChatSchema = z.object({
+  messages: z.array(ChatMessageSchema),
+  proposals: z.array(DiagramProposalSchema),
+  turn: z.object({ messageId: z.string(), startedAt: z.string(), isWaiting: z.boolean() }).nullable(),
+  /** Where the next message would go; null when the helper cannot run. */
+  provider: z.string().nullable(),
+  providerProblem: z.string().nullable(),
+  withheld: z.array(WithheldItemSchema),
+  grants: z.array(ChatGrantSchema),
+});
+
+export const SendChatMessageRequestSchema = z.object({
+  text: z.string(),
+  selectedId: z.string().optional(),
+  targetIds: z.array(z.string()).optional(),
+  componentIds: z.array(z.string()).optional(),
+  /** The one picked diagram whose changes need no tick. Never removals. */
+  allowChanges: z.string().optional(),
+});
+
+export const GrantRequestSchema = z.object({
+  kind: WithheldItemSchema.shape.kind,
+  id: z.string().optional(),
+  revision: z.string(),
+  provider: z.string(),
+});
+
+const PointSchema = z.object({ x: z.number(), y: z.number() });
+
+export const ApplyProposalRequestSchema = z.object({
+  bodyHash: z.string(),
+  approvedChangeIds: z.array(z.string()),
+  confirmSensitive: z.boolean().optional(),
+  confirmUnrequested: z.boolean().optional(),
+  positions: z
+    .object({
+      shapes: z.array(
+        PointSchema.extend({
+          elementId: z.string(),
+          width: z.number(),
+          height: z.number(),
+          expanded: z.boolean().optional(),
+        }),
+      ),
+      edges: z.array(z.object({ elementId: z.string(), points: z.array(PointSchema) })),
+    })
+    .optional(),
+});
+
+export const AppliedProposalSchema = z.object({ diagramId: z.string(), revision: z.string() });
+
+/** A refused chat call: `items` comes with `needs_grant`, `changeIds` with
+ *  `approval_required`. */
+export const DiagramChatRefusalSchema = NoteRefusalSchema.extend({
+  items: z.array(WithheldItemSchema).optional(),
+  changeIds: z.array(z.string()).optional(),
+});
+
 /** `POST /api/diagrams/validate`: exactly this field. */
 export const ValidateSharedDiagramRequestSchema = z.object({ xml: z.string() }).strict();
 

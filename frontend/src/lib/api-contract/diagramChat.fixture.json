@@ -1,0 +1,81 @@
+{
+  "messages": [
+    {
+      "id": "01JFAKE0000000000000000M01",
+      "author": "operator",
+      "text": "Rename the first step",
+      "createdAt": "2026-12-25T00:00:00.000Z",
+      "provider": "claude at api.anthropic.com:443",
+      "grantsUsed": [],
+      "selectedId": "01JFAKE0000000000000000D01",
+      "targetIds": [],
+      "componentIds": [],
+      "allowChanges": null
+    },
+    {
+      "id": "01JFAKE0000000000000000M02",
+      "author": "helper",
+      "text": "Renamed",
+      "createdAt": "2026-12-25T00:00:09.000Z",
+      "provider": "claude at api.anthropic.com:443",
+      "grantsUsed": [],
+      "selectedId": null,
+      "targetIds": [],
+      "componentIds": [],
+      "allowChanges": null
+    }
+  ],
+  "proposals": [
+    {
+      "id": "01JFAKE0000000000000000P01",
+      "messageId": "01JFAKE0000000000000000M02",
+      "diagramId": "01JFAKE0000000000000000D01",
+      "isNew": false,
+      "title": "Intake",
+      "type": "uml",
+      "state": "pending",
+      "reason": null,
+      "createdAt": "2026-12-25T00:00:09.000Z",
+      "body": "flowchart LR\n  a[Intake] --> b[Van]\n",
+      "bodyHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "parts": [
+        {
+          "id": "line:1",
+          "action": "changed",
+          "kind": "line",
+          "name": "line 2",
+          "before": "  a[Parcel] --> b[Van]",
+          "after": "  a[Intake] --> b[Van]",
+          "needsApproval": true
+        }
+      ],
+      "isUnrequested": false,
+      "needsLayout": false,
+      "sensitive": []
+    }
+  ],
+  "turn": null,
+  "provider": "claude at api.anthropic.com:443",
+  "providerProblem": null,
+  "withheld": [
+    {
+      "kind": "diagram",
+      "id": "01JFAKE0000000000000000D02",
+      "title": "Visits",
+      "revision": "rev2",
+      "provider": "claude at api.anthropic.com:443"
+    }
+  ],
+  "grants": [
+    {
+      "id": "01JFAKE0000000000000000G01",
+      "kind": "component",
+      "itemId": "01JFAKE0000000000000000C01",
+      "revision": "rev3",
+      "provider": "claude at api.anthropic.com:443",
+      "createdAt": "2026-12-25T00:00:00.000Z",
+      "endedAt": "2026-12-25T00:01:00.000Z",
+      "endedWhy": "changed"
+    }
+  ]
+}
