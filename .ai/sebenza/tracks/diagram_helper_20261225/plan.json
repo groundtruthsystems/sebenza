@@ -467,10 +467,11 @@
           "id": "phase-6-task-3",
           "name": "Add diagrams chat to the CLI",
           "description": "Test first, add say and log.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/"
-          ]
+          ],
+          "commit_sha": "8cdf425"
         },
         {
           "id": "phase-6-task-4",
