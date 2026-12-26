@@ -97,9 +97,25 @@ impl DiagramSpaceService {
         Ok(self.store.read(id)?)
     }
 
+    /// The id of every diagram file, usable or not, reading none.
+    pub fn ids(&self) -> Result<Vec<String>, DiagramSpaceError> {
+        Ok(self.store.ids()?)
+    }
+
     /// Save a new diagram. `confirmed` keeps text the scan would refuse.
     pub fn create(
         &self,
+        fields: DiagramFields,
+        confirmed: bool,
+    ) -> Result<Saved, DiagramSpaceError> {
+        self.create_with_id(&random_ulid(), fields, confirmed)
+    }
+
+    /// [`create`](Self::create) under an id chosen earlier, so a caller that
+    /// was interrupted can tell whether it saved. An id in use is stale.
+    pub fn create_with_id(
+        &self,
+        id: &str,
         fields: DiagramFields,
         confirmed: bool,
     ) -> Result<Saved, DiagramSpaceError> {
@@ -108,9 +124,14 @@ impl DiagramSpaceService {
             if self.store.count()? >= MAX_DIAGRAMS {
                 return Err(DiagramSpaceError::Full);
             }
+            match self.get(id) {
+                Err(DiagramSpaceError::NotFound) => {}
+                Ok(taken) => return Err(DiagramSpaceError::StaleRevision(Box::new(taken))),
+                Err(e) => return Err(e),
+            }
             let now = now();
             let diagram = SharedDiagram {
-                id: random_ulid(),
+                id: id.to_string(),
                 fields,
                 created_at: now.clone(),
                 updated_at: now,

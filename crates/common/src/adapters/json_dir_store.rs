@@ -11,7 +11,7 @@
 //!   nothing outside the folder is read or written.
 
 use crate::util::id::{is_ulid, random_ulid};
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -160,7 +160,7 @@ impl JsonDirStore {
         change: impl FnOnce(&LockedDir<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         self.ensure_folder()?;
-        let lock = self.open_lock()?;
+        let lock = self.open_lock(LOCK_FILE)?;
         lock.lock()?;
         self.remove_leftovers()?;
         change(&LockedDir { store: self })
@@ -194,10 +194,24 @@ impl JsonDirStore {
         fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))
     }
 
-    /// The lock file, created when missing. `create_new` never follows a
+    /// Hold the lock file `name` until the returned file is dropped, or
+    /// `None` while anyone else holds it. For work too long for [`locked`].
+    ///
+    /// [`locked`]: Self::locked
+    pub fn try_hold(&self, name: &str) -> io::Result<Option<File>> {
+        self.ensure_folder()?;
+        let file = self.open_lock(name)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e),
+        }
+    }
+
+    /// A lock file, created when missing. `create_new` never follows a
     /// symlink, so a planted one is found by the check instead.
-    fn open_lock(&self) -> io::Result<File> {
-        let path = self.dir.join(LOCK_FILE);
+    fn open_lock(&self, name: &str) -> io::Result<File> {
+        let path = self.dir.join(name);
         match private_file().open(&path) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                 open_regular(&path, OpenOptions::new().write(true))

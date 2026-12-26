@@ -69,6 +69,11 @@ impl DiagramLibraryService {
         find(&self.list()?, checked_id(id)?)
     }
 
+    /// Run `then` on the library while no one can change it.
+    pub fn held<T>(&self, then: impl FnOnce(&LibraryListing) -> T) -> Result<T, LibraryError> {
+        self.store.locked(|library| Ok(then(&library.list()?)))
+    }
+
     /// Save a new component. `confirmed` keeps text the scan would refuse.
     pub fn create(
         &self,

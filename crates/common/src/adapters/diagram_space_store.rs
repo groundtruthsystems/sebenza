@@ -89,6 +89,11 @@ impl DiagramStore {
         self.files.read(id, decode)
     }
 
+    /// The id of every diagram file, usable or not, reading none.
+    pub fn ids(&self) -> io::Result<Vec<String>> {
+        self.files.names()
+    }
+
     /// How many diagram files there are, usable or not, reading none.
     pub fn count(&self) -> io::Result<usize> {
         self.files.names().map(|names| names.len())

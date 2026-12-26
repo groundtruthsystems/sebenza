@@ -4,3 +4,4 @@
 //! has approved it.
 
 pub mod provider;
+pub mod store;
