@@ -5,14 +5,14 @@
     {
       "id": "phase-1",
       "name": "Pin today's behaviour",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-1-task-1",
           "name": "Pin the open-request count and system-agent items",
           "description": "Write TS-01 and TS-02 with literal values and see them pass on the unchanged code.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/system_agent/",
             "crates/common/src/services/inbox_service.rs"
@@ -20,7 +20,8 @@
           "test_scenarios": [
             "TS-01",
             "TS-02"
-          ]
+          ],
+          "commit_sha": "cb4be74"
         },
         {
           "id": "phase-1-task-2",
