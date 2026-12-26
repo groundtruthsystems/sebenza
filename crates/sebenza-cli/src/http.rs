@@ -785,14 +785,20 @@ impl Http {
     }
 }
 
+/// Where `inbox ls` reads from. `all` sends `includeDropped` as well, the only
+/// flag a daemon from before `includeCompleted` knows.
+fn inbox_list_url(hub: &str, search: Option<&str>, all: bool) -> String {
+    let mut url = format!("{hub}/api/inbox?includeCompleted={all}&includeDropped={all}");
+    if let Some(s) = search {
+        url.push_str(&format!("&search={}", urlencode(s)));
+    }
+    url
+}
+
 impl Http {
-    /// `GET /api/inbox`
-    pub async fn inbox_list(&self, search: Option<&str>, include_dropped: bool) -> Result<Value> {
-        let mut url = format!("{}/api/inbox?includeDropped={include_dropped}", self.hub);
-        if let Some(s) = search {
-            url.push_str(&format!("&search={}", urlencode(s)));
-        }
-        self.get(&url).await
+    /// `GET /api/inbox`: active items, or every item with `all`.
+    pub async fn inbox_list(&self, search: Option<&str>, all: bool) -> Result<Value> {
+        self.get(&inbox_list_url(&self.hub, search, all)).await
     }
 
     /// `GET /api/inbox/{id}`
@@ -1371,4 +1377,25 @@ fn urlencode(s: &str) -> String {
             other => format!("%{other:02X}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TS-16 (inbox_completed_filter): `--all` sends both flags.
+    #[test]
+    fn inbox_ls_asks_for_completed_items_only_with_all() {
+        assert_eq!(
+            inbox_list_url("http://h", None, false),
+            "http://h/api/inbox?includeCompleted=false&includeDropped=false"
+        );
+        assert_eq!(
+            inbox_list_url("http://h", Some("a b"), true),
+            format!(
+                "http://h/api/inbox?includeCompleted=true&includeDropped=true&search={}",
+                urlencode("a b")
+            )
+        );
+    }
 }
