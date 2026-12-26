@@ -2,7 +2,8 @@
 # Test-only stand-in for claude, codex and grok in role mode. It never calls a
 # model and is never written at test time (so no ETXTBSY races). The child gets
 # a clean env, so its behaviour comes from lines in the prompt:
-#   STUB-LOG: <dir>     record argv, env, cwd, prompt and cwd files there
+#   STUB-LOG: <dir>     record argv, env, cwd, prompt and cwd files there, and
+#                       copy a diagram helper's turn folder to turn.<pid>
 #   STUB-MODE: reply | hang | exit | write | slow | think   (default reply)
 #                       think: stream some reasoning first, then reply
 #   STUB-REPLY: <file>  the assistant's final text
@@ -11,7 +12,10 @@
 #                       daemon's ROLE: and ROUND: header lines
 # The CLI flavour comes from argv: codex starts with `exec`; claude is
 # `-p --verbose` with the prompt on stdin; grok is `-p <prompt>`.
-if [ "$1" = "exec" ]; then
+if [ "$1" = "--version" ]; then
+  echo "2.1.358 (Claude Code)"
+  exit 0
+elif [ "$1" = "exec" ]; then
   flavour=codex
   for a in "$@"; do prompt="$a"; done
 elif [ "$1" = "-p" ] && [ "$2" = "--verbose" ]; then
@@ -45,6 +49,7 @@ if [ -n "$log" ]; then
   pwd > "$log/cwd.$$"
   printf '%s\n' "$prompt" > "$log/prompt.$$"
   find . -type f | sort > "$log/files.$$"
+  [ -f index.jsonl ] && cp -Rp . "$log/turn.$$"
   touch "$log/running.$$"
   ls "$log" | grep -c '^running\.' >> "$log/peaks"
   echo "$role $round$mode_line" >> "$log/order"
