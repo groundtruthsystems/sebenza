@@ -488,7 +488,7 @@
           "id": "phase-6-task-5",
           "name": "Execute panel and CLI scenarios",
           "description": "Run TS-13, TS-20, TS-22, TS-35 and TS-37.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/",
             "frontend/src/lib/api.ts",
@@ -511,7 +511,8 @@
             "TS-22",
             "TS-35",
             "TS-37"
-          ]
+          ],
+          "commit_sha": "047b5e0"
         },
         {
           "id": "phase-6-task-6",
