@@ -431,7 +431,7 @@
     {
       "id": "phase-6",
       "name": "Panel, CLI and documentation",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -518,10 +518,12 @@
           "id": "phase-6-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "0169408"
         }
-      ]
+      ],
+      "checkpoint_sha": "0169408"
     },
     {
       "id": "phase-7",
