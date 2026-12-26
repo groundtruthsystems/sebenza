@@ -1,6 +1,6 @@
 //! Apply and Ignore: TS-02 to TS-04, TS-12, TS-14 to TS-19 and TS-23.
 
-use super::apply::Point;
+use super::apply::{Applied, Point};
 use super::chat_tests::{ACTIVITY, FLAGGED, Rig, about, answer, files, say};
 use super::store::{Proposal, ProposalState};
 use super::view::ProposalView;

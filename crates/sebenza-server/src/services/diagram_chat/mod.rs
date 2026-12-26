@@ -14,7 +14,7 @@ pub mod view;
 
 use crate::operator_routes::FactorySettings;
 use crate::services::role_runner::RoleRunner;
-pub use apply::{Applied, ApplyError, ApplyRequest};
+pub use apply::{ApplyError, ApplyRequest};
 use audit::{ChatAudit, ChatAuditSink};
 use chrono::{DateTime, Utc};
 use common::adapters::json_dir_store::HeldLock;

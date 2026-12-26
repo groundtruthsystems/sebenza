@@ -85,7 +85,7 @@ pub struct AppliedWire {
 }
 
 /// `GET /api/diagram-chat` — the conversation.
-pub async fn get_chat(
+pub async fn get_conversation(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<ChatView>, ApiError> {

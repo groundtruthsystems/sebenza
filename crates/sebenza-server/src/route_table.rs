@@ -633,7 +633,7 @@ pub fn routes() -> Vec<Route> {
             GET,
             "/api/diagram-chat",
             Open,
-            crate::diagram_chat_routes::get_chat,
+            crate::diagram_chat_routes::get_conversation,
         ),
         r(
             DELETE,
