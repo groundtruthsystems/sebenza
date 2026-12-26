@@ -1183,6 +1183,40 @@ describe("InboxView active list", () => {
     }
   });
 
+  // TS-13
+  it("says that a closed solution which does not parse is closed", async () => {
+    window.history.replaceState(null, "", `/inbox?item=${ID}`);
+    drafts.mockResolvedValue({ drafts: [] });
+    draft.mockResolvedValue(full({ closedAt, raw: { text: "---\nbroken", error: "bad yaml" } }));
+    render(<InboxView />);
+    expect(await screen.findByText(/does not parse/)).toBeInTheDocument();
+    expect(closedNote()).toBeInTheDocument();
+  });
+
+  // TS-15
+  it("refreshes for the current filters after a slow save", async () => {
+    drafts.mockImplementation((q: { includeCompleted?: boolean }) =>
+      Promise.resolve({
+        drafts: q.includeCompleted ? [summary(), summary({ id: "01Z", title: "Old", closedAt })] : [summary()],
+      }),
+    );
+    draft.mockResolvedValue(full());
+    let finish = (_: unknown) => {};
+    save.mockReset().mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const editor = await openItem();
+    await showCompleted();
+    expect(await screen.findByText("Old")).toBeInTheDocument();
+    await userEvent.setup().type(editor, "!");
+    await waitFor(() => expect(save).toHaveBeenCalled(), wait);
+    await showCompleted();
+    await waitFor(() => expect(screen.queryByText("Old")).toBeNull());
+    drafts.mockClear();
+    await act(async () => finish(full({ body: "## notes!", bodyHash: "h2" })));
+    await waitFor(() => expect(drafts).toHaveBeenCalled());
+    expect(drafts).toHaveBeenLastCalledWith({ search: undefined, includeCompleted: false });
+    expect(screen.queryByText("Old")).toBeNull();
+  });
+
   // TS-14
   describe("empty list", () => {
     const answer = (active: unknown[], all: unknown[] | Error) =>

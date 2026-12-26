@@ -28,7 +28,7 @@ import CoordinatorTab from "./CoordinatorTab";
 import DesignTab from "./DesignTab";
 import { solutionApi } from "./solutionApi";
 import NotesPanel, { NoteAdder, isDefaultOnly, notesChangedSinceConversion } from "./NotesPanel";
-import RequestFullscreen, { FullscreenOpeners } from "./RequestFullscreen";
+import RequestFullscreen, { ClosedNote, FullscreenOpeners } from "./RequestFullscreen";
 import {
   closeFullscreen,
   focusOpener,
@@ -214,8 +214,13 @@ export default function InboxView() {
 
   /** The newest list request; a reply to an older one is ignored. */
   const listRequest = useRef(0);
+  const filters = useRef({ search, includeCompleted });
+  filters.current = { search, includeCompleted };
 
+  // Reads the filters when called: a slow save may refresh the list long
+  // after the operator changed them.
   const refresh = useCallback(async () => {
+    const { search, includeCompleted } = filters.current;
     const request = ++listRequest.current;
     const isNewest = () => request === listRequest.current;
     try {
@@ -234,11 +239,11 @@ export default function InboxView() {
     } catch (err) {
       if (isNewest()) setStatus((err as Error).message);
     }
-  }, [search, includeCompleted]);
+  }, []);
 
   useEffect(() => {
     void loadInboxControlToken().then(refresh);
-  }, [refresh]);
+  }, [refresh, search, includeCompleted]);
 
   // `/inbox?item=<id>` (the link an inbox_request notification carries) opens
   // that item once on arrival.
@@ -1003,19 +1008,7 @@ export default function InboxView() {
           </div>
         )}
 
-        {draft && !draft.raw && itemClosed && (
-          <div
-            role="note"
-            aria-label="Closed solution"
-            className="px-4 py-2 text-xs border-b border-edge bg-sidebar text-muted"
-          >
-            Closed as complete: this solution is archived and read-only.{" "}
-            <a className="text-accent" href={`/inbox/solutions/${encodeURIComponent(draft.id)}`}>
-              Open its workspace
-            </a>{" "}
-            to read it or reopen it.
-          </div>
-        )}
+        {draft && itemClosed && <ClosedNote id={draft.id} parses={!draft.raw} />}
         {draft && dropRefused && (
           <div role="alert" className="px-4 py-2 text-xs border-b border-warning bg-warning/10">
             An accepted solution is not dropped: close it as complete instead.{" "}

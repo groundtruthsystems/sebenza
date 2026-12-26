@@ -140,3 +140,27 @@ describe("RequestFullscreen watermark (TS-44)", () => {
     expect(mark!.closest("[hidden], [aria-hidden='true']")).toBeNull();
   });
 });
+
+// TS-13 (inbox_completed_filter_20261225)
+describe("RequestFullscreen of a closed solution", () => {
+  const show = async (extra: object, doc: string | null = null) => {
+    const request = { id: "01D", title: "Request", body: "Brief text", raw: null, notes: [], ...extra };
+    vi.mocked(fetchInboxDraft).mockResolvedValue(request as never);
+    render(<RequestFullscreen item="01D" doc={doc} onClose={vi.fn()} />);
+    await screen.findByRole("heading", { name: "Brief" });
+    return screen.queryByRole("note", { name: "Closed solution" });
+  };
+  const closedAt = "2026-12-20T10:00:00Z";
+
+  it.each([
+    ["the request", {}, null],
+    ["one document", {}, "brief"],
+    ["an item that does not parse", { raw: { text: "broken", error: "bad yaml" } }, null],
+  ])("says so for %s", async (_, extra, doc) => {
+    expect(await show({ ...extra, closedAt }, doc)).toHaveTextContent(/closed as complete/i);
+  });
+
+  it("says nothing while it is open", async () => {
+    expect(await show({})).toBeNull();
+  });
+});
