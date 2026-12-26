@@ -333,7 +333,7 @@
     {
       "id": "phase-5",
       "name": "Apply and API",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -421,10 +421,12 @@
           "id": "phase-5-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "e4d3e9e"
         }
-      ]
+      ],
+      "checkpoint_sha": "e4d3e9e"
     },
     {
       "id": "phase-6",
