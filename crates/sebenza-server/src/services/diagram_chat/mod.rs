@@ -3,15 +3,18 @@
 //! returns is untrusted until the checks here have passed and the operator
 //! has approved it.
 
+mod apply;
 pub mod audit;
 pub mod provider;
 pub mod reply;
 mod run;
 pub mod store;
 pub mod turn;
+mod view;
 
 use crate::operator_routes::FactorySettings;
 use crate::services::role_runner::RoleRunner;
+pub use apply::{Applied, ApplyError, ApplyRequest};
 use audit::{ChatAudit, ChatAuditSink};
 use chrono::{DateTime, Utc};
 use common::adapters::json_dir_store::HeldLock;
@@ -165,6 +168,9 @@ pub struct DiagramChatService {
     clock: Clock,
     /// The turn has no slot to run in yet.
     waiting: Arc<AtomicBool>,
+    /// Where Apply stops, as if the daemon had been killed there.
+    #[cfg(test)]
+    stop_at: std::sync::Mutex<Option<apply::Point>>,
 }
 
 /// A turn that was accepted: its message is stored and it holds the lock.
@@ -194,6 +200,8 @@ impl DiagramChatService {
             audit: parts.audit,
             clock: Arc::new(Utc::now),
             waiting: Arc::new(AtomicBool::new(false)),
+            #[cfg(test)]
+            stop_at: std::sync::Mutex::new(None),
         }
     }
 
@@ -216,11 +224,25 @@ impl DiagramChatService {
     /// at startup and then every hour.
     pub fn settle(&self) -> Result<(), ChatError> {
         let turn = self.store.try_turn()?;
-        self.store.locked(|chat| {
+        self.open(|chat| {
             if turn.is_some() {
                 self.settle_turn(chat);
             }
             Ok(chat.save(self.now())?)
+        })
+    }
+
+    /// Run `change` on the conversation, once any Apply that a stopped daemon
+    /// left half done is settled.
+    fn open<T, E: From<ChatStoreError>>(
+        &self,
+        change: impl FnOnce(&mut OpenChat<'_>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.store.locked(|chat| {
+            if self.settle_applies(chat) {
+                chat.save(self.now())?;
+            }
+            change(chat)
         })
     }
 
@@ -295,7 +317,7 @@ impl DiagramChatService {
             Some(id) => Some(self.usable(id)?),
             None => None,
         };
-        self.store.locked(|chat| {
+        self.open(|chat| {
             self.settle_turn(chat);
             self.end_stale_grants(&mut chat.conversation, &ready.provider);
             chat.save(self.now())?;
@@ -407,7 +429,7 @@ impl DiagramChatService {
             ended_at: None,
             ended_why: None,
         };
-        self.store.locked(|chat| {
+        self.open(|chat| {
             self.settle_turn(chat);
             let c = &mut chat.conversation;
             let item = grant.item_id.as_deref();
@@ -429,7 +451,7 @@ impl DiagramChatService {
     /// under any earlier grant for the item, is not sent again.
     pub fn revoke(&self, id: &str, caller: CredentialClass) -> Result<(), ChatError> {
         let _turn = self.store.try_turn()?.ok_or(ChatError::TurnRunning)?;
-        self.store.locked(|chat| {
+        self.open(|chat| {
             self.settle_turn(chat);
             if !chat.conversation.revoke(id, self.now()) {
                 return Err(ChatError::NotFound("permission"));
@@ -487,5 +509,7 @@ fn needed_grants(
     needed
 }
 
+#[cfg(test)]
+mod apply_tests;
 #[cfg(test)]
 pub(crate) mod chat_tests;

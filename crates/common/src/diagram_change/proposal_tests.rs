@@ -3,7 +3,7 @@
 use super::*;
 use crate::bpmn::Positions;
 use crate::domain::diagram_component::{Component, ComponentFields};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 const POOLED: &str = include_str!("../../tests/fixtures/bpmn/fr02_complete.bpmn");
 const ACTIVITY: &str = "flowchart TB\n  %% sebenza:kind activity\n  a1(\"«action» Assess\")\n  a2(\"«action» Treat\")\n  a1 --> a2\n  %% sebenza:element a2 {\"properties\":[\"who: nurse\"]}\n";
@@ -224,26 +224,38 @@ fn a_component_is_written_only_on_its_element() {
             "component:a3"
         ]
     );
-    let needing = |attached: &[&str]| -> Vec<&str> {
-        let attached: HashSet<String> = attached.iter().map(|s| s.to_string()).collect();
-        let needs = |p: &&Part| needs_approval(p, &checked.components, &attached);
-        checked
-            .parts
-            .iter()
-            .filter(needs)
-            .map(|p| p.id.as_str())
-            .collect()
+    let needing = |attached: &[&str], changes: bool| -> Vec<&str> {
+        let components = attached.iter().map(|s| s.to_string()).collect();
+        let agreed = Agreed {
+            components,
+            changes,
+        };
+        let needs = |p: &&Part| needs_approval(p, &checked.components, &agreed);
+        let needed = checked.parts.iter().filter(needs);
+        needed.map(|p| p.id.as_str()).collect()
     };
-    assert_eq!(needing(&[ID]), ["element:a2", "property:a2:who"]);
-    assert_eq!(
-        needing(&[]),
-        [
-            "element:a2",
-            "property:a2:who",
-            "component:a2",
-            "component:a3"
-        ]
-    );
+    let changed = ["element:a2", "property:a2:who"];
+    let placed = ["component:a2", "component:a3"];
+    assert_eq!(needing(&[ID], false), changed);
+    assert_eq!(needing(&[], false), [changed, placed].concat());
+    assert_eq!(needing(&[], true), placed);
+    assert!(needing(&[ID], true).is_empty());
+}
+
+#[test]
+fn allowing_changes_never_covers_a_removal_or_an_unexplained_difference() {
+    let agreed = Agreed {
+        changes: true,
+        ..Agreed::default()
+    };
+    let needing = |changes: &[(&str, &str)]| {
+        let checked = change("uml", ACTIVITY, changes).unwrap();
+        let parts = checked.parts.iter();
+        parts.filter(|p| needs_approval(p, &[], &agreed)).count()
+    };
+    assert_eq!(needing(&[("Assess", "Check")]), 0);
+    assert_eq!(needing(&[("  a1 --> a2\n", "")]), 1);
+    assert_eq!(needing(&[("  a1 --> a2", "  a1  --> a2")]), 1);
 }
 
 #[test]
@@ -304,4 +316,13 @@ fn the_helper_cannot_write_or_move_a_link() {
     assert!(change("uml", &linked, &[("Assess", "Check")]).is_ok());
     let removed = change("uml", &linked, &[(&line, "")]).unwrap();
     assert_eq!(removed.parts[0].id, "component:a1");
+}
+
+#[test]
+fn a_component_can_be_used_without_other_edits() {
+    let using = |uses: &[ComponentUse]| {
+        check_change("uml", ACTIVITY, &[], "<~1~>", uses, &library("action"))
+    };
+    assert_eq!(using(&[wanted("a1")]).unwrap().components.len(), 1);
+    refused(using(&[]), "no edits");
 }

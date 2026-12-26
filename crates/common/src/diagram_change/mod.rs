@@ -15,7 +15,10 @@ mod uml_parts;
 
 pub use components::{ComponentUse, PlacedComponent};
 pub use edits::{Edit, apply_edits};
-pub use proposal::{Checked, check_body, check_change, check_laid_out, check_new, needs_approval};
+pub use proposal::{
+    Agreed, Checked, check_body, check_change, check_laid_out, check_new, component_parts,
+    needs_approval,
+};
 
 use crate::mermaid::{MermaidKind, detect_kind, read_uml};
 use serde::{Deserialize, Serialize};
@@ -70,11 +73,6 @@ pub struct Part {
 }
 
 impl Part {
-    /// Whether applying it takes away or alters something that is there.
-    pub fn alters(&self) -> bool {
-        self.action != Action::Added
-    }
-
     fn new(kind: PartKind, action: Action, key: &str, name: String) -> Part {
         let word = match kind {
             PartKind::Element => "element",

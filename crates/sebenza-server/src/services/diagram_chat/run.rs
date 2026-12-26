@@ -195,7 +195,7 @@ impl DiagramChatService {
             }
             chat.save(self.now())
         };
-        self.store.locked(record).map_err(storage)?;
+        self.open(record).map_err(storage)?;
         Ok(Prepared {
             prompt: turn::prompt(message, &history, &copied.split),
             copied,
@@ -221,7 +221,7 @@ impl DiagramChatService {
             }
             Err(e) => (self.new_message(Author::Error, e.to_string()), Vec::new()),
         };
-        self.store.locked(|chat| {
+        self.open(|chat| {
             for (proposal, body) in judged {
                 if let Some(body) = body {
                     chat.put_body(&proposal.id, &body)?;

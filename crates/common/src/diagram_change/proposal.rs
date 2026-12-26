@@ -37,7 +37,11 @@ pub fn check_change(
     library: &HashMap<String, Component>,
 ) -> Result<Checked, String> {
     let before = normalize_newlines(before);
-    let body = apply_edits(&before, edits, split)?;
+    // Using a shared component needs no edit of its own.
+    let body = match edits.is_empty() && !uses.is_empty() {
+        true => before.clone(),
+        false => apply_edits(&before, edits, split)?,
+    };
     let (body, components) = place(diagram_type, Some(&before), body, uses, library)?;
     let checked = check_body(diagram_type, Some(&before), &body, components)?;
     match checked.parts.is_empty() {
@@ -100,15 +104,30 @@ pub fn check_body(
     Ok(checked)
 }
 
+/// What the operator already agreed to when sending the message.
+#[derive(Debug, Clone, Default)]
+pub struct Agreed {
+    /// Components attached to the message.
+    pub components: HashSet<String>,
+    /// Changes to this diagram were allowed. Never removals, and never a
+    /// difference that no other part explains.
+    pub changes: bool,
+}
+
 /// Whether the operator must tick `part`: it alters something that is there,
-/// or adds a component the operator did not attach.
-pub fn needs_approval(part: &Part, placed: &[PlacedComponent], attached: &HashSet<String>) -> bool {
+/// or places a component the operator did not attach.
+pub fn needs_approval(part: &Part, placed: &[PlacedComponent], agreed: &Agreed) -> bool {
     let is_attached = || {
         let element = part.id.strip_prefix("component:").unwrap_or_default();
         let used = placed.iter().find(|p| p.element_id == element);
-        used.is_some_and(|p| attached.contains(&p.component_id))
+        used.is_some_and(|p| agreed.components.contains(&p.component_id))
     };
-    part.alters() || (part.kind == PartKind::Component && !is_attached())
+    let is_strange = part.kind == PartKind::Component && !is_attached();
+    match part.action {
+        Action::Added => is_strange,
+        Action::Changed => is_strange || !agreed.changes || part.kind == PartKind::OtherText,
+        Action::Removed => true,
+    }
 }
 
 /// `body` with the used components on their elements, once it is clear that
@@ -219,7 +238,7 @@ fn reason(rejection: Rejection) -> String {
 }
 
 /// The component links of a new diagram, which the operator may have to tick.
-fn component_parts(body: &str, components: &[PlacedComponent]) -> Vec<Part> {
+pub fn component_parts(body: &str, components: &[PlacedComponent]) -> Vec<Part> {
     let doc = match detect_kind(body) {
         Some(MermaidKind::Uml(kind)) => read_uml(kind, body),
         _ => None,

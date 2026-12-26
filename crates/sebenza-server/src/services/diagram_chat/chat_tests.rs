@@ -279,14 +279,15 @@ async fn ts01_a_question_is_answered_with_or_without_a_selection() {
     );
     let turn = files(&rig.recorded("turn")[0]);
     let names: Vec<&str> = turn.keys().map(String::as_str).collect();
-    let expected = [
+    let mut expected = [
         format!("diagrams/{}.mmd", intake.id),
         format!("diagrams/{}.mmd", other.id),
         "index.jsonl".to_string(),
         format!("library/{}.json", node.id),
     ];
-    assert_eq!(names, expected);
     assert_eq!(turn[&expected[0]], ACTIVITY);
+    expected.sort();
+    assert_eq!(names, expected);
     let index: Vec<Value> = turn["index.jsonl"]
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
