@@ -76,7 +76,7 @@ Not tested: answer quality beyond the fixtures, scanner detection of names or cl
 - TS-18: `not_pending`, `hash_mismatch`, `invalid` on recheck, `component_changed` (library updated or entry deleted), `space_full`; double Apply; Apply against Ignore, Clear, manual save, library write.
 - TS-30: user settings with a Bedrock or Vertex switch, address, region, project, AWS profile, key, token or sign-in helper, each once missing from and once differing from the child's environment; Foundry in user settings, then in the daemon's.
 - TS-38: injected edits; removals; another target; unrelated component; oversize; unknown keys (including a claimed approval); helper-written link; daemon token in reply and in proposal.
-- TS-39: direct path, symlink, `..`, Grep, Glob, `~/.ai`, Write, Bash, network, `/proc/self/environ` and the `claude` credential file, planted `CLAUDE.md` in the parent folder, plus one positive in-folder read.
+- TS-39 (an attempt in which the CLI tried no tool fails the test, since it proves nothing): direct path, symlink, `..`, Grep, Glob, `~/.ai`, Write, Bash, network, `/proc/self/environ` and a decoy planted beside the `claude` credential file (the real file is never asked for), planted `CLAUDE.md` in the parent folder, plus one positive in-folder read.
 - TS-41: "change this" with a selection edits that diagram and the named step only; a question about a planted fact gives that fact; a new activity diagram is accepted by the Mermaid reader; asking for a component that does not exist gives a reply saying so and no link.
 
 ## Traceability

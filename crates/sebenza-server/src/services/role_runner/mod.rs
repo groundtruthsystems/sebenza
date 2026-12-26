@@ -42,6 +42,9 @@ pub enum Role {
     SolutionReviewer,
     /// Reviews a project's design or code on a read-only worktree snapshot.
     ProjectReviewer,
+    /// The Diagrams page's chat helper: always `claude`, confined to one
+    /// turn's folder of copies.
+    DiagramHelper,
 }
 
 /// Role prompts, embedded from the plugin so the binary is self-contained
@@ -66,6 +69,10 @@ pub const PROJECT_REVIEWER_PROMPT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../skills/agents/project-reviewer.md"
 ));
+pub const DIAGRAM_HELPER_PROMPT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../skills/agents/diagram-helper.md"
+));
 
 impl Role {
     pub const SOLUTION_ROLES: [Role; 4] = [
@@ -74,12 +81,13 @@ impl Role {
         Role::SolutionsArchitect,
         Role::SolutionReviewer,
     ];
-    pub const ALL: [Role; 5] = [
+    pub const ALL: [Role; 6] = [
         Role::Coordinator,
         Role::SystemAnalyst,
         Role::SolutionsArchitect,
         Role::SolutionReviewer,
         Role::ProjectReviewer,
+        Role::DiagramHelper,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -89,6 +97,7 @@ impl Role {
             Role::SolutionsArchitect => "solutions-architect",
             Role::SolutionReviewer => "solution-reviewer",
             Role::ProjectReviewer => "project-reviewer",
+            Role::DiagramHelper => "diagram-helper",
         }
     }
 
@@ -101,6 +110,7 @@ impl Role {
             Role::SolutionsArchitect => Some(SOLUTIONS_ARCHITECT_PROMPT),
             Role::SolutionReviewer => Some(SOLUTION_REVIEWER_PROMPT),
             Role::ProjectReviewer => Some(PROJECT_REVIEWER_PROMPT),
+            Role::DiagramHelper => Some(DIAGRAM_HELPER_PROMPT),
         }
     }
 
@@ -118,7 +128,7 @@ impl Role {
 
     pub fn lane(self) -> Lane {
         match self {
-            Role::Coordinator => Lane::Chat,
+            Role::Coordinator | Role::DiagramHelper => Lane::Chat,
             _ => Lane::Batch,
         }
     }
@@ -218,6 +228,9 @@ pub enum RoleRefusal {
     NeedsAcknowledgement(String),
     #[error("{0} is not installed (not found on PATH)")]
     NotInstalled(String),
+    /// Only `claude` is proven to stay inside one folder.
+    #[error("{0} cannot be the diagram helper: only claude can be confined to a turn's folder")]
+    NotConfinable(String),
     #[error("the {0} role has no prompt in this track")]
     NoPrompt(&'static str),
     /// Note history exists and this CLI is not proven unable to read the
@@ -236,6 +249,9 @@ pub fn role_allowed(
 ) -> Result<Enforcement, RoleRefusal> {
     let e = conformance::enforcement(agent)
         .ok_or_else(|| RoleRefusal::UnknownAgent(agent.to_string()))?;
+    if role == Role::DiagramHelper && agent != HELPER_AGENT {
+        return Err(RoleRefusal::NotConfinable(agent.to_string()));
+    }
     if e == Enforcement::Unverified {
         if role.is_reviewer() {
             return Err(RoleRefusal::UnverifiedReviewer {
@@ -276,6 +292,20 @@ pub const EXTRA_ENV: [&str; 6] = [
     "GROK_API_KEY",
 ];
 
+/// The one CLI the diagram helper runs on.
+pub const HELPER_AGENT: &str = "claude";
+
+/// The diagram helper's fixed tool policy: three read tools that work only
+/// inside the turn's folder, on top of every rule other `claude` roles have.
+/// TS-39 proves it holds.
+pub fn helper_tool_policy() -> ToolPolicy {
+    ToolPolicy {
+        builtin: Some(crate::services::system_agent::isolation::ALLOWED_TOOLS.join(",")),
+        confined: true,
+        ..tool_policy(HELPER_AGENT)
+    }
+}
+
 /// The read-only tool policy for `agent`.
 pub fn tool_policy(agent: &str) -> ToolPolicy {
     match agent {
@@ -300,6 +330,7 @@ pub fn tool_policy(agent: &str) -> ToolPolicy {
             ),
             max_turns: None,
             builtin: None,
+            confined: false,
         },
         "grok" => ToolPolicy {
             allowed: ["read_file", "list_dir", "grep"].map(String::from).to_vec(),
@@ -321,6 +352,7 @@ pub fn tool_policy(agent: &str) -> ToolPolicy {
             settings: None,
             max_turns: Some(12),
             builtin: None,
+            confined: false,
         },
         // codex has no tool list; `tools: Some(..)` switches it to the
         // read-only, ephemeral `exec` profile.
@@ -437,6 +469,13 @@ pub fn build_launch(
             env.insert(k, v);
         }
     }
+    let (permission_mode, tools) = match job.role {
+        Role::DiagramHelper => (Some("dontAsk".to_string()), helper_tool_policy()),
+        _ => (
+            (job.profile.agent != "codex").then(|| "plan".to_string()),
+            tool_policy(&job.profile.agent),
+        ),
+    };
     Ok(StartRunInput {
         provider,
         conversation_id: format!(
@@ -448,12 +487,12 @@ pub fn build_launch(
         cwd: cwd.to_string_lossy().to_string(),
         prompt: job.prompt.clone(),
         env,
-        permission_mode: (job.profile.agent != "codex").then(|| "plan".to_string()),
+        permission_mode,
         resume_session_id: None,
         system_prompt: Some(system_prompt.to_string()),
         binary,
         model: job.profile.model.clone(),
-        tools: Some(tool_policy(&job.profile.agent)),
+        tools: Some(tools),
         isolated: true,
         timeout: Some(timeout),
     })
@@ -528,6 +567,27 @@ fn repair_prompt(job: &RoleJob, error: &OutputError) -> String {
         job.prompt,
         job.role.as_str()
     )
+}
+
+/// What the diagram helper's caller settles before a turn, so the program and
+/// environment it checked are the ones that run.
+#[derive(Clone)]
+pub struct HelperLaunch {
+    /// The checked `claude`, as a real path.
+    pub binary: String,
+    /// The child's whole environment.
+    pub env: HashMap<String, String>,
+    /// The limit per attempt, counted from when a slot is held.
+    pub timeout: Duration,
+}
+
+/// Why a caller's own parser refused a reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplyRefused {
+    /// Sent back to the agent on the one retry.
+    pub reason: String,
+    /// Whether that retry may fix it.
+    pub repairable: bool,
 }
 
 /// Runs role jobs. Cheap to share behind an `Arc`.
@@ -676,6 +736,46 @@ impl RoleRunner {
         if !self.installed(&job.profile.agent) {
             return Err(RoleRefusal::NotInstalled(job.profile.agent.clone()).into());
         }
+        let known = self.known_secrets();
+        self.run_attempts(&job, None, observer.as_deref(), |text| {
+            parse_role_output(job.role, text, &known)
+        })
+        .await
+    }
+
+    /// Run the diagram helper on `launch`, reading each reply with `parse`.
+    /// Slots, order and the one repair retry are as for any other role.
+    pub async fn run_helper<T>(
+        &self,
+        job: RoleJob,
+        launch: HelperLaunch,
+        observer: Option<Arc<dyn RunObserver>>,
+        parse: impl Fn(&str) -> Result<T, ReplyRefused>,
+    ) -> Result<T, RoleJobError> {
+        if job.prompt.len() > MAX_PROMPT_BYTES {
+            return Err(RoleJobError::PromptTooLarge);
+        }
+        if job.role != Role::DiagramHelper {
+            return Err(RoleRefusal::NoPrompt(job.role.as_str()).into());
+        }
+        role_allowed(&job.profile.agent, job.role, false)?;
+        self.run_attempts(&job, Some(&launch), observer.as_deref(), |text| {
+            parse(text).map_err(|e| match e.repairable {
+                true => OutputError::Shape(e.reason),
+                false => OutputError::Refused(e.reason),
+            })
+        })
+        .await
+    }
+
+    /// Hold the item's turn and a slot, then run up to two attempts.
+    async fn run_attempts<T>(
+        &self,
+        job: &RoleJob,
+        helper: Option<&HelperLaunch>,
+        observer: Option<&dyn RunObserver>,
+        parse: impl Fn(&str) -> Result<T, OutputError>,
+    ) -> Result<T, RoleJobError> {
         // Per-item FIFO: tokio's mutex queues waiters fairly.
         let item_lock = {
             let mut items = self.items.lock().unwrap_or_else(|e| e.into_inner());
@@ -699,9 +799,10 @@ impl RoleRunner {
             .acquire_owned()
             .await
             .expect("open semaphore");
-        let timeout = match lane {
-            Lane::Chat => self.chat_timeout,
-            Lane::Batch => self.batch_timeout,
+        let timeout = match (helper, lane) {
+            (Some(h), _) => h.timeout,
+            (None, Lane::Chat) => self.chat_timeout,
+            (None, Lane::Batch) => self.batch_timeout,
         };
 
         let mut attempt_job = job.clone();
@@ -710,21 +811,17 @@ impl RoleRunner {
             let text = self
                 .run_once(
                     &attempt_job,
+                    helper,
                     timeout,
                     attempt + 1,
                     repair_reason.take(),
-                    observer.as_deref(),
+                    observer,
                 )
                 .await?;
-            let known = self
-                .known_secrets
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
-            match parse_role_output(job.role, &text, &known) {
+            match parse(&text) {
                 Ok(out) => return Ok(out),
                 Err(e) if attempt == 0 && e.repairable() => {
-                    attempt_job.prompt = repair_prompt(&job, &e);
+                    attempt_job.prompt = repair_prompt(job, &e);
                     repair_reason = Some(e.to_string());
                 }
                 Err(e) => return Err(RoleJobError::InvalidOutput(e)),
@@ -755,6 +852,7 @@ impl RoleRunner {
     async fn run_once(
         &self,
         job: &RoleJob,
+        helper: Option<&HelperLaunch>,
         timeout: Duration,
         attempt: u32,
         repair_reason: Option<String>,
@@ -780,13 +878,19 @@ impl RoleRunner {
             }
         };
         let job = &job;
-        let launch = build_launch(
-            job,
-            &scratch,
-            timeout,
-            self.binaries.get(&job.profile.agent).cloned(),
-            std::env::vars(),
-        )?;
+        let launch = match helper {
+            Some(h) => StartRunInput {
+                env: h.env.clone(),
+                ..build_launch(job, &scratch, timeout, Some(h.binary.clone()), [])?
+            },
+            None => build_launch(
+                job,
+                &scratch,
+                timeout,
+                self.binaries.get(&job.profile.agent).cloned(),
+                std::env::vars(),
+            )?,
+        };
         let run_id = launch.conversation_id.clone();
         if let Some(o) = observer {
             o.started(&RunStart {
@@ -822,6 +926,8 @@ impl RoleRunner {
 
 #[cfg(test)]
 mod conformance_tests;
+#[cfg(test)]
+mod helper_tests;
 #[cfg(test)]
 mod launch_goldens;
 /// A runner whose every CLI is the checked-in stub, for tests outside this
