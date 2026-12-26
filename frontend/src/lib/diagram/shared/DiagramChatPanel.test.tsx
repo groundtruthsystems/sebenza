@@ -1,0 +1,323 @@
+// The helper's panel on the Diagrams page: TS-13 (positions), TS-20, TS-22
+// (picking components) and TS-35 (plain text).
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { DiagramChat, SharedDiagram } from "../../api";
+import { installSvgShims } from "../bpmn/svgShim";
+import { preloadViewerChunk, resetFakeDaemon, SAVED_PROCESS, type Answer, type Call } from "../bpmn/testHarness";
+import { resetDiagramLibrary } from "../useDiagramLibrary";
+import SharedDiagramsPage from "./SharedDiagramsPage";
+import { fakeChat, message, part, proposal, PROVIDER } from "./testChat";
+import { fakeSpace, refused, shared, UML_BODY } from "./testSpace";
+
+// Mermaid cannot measure text here, so only the drawing is a stand-in. The
+// checks before and after it are the real ones.
+vi.mock("../../inboxMarkdown", async (original) => ({
+  ...(await original<typeof import("../../inboxMarkdown")>()),
+  renderMermaidSvg: async (source: string) => {
+    if (!source.startsWith("flowchart")) throw new Error("not a diagram");
+    return "<svg><g></g></svg>";
+  },
+}));
+
+const ROOT = "/api/diagram-chat";
+const LAYOUTS = join(__dirname, "../../../../../crates/common/tests/fixtures/bpmn/layout");
+
+beforeAll(async () => {
+  installSvgShims();
+  await preloadViewerChunk();
+  await import("./SharedUmlEditor");
+  await import("../bpmn/staging");
+});
+afterEach(() => {
+  cleanup();
+  resetFakeDaemon();
+  resetDiagramLibrary();
+  vi.restoreAllMocks();
+});
+
+type User = ReturnType<typeof userEvent.setup>;
+
+async function open(stored: SharedDiagram[], start: Partial<DiagramChat> = {}, before?: (call: Call) => Answer | undefined) {
+  const chat = fakeChat(start);
+  const space = fakeSpace(stored, (c) => before?.(c) ?? chat.answer(c));
+  const user = userEvent.setup();
+  render(<SharedDiagramsPage />);
+  await user.click(screen.getByRole("button", { name: "Helper" }));
+  await panel().findByText(/Nothing is saved until you apply it/);
+  const sent = (end: string) =>
+    space.calls.filter((c) => c.method === "POST" && c.url.startsWith(ROOT) && c.url.endsWith(end));
+  return { chat, space, user, sent };
+}
+
+const panel = () => within(screen.getByRole("complementary", { name: "Diagram helper" }));
+const card = (name = "Dispatch") => within(panel().getByRole("article", { name: `Proposal: ${name}` }));
+const applyButton = () => card().getByRole("button", { name: "Apply" });
+const reason = () => card().getAllByRole("status").at(-1)?.textContent;
+const choose = async (user: User, title: string) =>
+  user.click(await within(screen.getByRole("list", { name: "Shared diagrams" })).findByRole("button", { name: new RegExp(title) }));
+const chatWith = (...proposals: DiagramChat["proposals"]): Partial<DiagramChat> => ({
+  messages: [message("m1", "Here")],
+  proposals,
+});
+
+const SERVER = {
+  id: "01JFAKE0000000000000000C01",
+  umlType: "node",
+  name: "Server",
+  stereotype: "",
+  description: "",
+  tags: [],
+  properties: {},
+  createdAt: "",
+  updatedAt: "",
+  revision: "r",
+  valuesRevision: "v",
+};
+const withServer = (c: Call): Answer | undefined =>
+  c.url === "/api/diagram-library" ? { status: 200, body: { entries: [SERVER], unreadable: [] } } : undefined;
+const picks = (name: string) => within(panel().getByRole("group", { name }));
+const write = (user: User, text: string) => user.type(panel().getByLabelText("Message"), text);
+const send = (user: User) => user.click(panel().getByRole("button", { name: "Send" }));
+
+describe("sending", () => {
+  it("TS-22 asks about the chosen diagram, with the picked targets and components", async () => {
+    const [one, two] = [shared(), shared({ title: "Returns" })];
+    const { user, sent } = await open([one, two], {}, withServer);
+    await choose(user, "Dispatch");
+    expect(panel().getByText("About: Dispatch")).toBeInTheDocument();
+    await user.click(picks("Other diagrams it may change").getByLabelText("Returns"));
+    await user.click(picks("Shared components to use").getByLabelText("Server (node)"));
+    const allow = panel().getByLabelText(/Changes that need no tick/);
+    await user.selectOptions(allow, two.id);
+    await write(user, "Rename it");
+    await send(user);
+    await waitFor(() => expect(sent("/messages")).toHaveLength(1));
+    expect(sent("/messages")[0].body).toEqual({
+      text: "Rename it",
+      selectedId: one.id,
+      targetIds: [two.id],
+      componentIds: [SERVER.id],
+      allowChanges: two.id,
+    });
+    await waitFor(() => expect(panel().getByLabelText("Message")).toHaveValue(""));
+    expect(allow).toHaveValue("");
+  });
+
+  it("keeps the text when it is refused, and sends it once the item is allowed", async () => {
+    const item = { kind: "diagram" as const, id: "d1", title: "Visits", revision: "r1", provider: PROVIDER };
+    let isAllowed = false;
+    const { user, sent } = await open([shared()], {}, (c) => {
+      if (c.url.endsWith("/grants")) isAllowed = true;
+      return c.url.endsWith("/messages") && !isAllowed ? refused(409, "needs_grant", { items: [item] }) : undefined;
+    });
+    await write(user, "Look");
+    await send(user);
+    const asked = within(await panel().findByRole("region", { name: "Not sent" }));
+    expect(asked.getByText("Diagram: Visits")).toBeInTheDocument();
+    expect(panel().getByLabelText("Message")).toHaveValue("Look");
+    await user.click(asked.getByRole("button", { name: "Allow sending" }));
+    await waitFor(() => expect(panel().queryByRole("region", { name: "Not sent" })).toBeNull());
+    expect(sent("/grants")[0].body).toEqual({ kind: "diagram", id: "d1", revision: "r1", provider: PROVIDER });
+    await send(user);
+    await waitFor(() => expect(panel().getByLabelText("Message")).toHaveValue(""));
+  });
+
+  it("waits for the running turn, then shows the answer", async () => {
+    const turn = { messageId: "m0", startedAt: "2026-12-25T00:00:00.000Z", isWaiting: true };
+    const { chat, user } = await open([shared()], { turn });
+    expect(await panel().findByText("Waiting for a free agent…")).toBeInTheDocument();
+    await write(user, "More");
+    expect(panel().getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(panel().getByText("The helper is answering.")).toBeInTheDocument();
+    chat.state.chat = { ...chat.state.chat, turn: null, messages: [message("m1", "All done")] };
+    expect(await panel().findByText("All done", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(panel().getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(panel().getByLabelText("Message")).toHaveValue("More");
+  });
+
+  it("says why the helper cannot run", async () => {
+    const { user } = await open([shared()], { provider: null, providerProblem: "claude is not installed." });
+    await write(user, "Hi");
+    expect(panel().getByText("claude is not installed.")).toBeInTheDocument();
+    expect(panel().getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+});
+
+describe("consent", () => {
+  it("lists what was withheld, takes a permission back and clears", async () => {
+    const base = { kind: "diagram" as const, revision: "r1", provider: PROVIDER, createdAt: "" };
+    const { space, user } = await open([shared()], {
+      messages: [message("m1", "Answer")],
+      withheld: [{ kind: "component", id: "c1", title: "Ward list", revision: "r1", provider: PROVIDER }],
+      grants: [
+        { ...base, id: "g1", itemId: "d1", endedAt: "", endedWhy: "changed" },
+        { ...base, id: "g2", itemId: "d2", endedAt: "", endedWhy: "revoked" },
+      ],
+    });
+    expect(panel().getByText("Component: Ward list")).toBeInTheDocument();
+    const given = within(panel().getByRole("list", { name: "Permissions" }));
+    const takeBack = given.getAllByRole("button", { name: "Take back" });
+    expect(takeBack).toHaveLength(1);
+    await user.click(takeBack[0]);
+    await waitFor(() => expect(space.calls.some((c) => c.method === "DELETE" && c.url === `${ROOT}/grants/g1`)).toBe(true));
+    await user.click(panel().getByRole("button", { name: "Clear" }));
+    expect(space.calls.some((c) => c.method === "DELETE" && c.url === ROOT)).toBe(false);
+    await user.click(panel().getByRole("button", { name: "Confirm clear" }));
+    await waitFor(() => expect(panel().queryByText("Answer")).toBeNull());
+  });
+});
+
+describe("deciding (TS-20)", () => {
+  it("needs every tick, with nothing ticked and no way to tick all", async () => {
+    const stored = shared({ id: "d1" });
+    const parts = [part("a"), part("b", { action: "removed", after: undefined }), part("c", { action: "added", needsApproval: false })];
+    const { chat, space, user, sent } = await open([stored], chatWith(proposal({ parts })));
+    expect(card().getByText("Change to: Dispatch")).toBeInTheDocument();
+    expect(card().getByRole("figure", { name: "Diagram: Dispatch (proposed)" })).toBeInTheDocument();
+    const boxes = card().getAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    for (const box of boxes) expect(box).not.toBeChecked();
+    expect(card().queryByText(/all/i)).toBeNull();
+    expect(card().getByText("Removes line b")).toBeInTheDocument();
+    expect(card().getByText("Adds line c")).toBeInTheDocument();
+    await waitFor(() => expect(reason()).toBe("2 changes are not ticked."));
+    await user.click(boxes[0]);
+    expect(applyButton()).toBeDisabled();
+    await user.click(boxes[1]);
+    expect(applyButton()).toBeEnabled();
+
+    space.change({ ...stored, body: UML_BODY.replace("Van", "Truck"), revision: "r2" });
+    await user.click(applyButton());
+    await waitFor(() => expect(card().getByText("Applied")).toBeInTheDocument());
+    expect(sent("/apply")[0].body).toEqual({
+      bodyHash: "h1",
+      approvedChangeIds: ["a", "b"],
+      confirmSensitive: false,
+      confirmUnrequested: false,
+    });
+    // The page shows what was saved.
+    const shown = within(screen.getByRole("region", { name: "Diagram" }));
+    expect(await shown.findByRole("heading", { name: "Dispatch" })).toBeInTheDocument();
+    expect(chat.state.chat.proposals[0].state).toBe("applied");
+  });
+
+  it("asks before it changes a diagram that was not picked, or saves sensitive text", async () => {
+    const { user, sent } = await open([shared()], chatWith(proposal({ parts: [], isUnrequested: true, sensitive: ["mrn"] })));
+    await waitFor(() => expect(reason()).toBe("Confirm that this diagram may be changed."));
+    await user.click(card().getByLabelText(/You did not pick this diagram/));
+    expect(reason()).toBe("Confirm that the sensitive text may be saved.");
+    await user.click(card().getByLabelText(/sensitive text \(mrn\)/));
+    await user.click(applyButton());
+    await waitFor(() => expect(sent("/apply")).toHaveLength(1));
+    expect(sent("/apply")[0].body).toMatchObject({ confirmSensitive: true, confirmUnrequested: true });
+  });
+
+  it("asks when only the daemon finds sensitive text", async () => {
+    let first = true;
+    const { user } = await open([shared()], chatWith(proposal({ parts: [] })), (c) => {
+      if (!c.url.endsWith("/apply") || !first) return undefined;
+      first = false;
+      return refused(422, "sensitive_content", { findings: [{ category: "likely_phi", kind: "ssn", location: "title" }] });
+    });
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+    await user.click(applyButton());
+    await user.click(await card().findByLabelText(/sensitive text \(ssn\)/));
+    await user.click(applyButton());
+    await waitFor(() => expect(card().getByText("Applied")).toBeInTheDocument());
+  });
+
+  it("is ignored, and refused or stale ones only give their reason", async () => {
+    const others = [
+      proposal({ id: "p2", title: "Two", state: "refused", body: null, parts: [], reason: "It cannot be used: it changes nothing." }),
+      proposal({ id: "p3", title: "Three", state: "stale", body: null, parts: [], reason: "The diagram changed." }),
+    ];
+    const { user } = await open([shared()], chatWith(proposal(), ...others));
+    for (const [name, text] of [["Two", /changes nothing/], ["Three", /The diagram changed/]] as const) {
+      expect(card(name).getByText(text)).toBeInTheDocument();
+      expect(card(name).queryByRole("button")).toBeNull();
+    }
+    await user.click(card().getByRole("button", { name: "Ignore" }));
+    await waitFor(() => expect(card().getByText("Ignored")).toBeInTheDocument());
+  });
+
+  it("waits for unsaved changes in the open editor, and keeps the typed message", async () => {
+    const stored = shared({ id: "d1" });
+    const { user } = await open([stored], chatWith(proposal({ parts: [] })));
+    await choose(user, "Dispatch");
+    await write(user, "Later");
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const title = await screen.findByLabelText("Diagram title");
+    expect(applyButton()).toBeEnabled();
+    await user.type(title, "!");
+    await waitFor(() => expect(reason()).toBe("Save or discard your changes to this diagram first."));
+    expect(applyButton()).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+    expect(panel().getByLabelText("Message")).toHaveValue("Later");
+    await user.click(screen.getByRole("button", { name: "Helper" }));
+    await user.click(screen.getByRole("button", { name: "Helper" }));
+    expect(panel().getByLabelText("Message")).toHaveValue("Later");
+  });
+
+  const address = "https://evil.invalid/x";
+  it.each([
+    ["uml", "a remote image", `flowchart LR\n  A@{ img: "${address}" }`],
+    ["uml", "text that is no diagram", "nonsense {"],
+    ["diagram", "a remote colour", SAVED_PROCESS.replace('bpmnElement="Task_1">', `bpmnElement="Task_1" xmlns:c="http://bpmn.io/schema/bpmn/biocolor/1.0" c:fill="url(${address})">`)],
+    ["diagram", "text that is not BPMN", "<script>window.__pwned=1</script>"],
+  ])("does not apply %s with %s", async (type, _name, body) => {
+    await open([shared()], chatWith(proposal({ type, body, parts: [] })));
+    await waitFor(() => expect(reason()).toMatch(/preview could not be drawn/));
+    expect(applyButton()).toBeDisabled();
+    expect(document.querySelector("article script, article img, article image")).toBeNull();
+    for (const el of document.querySelectorAll("*")) {
+      for (const a of el.attributes) expect(a.value).not.toContain("evil.invalid");
+    }
+  });
+});
+
+describe("a new BPMN diagram without layout (TS-13)", () => {
+  it.each(["flat", "subprocess", "nested"])("%s: is previewed and applied with positions", async (name) => {
+    const body = readFileSync(join(LAYOUTS, `${name}.bpmn`), "utf8");
+    const made = proposal({ type: "diagram", isNew: true, title: "Fresh", body, parts: [], needsLayout: true });
+    const { user, sent } = await open([shared()], chatWith(made));
+    expect(card("Fresh").getByText("New diagram: Fresh")).toBeInTheDocument();
+    const apply = card("Fresh").getByRole("button", { name: "Apply" });
+    await waitFor(() => expect(apply).toBeEnabled());
+    expect(document.querySelector('article [data-element-id="End_1"]')).not.toBeNull();
+    await user.click(apply);
+    await waitFor(() => expect(sent("/apply")).toHaveLength(1));
+    expect(sent("/apply")[0].body?.positions).toEqual(JSON.parse(readFileSync(join(LAYOUTS, `${name}.json`), "utf8")));
+  });
+
+  it("says why it cannot be laid out", async () => {
+    const body = SAVED_PROCESS.replace("<bpmn:process", '<bpmn:process id="q"/><bpmn:process');
+    await open([shared()], chatWith(proposal({ type: "diagram", isNew: true, body, parts: [], needsLayout: true })));
+    await waitFor(() => expect(reason()).toMatch(/could not be laid out: the file has 2 processes/));
+    expect(applyButton()).toBeDisabled();
+  });
+});
+
+describe("text from a model or a diagram (TS-35)", () => {
+  it("is shown as it is", async () => {
+    const hostile = '<img src=x onerror=1> [link](https://evil.invalid) **bold** <script>1</script>';
+    const hostilePart = part("a", { name: hostile, before: hostile, after: hostile });
+    await open([shared()], {
+      messages: [message("m1", hostile), message("m2", hostile, { author: "error" })],
+      proposals: [
+        proposal({ title: hostile, parts: [hostilePart] }),
+        proposal({ id: "p2", title: hostile, state: "refused", reason: hostile, body: null, parts: [] }),
+      ],
+      withheld: [{ kind: "diagram", id: "d", title: hostile, revision: "r", provider: PROVIDER }],
+    });
+    const aside = screen.getByRole("complementary", { name: "Diagram helper" });
+    expect(panel().getAllByText(hostile, { exact: true }).length).toBeGreaterThanOrEqual(5);
+    expect(aside.querySelector("a, img, script, strong")).toBeNull();
+  });
+});

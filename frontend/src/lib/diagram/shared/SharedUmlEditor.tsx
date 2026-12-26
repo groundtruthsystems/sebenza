@@ -19,7 +19,7 @@ const KINDS: KindOption[] = [
 /** Creates or edits a shared UML diagram on the diagram canvas. Loaded only
  *  through LazySharedUmlEditor. */
 export default function SharedUmlEditor({ onbpmn, ...target }: SharedUmlEditorProps) {
-  const { diagram, onclose } = target;
+  const { diagram, onclose, onunsaved } = target;
   const saving = useSharedSave(target, UML_NOTE_TYPE);
   const [title, setTitle] = useState(diagram?.title ?? "Diagram");
   const [titled, setTitled] = useState(false);
@@ -48,6 +48,7 @@ export default function SharedUmlEditor({ onbpmn, ...target }: SharedUmlEditorPr
       onPick={picked}
       host={{
         library: true,
+        onunsaved,
         saveLabel: "Save diagram",
         busy: saving.writer.busy,
         blocked: !title.trim(),

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { renderMermaidSvg } from "../inboxMarkdown";
 import { mayLoadRemote, refersOutside } from "./remoteContent";
 
@@ -21,12 +21,25 @@ async function draw(source: string): Promise<Drawn> {
  * A diagram drawn by Mermaid itself, strict and sanitized. The text is only
  * ever a diagram, never Markdown, so nothing in it can add other content.
  */
-export default function MermaidPreview({ source, className = "" }: { source: string; className?: string }) {
+export default function MermaidPreview({
+  source,
+  className = "",
+  ondrawn,
+}: {
+  source: string;
+  className?: string;
+  /** Told whether `source` could be drawn. */
+  ondrawn?: (source: string, isDrawn: boolean) => void;
+}) {
+  const told = useRef(ondrawn);
+  told.current = ondrawn;
   const [drawn, setDrawn] = useState<Drawn>(null);
   useEffect(() => {
     let cancelled = false;
     void draw(source).then((d) => {
-      if (!cancelled) setDrawn(d);
+      if (cancelled) return;
+      setDrawn(d);
+      told.current?.(source, d !== null && "svg" in d);
     });
     return () => {
       cancelled = true;

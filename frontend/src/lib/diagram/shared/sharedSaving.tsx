@@ -14,6 +14,8 @@ export interface SharedTarget {
   diagram?: SharedDiagram;
   onsaved: (saved: SharedDiagram) => void;
   onclose: () => void;
+  /** Told when unsaved changes appear or are gone. */
+  onunsaved?: (isUnsaved: boolean) => void;
 }
 
 /** In place of a revision: save as a new diagram. */

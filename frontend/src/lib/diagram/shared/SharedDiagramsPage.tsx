@@ -11,6 +11,7 @@ import {
 } from "../../api";
 import FailureNotice from "../bpmn/FailureNotice";
 import { copyTitle, TYPE_LABELS } from "./details";
+import DiagramChatPanel from "./DiagramChatPanel";
 import DiagramFinder from "./DiagramFinder";
 import { LazySharedBpmnEditor, LazySharedUmlEditor } from "./LazySharedEditors";
 import SharedPreview from "./SharedPreview";
@@ -27,6 +28,8 @@ export default function SharedDiagramsPage() {
   const [chosen, setChosen] = useState<string | null>(null);
   const one = useSharedDiagram(chosen);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [isUnsaved, setUnsaved] = useState(false);
+  const [helper, setHelper] = useState<"unopened" | "open" | "hidden">("unopened");
   const projectBase = useProjectBase();
 
   /** Show `id` as it is stored now, beside the list as it is now. */
@@ -37,6 +40,7 @@ export default function SharedDiagramsPage() {
   };
   const target = {
     diagram: editing?.diagram,
+    onunsaved: setUnsaved,
     onclose: () => setEditing(null),
     onsaved: (saved: SharedDiagram) => {
       setEditing(null);
@@ -47,11 +51,15 @@ export default function SharedDiagramsPage() {
   return (
     <div className="h-dvh flex bg-surface text-primary">
       <NavRail active="diagrams" projectBase={projectBase} />
-      <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      {/* Contained while the helper is open, so that the full-screen editor covers this part only. */}
+      <main className={`flex-1 min-w-0 flex flex-col overflow-hidden ${helper === "open" ? "[contain:layout]" : ""}`}>
         <header className="flex items-center gap-3 px-4 py-2 border-b border-edge bg-topbar">
           <h1 className="m-0 flex-1 text-sm font-semibold">Diagrams</h1>
           <Btn small variant="cta" disabled={editing !== null} onClick={() => setEditing({ type: "uml" })}>
             New diagram
+          </Btn>
+          <Btn small aria-pressed={helper === "open"} onClick={() => setHelper(helper === "open" ? "hidden" : "open")}>
+            Helper
           </Btn>
         </header>
         <PhiNotice className="px-4 py-1 border-b border-edge bg-sidebar" />
@@ -95,6 +103,22 @@ export default function SharedDiagramsPage() {
           <LazySharedUmlEditor {...target} onbpmn={() => setEditing({ type: "diagram" })} />
         )}
       </main>
+      {helper !== "unopened" && (
+        // Hidden rather than removed: it keeps what was typed and ticked.
+        <div className={helper === "open" ? "flex min-h-0" : "hidden"}>
+          <DiagramChatPanel
+            diagrams={list.value?.entries ?? []}
+            selectedId={editing ? (editing.diagram?.id ?? null) : chosen}
+            unsavedId={editing && isUnsaved ? editing.diagram?.id : undefined}
+            onapplied={(id) => {
+              // The editor is open on the text from before.
+              if (editing?.diagram?.id === id) setEditing(null);
+              show(id);
+            }}
+            onopen={setChosen}
+          />
+        </div>
+      )}
     </div>
   );
 }

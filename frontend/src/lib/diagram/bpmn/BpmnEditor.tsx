@@ -42,6 +42,8 @@ export interface DiagramSave {
   busy: boolean;
   /** Something beside the title and the canvas has unsaved changes. */
   changed: boolean;
+  /** Told when unsaved changes appear or are gone. */
+  onunsaved?: (isUnsaved: boolean) => void;
   /** The inputs for it, shown under the title. */
   fields?: ReactNode;
   clear: () => void;
@@ -259,6 +261,8 @@ export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose }: 
   const [title, setTitle] = useState(start.title);
   const transfer = useTransfer(canvas, check, title);
   const changed = canvas.dirty || saving.changed || (savedTitle !== undefined && title !== savedTitle);
+  const { onunsaved } = saving;
+  useEffect(() => onunsaved?.(changed), [changed, onunsaved]);
 
   const stored = () => canvas.setDirty(false);
   const save = async (against?: string) => {

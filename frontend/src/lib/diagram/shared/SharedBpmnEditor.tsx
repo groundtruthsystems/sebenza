@@ -7,11 +7,12 @@ import { SharedSaveNotices, useSharedSave, type SharedTarget } from "./sharedSav
 /** Creates or edits a shared BPMN diagram. Loaded only through
  *  LazySharedBpmnEditor. */
 export default function SharedBpmnEditor(target: SharedTarget) {
-  const { diagram, onclose } = target;
+  const { diagram, onclose, onunsaved } = target;
   const saving = useSharedSave(target, "diagram");
   const canvasSave: DiagramSave = {
     busy: saving.writer.busy,
     changed: saving.changed,
+    onunsaved,
     fields: <DetailsFields details={saving.details} onchange={saving.setDetails} />,
     clear: saving.writer.clear,
     save: saving.save,
