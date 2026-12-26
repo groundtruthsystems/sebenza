@@ -262,7 +262,9 @@ export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose }: 
   const transfer = useTransfer(canvas, check, title);
   const changed = canvas.dirty || saving.changed || (savedTitle !== undefined && title !== savedTitle);
   const { onunsaved } = saving;
-  useEffect(() => onunsaved?.(changed), [changed, onunsaved]);
+  useEffect(() => {
+    onunsaved?.(changed);
+  }, [changed, onunsaved]);
 
   const stored = () => canvas.setDirty(false);
   const save = async (against?: string) => {

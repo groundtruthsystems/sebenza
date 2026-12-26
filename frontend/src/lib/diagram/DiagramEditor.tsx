@@ -130,7 +130,9 @@ export default function DiagramEditor({ initialSource, onSave, onCancel, kinds =
   const present = history?.present ?? null;
   const dirty = (present !== null && present.source !== (initialSource ?? "")) || !!host?.changed;
   const onunsaved = host?.onunsaved;
-  useEffect(() => onunsaved?.(dirty), [dirty, onunsaved]);
+  useEffect(() => {
+    onunsaved?.(dirty);
+  }, [dirty, onunsaved]);
 
   const onDocChange = useCallback((doc: AnyDoc, opts?: ChangeOpts) => {
     setHistory((h) => (h ? commit(h, fromDoc(doc), opts) : h));

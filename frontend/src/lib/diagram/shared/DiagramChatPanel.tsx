@@ -41,7 +41,10 @@ export default function DiagramChatPanel({
   const { chat, failure, reload } = useDiagramChat();
   const end = useRef<HTMLDivElement>(null);
   const count = chat?.messages.length ?? 0;
-  useEffect(() => end.current?.scrollIntoView?.({ block: "nearest" }), [count]);
+  useEffect(() => {
+    // Its result is a promise in newer browsers, which React must not be given.
+    void end.current?.scrollIntoView?.({ block: "nearest" });
+  }, [count]);
 
   const blocked = !chat
     ? "The conversation is not loaded."

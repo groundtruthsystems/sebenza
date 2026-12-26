@@ -139,6 +139,21 @@ describe("sending", () => {
     expect(panel().getByLabelText("Message")).toHaveValue("More");
   });
 
+  it("scrolls to a new message where scrolling returns a promise, as in Chrome", async () => {
+    const scroll = vi.fn(() => Promise.resolve());
+    Element.prototype.scrollIntoView = scroll as unknown as typeof Element.prototype.scrollIntoView;
+    try {
+      const { chat, user } = await open([shared()]);
+      chat.state.chat = { ...chat.state.chat, messages: [message("m1", "First")] };
+      await write(user, "Hi");
+      await send(user);
+      expect(await panel().findByText("First")).toBeInTheDocument();
+      expect(scroll.mock.calls.length).toBeGreaterThan(1);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("says why the helper cannot run", async () => {
     const { user } = await open([shared()], { provider: null, providerProblem: "claude is not installed." });
     await write(user, "Hi");
