@@ -528,22 +528,24 @@
     {
       "id": "phase-7",
       "name": "Final verification",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-7-task-1",
           "name": "Run the live injection and timing tests",
           "description": "Run TS-40 and TS-41 with the installed claude and record the results.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/diagram_chat/",
-            "crates/sebenza-server/src/services/role_runner/"
+            "crates/sebenza-server/src/services/role_runner/",
+            "skills/agents/diagram-helper.md"
           ],
           "test_scenarios": [
             "TS-40",
             "TS-41"
-          ]
+          ],
+          "commit_sha": "c49372a"
         },
         {
           "id": "phase-7-task-2",

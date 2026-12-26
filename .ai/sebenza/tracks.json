@@ -84,7 +84,7 @@
       "description": "A chat helper on the Diagrams page: a read-only role that answers questions about shared BPMN and UML diagrams and proposes changes, which the daemon checks and the operator approves part by part before anything is saved.",
       "status": "doing",
       "created_at": "2026-12-26T04:25:00Z",
-      "updated_at": "2026-12-26T06:05:55Z",
+      "updated_at": "2026-12-26T06:10:40Z",
       "design_path": "./tracks/diagram_helper_20261225/design.md",
       "test_plan_path": "./tracks/diagram_helper_20261225/test-plan.md",
       "origin": {
@@ -132,14 +132,14 @@
         {
           "id": "phase-7",
           "name": "Final verification",
-          "status": "backlog",
+          "status": "doing",
           "blocked_reason": null
         }
       ],
       "progress": {
         "total_tasks": 34,
-        "completed_tasks": 30,
-        "percentage": 88
+        "completed_tasks": 31,
+        "percentage": 91
       },
       "spec_path": "./tracks/diagram_helper_20261225/spec.md",
       "plan_path": "./tracks/diagram_helper_20261225/plan.json",
