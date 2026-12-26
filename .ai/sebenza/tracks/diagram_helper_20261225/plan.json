@@ -290,11 +290,12 @@
           "id": "phase-4-task-3",
           "name": "Parse the reply",
           "description": "Test first, parse strictly, redact the message and turn failures into fixed errors.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/diagram_chat/",
             "crates/sebenza-server/src/services/role_runner/"
-          ]
+          ],
+          "commit_sha": "473bb40"
         },
         {
           "id": "phase-4-task-4",
