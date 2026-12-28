@@ -10,3 +10,20 @@ restarted. This copy was taken from the session that had read it.
 |---|---|---|---|
 | F-1 Direct links can hide the closed state | phase-3-task-2 | RequestFullscreen.tsx:110,184-204 uses closedAt only to suppress library updates. A full-screen link shows no Closed indication. InboxView.tsx:1006 also suppresses the notice for a malformed closed item. Show a visible closed/read-only notice in both cases and extend TS-13 beyond the ordinary detail URL to cover them. | dd7db01 |
 | F-2 A delayed autosave can restore completed rows after the toggle is turned off | phase-3-task-1 | InboxView.tsx:218-238,259 passes a filter-specific refresh to useDraftEditor. A save started with Show completed on can finish after the toggle is off and the Active list has loaded. Its old callback starts an All request with the newest sequence number, replacing the visible results. Search changes have the same issue. Have delayed callbacks refresh using current filters or reject requests from obsolete filter generations. Add a deferred-save test that switches filters before resolving the save. | dd7db01 |
+
+## Earlier design review of this track (not an accepted review)
+
+Its verdict was not submitted either (`/tmp/verdict.VYYIvg`, lost in the same way).
+
+| Finding | Reviewer's text | Outcome |
+|---|---|---|
+| F-1 Active hides malformed items with a close event | application-architecture.md Narrative and test-plan.md TS-03 explicitly exclude an unparseable item with a closed event from Active. Constraint 14 and the approved solution-design.md Inbox section require unparseable items in every scope so operators can find and repair them. Give parse failure precedence in list membership, exclude these visible rows from hidden-match counts, and update TS-03 and TS-07 to verify both behaviours. Closure can still govern read-only access. | The operator decided on 2026-12-28: keep the design; AC-28 is the rule. Such an item is hidden only while it is known to be closed. Tests: d2b0ea8 |
+| F-2 The approved q search parameter is missing | application-architecture.md Interfaces and Decisions specify only search for both endpoints. A caller using the approved /api/inbox?q=x would receive an unfiltered list and /api/inbox/completed-matches?q=x would return zero. Support q on both routes, retaining search for existing clients, and cover equivalent queries in TS-07 and the wire contract in TS-19. | Not changed. The approved track design (hash 0658cc96...) keeps `search` and drops the `completed-matches` route |
+
+## Changes since the first code review
+
+| Commit | Change |
+|---|---|
+| dd7db01 | Fixes code findings F-1 and F-2 |
+| d2b0ea8 | Tests for unparseable items whose closure is known or unknown |
+| 82f9659 | An item that does not parse is listed if any line after the last readable "closed" event cannot be read. Requested by the operator on 2026-12-28. Items that parse, the rules that refuse saves and the design are unchanged |
