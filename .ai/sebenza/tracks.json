@@ -76,7 +76,12 @@
       },
       "spec_path": "./tracks/inbox_completed_filter_20261225/spec.md",
       "plan_path": "./tracks/inbox_completed_filter_20261225/plan.json",
-      "current_phase_id": "phase-5"
+      "current_phase_id": "phase-5",
+      "request": {
+        "request_id": "01MAZB02PBG0V6KHS0DZZVDQ0F",
+        "status": "open",
+        "raised_at": "2026-12-28T22:05:37Z"
+      }
     },
     {
       "track_id": "diagram_helper_20261225",
@@ -143,7 +148,12 @@
       },
       "spec_path": "./tracks/diagram_helper_20261225/spec.md",
       "plan_path": "./tracks/diagram_helper_20261225/plan.json",
-      "current_phase_id": "phase-7"
+      "current_phase_id": "phase-7",
+      "request": {
+        "request_id": "01MAZB02E2Z82DSMEVPJFM6FQ4",
+        "status": "open",
+        "raised_at": "2026-12-28T22:05:37Z"
+      }
     }
   ]
 }
