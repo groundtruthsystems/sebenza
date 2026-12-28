@@ -36,3 +36,11 @@ Verdict: changes. The earlier findings F-1 and F-2 are resolved, and 82f9659 pas
 |---|---|---|
 | F-3 Full-screen closure notice stays stale after returning to the tab | phase-3-task-2 | e8f3a55 |
 | F-4 An older item response can undo a newer closure refresh | phase-3-task-2 | e8f3a55 |
+
+## Code review round 2 of 3 (accepted by the daemon, at f6dae88)
+
+Verdict: changes. F-3 and F-4 are resolved.
+
+| Finding | Task | Fix |
+|---|---|---|
+| F-5 Failed replacement read can leave one item's editor saving to another item | phase-3-task-2 | 6001732. It also covers saves, draft help and note changes that end after another item was picked |
