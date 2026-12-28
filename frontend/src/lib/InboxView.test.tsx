@@ -1307,6 +1307,44 @@ describe("InboxView active list", () => {
       await waitFor(() => expect(save).toHaveBeenLastCalledWith(OTHER, "h1", "## notes?"), wait);
     });
 
+    it.each(["still loading", "loaded"])("keeps a late note conflict off the next item, %s", async (when) => {
+      both();
+      const n1 = { id: "n1", type: "general", title: "Note", body: "## notes", hash: "h1" };
+      const second = later();
+      draft.mockImplementation((id: string) =>
+        id === OTHER ? second.promise : Promise.resolve(full({ notes: [n1], listHash: "l1" })),
+      );
+      await openItem();
+      const write = later();
+      addNote.mockReset().mockReturnValueOnce(write.promise);
+      await userEvent.setup().click(screen.getByRole("button", { name: "Add note" }));
+      await waitFor(() => expect(addNote).toHaveBeenCalledTimes(1));
+      await pick("Second");
+      if (when === "loaded") await second.resolve(other({ body: "second text" }));
+      const reads = draft.mock.calls.length;
+      await write.resolve({ kind: "conflict", current: null, listHash: "l2" });
+      expect(draft.mock.calls.length).toBe(reads);
+      if (when !== "loaded") await second.resolve(other({ body: "second text" }));
+      expect(await screen.findByLabelText("Draft body")).toHaveValue("second text");
+      save.mockReset().mockResolvedValue(other({ body: "second text!", bodyHash: "h2" }));
+      await userEvent.setup().type(screen.getByLabelText("Draft body"), "!");
+      await waitFor(() => expect(save).toHaveBeenCalledWith(OTHER, "h1", "second text!"), wait);
+    });
+
+    it("stays on the next item when a drop of the last one ends", async () => {
+      both();
+      draft.mockImplementation((id: string) => Promise.resolve(id === OTHER ? other({ body: "second text" }) : full()));
+      await openItem();
+      const dropped = later();
+      patch.mockReset().mockReturnValueOnce(dropped.promise);
+      await userEvent.setup().click(screen.getByRole("button", { name: "Drop" }));
+      await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+      await pick("Second");
+      await waitFor(() => expect(screen.getByLabelText("Draft body")).toHaveValue("second text"));
+      await dropped.resolve({});
+      expect(screen.getByLabelText("Draft body")).toHaveValue("second text");
+    });
+
     it("keeps draft help asked for one item off the next", async () => {
       both();
       draft.mockImplementation((id: string) => Promise.resolve(id === OTHER ? other() : full()));

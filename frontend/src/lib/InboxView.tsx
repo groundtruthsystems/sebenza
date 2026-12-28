@@ -431,7 +431,8 @@ export default function InboxView() {
   /** Re-read the open item after a note write changed its shape, so the
    *  plain editor and its save token match the server again. */
   const reloadDraft = useCallback(async () => {
-    if (selectedId) await loadItem(selectedId);
+    // A note write that ends after its item was left must not bring it back.
+    if (selectedId && selectedRef.current === selectedId) await loadItem(selectedId);
   }, [selectedId, loadItem]);
 
   /** The item is its one default note, edited as the plain body. */
@@ -707,7 +708,7 @@ export default function InboxView() {
     try {
       await patchInboxDraft(draft.id, { status: "Dropped" });
       await refresh();
-      await open(draft.id);
+      if (selectedRef.current === draft.id) await open(draft.id);
     } catch (err) {
       // An accepted solution is closed, never dropped: point at Close.
       if (err instanceof ApiResponseError && err.code === "use_close") setDropRefused(true);
