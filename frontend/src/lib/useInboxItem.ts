@@ -33,6 +33,8 @@ export function useOnReturn(onReturn: () => void) {
   }, [onReturn]);
 }
 
+export const LEFT_UNSAVED_STATUS = "The last change to the item you left was not saved.";
+
 export interface DraftConflict {
   theirs: string;
   theirHash: string;
@@ -70,11 +72,22 @@ export function useDraftEditor({
   const bodyRef = useRef(body);
   bodyRef.current = body;
   const debouncer = useMemo(() => createDebouncer(AUTOSAVE_MS), []);
+  /** Counts what the editor was given to edit. A save that ends in a later
+   *  one says nothing about the text now shown. */
+  const editing = useRef(0);
 
   useEffect(() => () => debouncer.cancel(), [debouncer]);
 
+  /** Stop editing the item: whatever is still being saved no longer counts. */
+  const leave = useCallback(() => {
+    debouncer.cancel();
+    editing.current++;
+    setConflict(null);
+  }, [debouncer]);
+
   /** Show `d` as loaded: the body and the token its next save checks. */
   const load = useCallback((d: DraftLike) => {
+    editing.current++;
     setClosed(false);
     setBody(d.body);
     loadedRef.current = { body: d.body, bodyHash: d.bodyHash };
@@ -83,7 +96,13 @@ export function useDraftEditor({
   const persist = useCallback(
     async (next: string) => {
       if (!id) return;
+      const started = editing.current;
       const outcome = await saveDraftBody(draftSaveDeps(id), loadedRef.current, next);
+      if (started !== editing.current) {
+        if (outcome.kind === "saved") onSaved();
+        else if (outcome.kind !== "unchanged") setStatus(LEFT_UNSAVED_STATUS);
+        return;
+      }
       switch (outcome.kind) {
         case "saved":
           loadedRef.current = { body: next, bodyHash: outcome.bodyHash };
@@ -156,6 +175,8 @@ export function useDraftEditor({
     setConflict,
     loadedRef,
     debouncer,
+    editing,
+    leave,
     load,
     persist,
     markClosed,

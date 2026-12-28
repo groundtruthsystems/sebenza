@@ -1249,6 +1249,81 @@ describe("InboxView active list", () => {
     });
   });
 
+  // TS-12: whatever finishes after another item was picked stays off it.
+  describe("switching items", () => {
+    const OTHER = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
+    const other = (over = {}) => full({ id: OTHER, title: "Second", ...over });
+    const both = () => drafts.mockResolvedValue({ drafts: [summary(), summary({ id: OTHER, title: "Second" })] });
+    const pick = (title: string) => userEvent.setup().click(screen.getByText(title, { selector: "li *" }));
+    const visible = () => act(() => void comeBack.visibilitychange());
+    const later = () => {
+      let resolve = (_: unknown) => {};
+      let reject = (_: unknown) => {};
+      const promise = new Promise((yes, no) => ([resolve, reject] = [yes, no]));
+      return { promise, resolve: (v: unknown) => act(async () => resolve(v)), reject: () => act(async () => reject(new Error("offline"))) };
+    };
+
+    it("never edits one item under another's name when a read fails", async () => {
+      both();
+      draft.mockResolvedValue(full());
+      await openItem();
+      const [first, second] = [later(), later()];
+      draft.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      await pick("Second");
+      expect(screen.queryByLabelText("Draft body")).toBeNull();
+      visible();
+      await second.reject();
+      expect(await screen.findByText("offline")).toBeInTheDocument();
+      await first.resolve(other());
+      expect(screen.queryByLabelText("Draft body")).toBeNull();
+      expect(save).not.toHaveBeenCalled();
+
+      draft.mockResolvedValue(other({ body: "## notes" }));
+      visible();
+      expect(await screen.findByLabelText("Draft body")).toHaveValue("## notes");
+      expect(screen.queryByText("offline")).toBeNull();
+      save.mockReset().mockResolvedValue(other({ body: "## notes!", bodyHash: "h2" }));
+      await userEvent.setup().type(screen.getByLabelText("Draft body"), "!");
+      await waitFor(() => expect(save).toHaveBeenCalledWith(OTHER, "h1", "## notes!"), wait);
+    });
+
+    it.each([
+      ["saved", () => Promise.resolve(full({ body: "## notes!", bodyHash: "LATE" }))],
+      ["failed", () => Promise.reject(new Error("offline"))],
+    ])("keeps a save that %s late off the next item", async (how, outcome) => {
+      both();
+      draft.mockImplementation((id: string) => Promise.resolve(id === OTHER ? other() : full()));
+      const slow = later();
+      save.mockReset().mockReturnValueOnce(slow.promise.then(outcome));
+      await userEvent.setup().type(await openItem(), "!");
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(1), wait);
+      await pick("Second");
+      await waitFor(() => expect(screen.getByLabelText("Draft body")).toHaveValue("## notes"));
+      await slow.resolve(null);
+      const lost = screen.queryByText("The last change to the item you left was not saved.");
+      expect(lost !== null).toBe(how === "failed");
+      save.mockResolvedValue(other({ body: "## notes?", bodyHash: "h2" }));
+      await userEvent.setup().type(screen.getByLabelText("Draft body"), "?");
+      await waitFor(() => expect(save).toHaveBeenLastCalledWith(OTHER, "h1", "## notes?"), wait);
+    });
+
+    it("keeps draft help asked for one item off the next", async () => {
+      both();
+      draft.mockImplementation((id: string) => Promise.resolve(id === OTHER ? other() : full()));
+      await openItem();
+      const asked = later();
+      draftHelp.mockReset().mockReturnValue(asked.promise);
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Draft help" }));
+      await user.click(await screen.findByRole("button", { name: "Ask agent" }));
+      await pick("Second");
+      await screen.findByLabelText("Draft body");
+      await asked.resolve({ jobId: "J1" });
+      act(() => stream!.onJob(job()));
+      expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    });
+  });
+
   // TS-13
   it("shows a closed solution opened by link as read-only", async () => {
     window.history.replaceState(null, "", `/inbox?item=${ID}`);

@@ -41,7 +41,7 @@ import Toggle from "./Toggle";
 import ConvertDraftDialog, { type ConvertTarget } from "./ConvertDraftDialog";
 import { fetchProjects } from "./api";
 import { isSolutionClosed, saveDraftBody, type DraftLike } from "./inbox-editor";
-import { draftSaveDeps, useDraftEditor, useInboxAgentJobs, useOnReturn } from "./useInboxItem";
+import { draftSaveDeps, LEFT_UNSAVED_STATUS, useDraftEditor, useInboxAgentJobs, useOnReturn } from "./useInboxItem";
 import { ApiResponseError } from "./api-contract/client";
 import type { ProjectSummary } from "./types";
 import PriorityControl, { PriorityBadge } from "./InboxPriority";
@@ -261,7 +261,10 @@ export default function InboxView() {
       });
   }, []);
 
-  const editor = useDraftEditor({ id: selectedId, setStatus, onSaved: () => void refresh() });
+  /** The item shown, which is not the selected one until that has loaded. */
+  const shownRef = useRef<string | null>(null);
+  shownRef.current = draft?.id ?? null;
+  const editor = useDraftEditor({ id: draft?.id ?? null, setStatus, onSaved: () => void refresh() });
   const { body, setBody, conflict, setConflict, loadedRef, debouncer } = editor;
   const { persist, onBodyChange, takeTheirs, keepMine } = editor;
 
@@ -314,6 +317,7 @@ export default function InboxView() {
     try {
       const d = (await fetchInboxDraft(id)) as Draft;
       if (!isNewest()) return;
+      if (shownRef.current !== id) setStatus("");
       setDraft(d);
       editor.load(d);
     } catch (err) {
@@ -335,8 +339,8 @@ export default function InboxView() {
   const onActivityChanged = useCallback(() => {
     void refresh();
     if (!selectedId) return;
-    // The whole item is still on its way, so it is asked for again.
-    if (itemRead.current.isLoading) {
+    // The whole item is still on its way, or never came, so ask for it again.
+    if (itemRead.current.isLoading || shownRef.current !== selectedId) {
       void loadItem(selectedId);
       return;
     }
@@ -365,9 +369,13 @@ export default function InboxView() {
   useOnReturn(onActivityChanged);
 
   const open = useCallback(async (id: string) => {
-    debouncer.cancel();
+    editor.leave();
+    if (id !== shownRef.current) {
+      // Until `id` has loaded nothing is shown, so nothing is edited as it.
+      setDraft(null);
+      setHelpNote(null);
+    }
     setDropRefused(false);
-    setConflict(null);
     setMerge(null);
     setHelpProposal(null);
     setHelpPending(false);
@@ -376,7 +384,9 @@ export default function InboxView() {
     setSelectedId(id);
     setStatus("");
     await loadItem(id);
-  }, [debouncer, setConflict, loadItem]);
+    // `editor.leave` is stable, as `editor.load` is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadItem]);
 
   useEffect(() => {
     setOriginProvider(() => ({
@@ -457,6 +467,8 @@ export default function InboxView() {
   }, [draft?.id, draft?.kind, draft?.listHash]);
 
   const onNotesChanged = (notes: InboxNote[], listHash: string) => {
+    // A note write of an item that was left meanwhile.
+    if (shownRef.current !== draft?.id) return;
     setDraft((d) => (d ? { ...d, notes, listHash } : d));
     // Crossing between one default note and several changes how the body is
     // stored, so the plain editor's token must be refreshed.
@@ -476,14 +488,17 @@ export default function InboxView() {
     setHelpPending(true);
     setHelpError("");
     setHelpProposal(null);
+    const isLeft = () => selectedRef.current !== draft.id;
     try {
       const { jobId } = helpNote
         ? await requestInboxDraftHelp(draft.id, instruction || undefined, helpNote.id)
         : await requestInboxDraftHelp(draft.id, instruction || undefined);
+      if (isLeft()) return;
       helpJobRef.current = jobId;
       const early = finishedJobs.current.get(jobId);
       if (early) settleHelp(early);
     } catch (err) {
+      if (isLeft()) return;
       setHelpPending(false);
       setHelpError((err as Error).message);
     }
@@ -491,8 +506,14 @@ export default function InboxView() {
 
   /** Write `next` against `base`; a 409 (re)opens the merge. */
   const applyBody = async (base: DraftLike, next: string, mine: string) => {
-    if (!selectedId) return;
-    const outcome = await saveDraftBody(draftSaveDeps(selectedId), base, next);
+    if (!draft) return;
+    const started = editor.editing.current;
+    const outcome = await saveDraftBody(draftSaveDeps(draft.id), base, next);
+    if (started !== editor.editing.current) {
+      if (outcome.kind === "saved") void refresh();
+      else if (outcome.kind !== "unchanged") setStatus(LEFT_UNSAVED_STATUS);
+      return;
+    }
     switch (outcome.kind) {
       case "saved":
       case "unchanged": {
@@ -528,17 +549,23 @@ export default function InboxView() {
     if (!helpProposal) return;
     if (helpNote && draft) {
       // Aimed at one note: replace that note only, against its hash.
+      const isLeft = () => selectedRef.current !== draft.id;
       const out = await updateInboxNote(
         draft.id,
         helpNote.id,
         { body: helpProposal.proposed_body },
         helpNote.hash,
       ).catch((err: unknown) => {
-        if (isSolutionClosed(err)) editor.markClosed();
+        if (isLeft()) setStatus(LEFT_UNSAVED_STATUS);
+        else if (isSolutionClosed(err)) editor.markClosed();
         else setStatus((err as Error).message);
         return null;
       });
       if (!out) return;
+      if (isLeft()) {
+        if (out.kind === "conflict") setStatus(LEFT_UNSAVED_STATUS);
+        return;
+      }
       if (out.kind === "conflict") {
         setStatus("That note changed since you asked; reload it and ask again.");
         return;
@@ -596,6 +623,8 @@ export default function InboxView() {
     try {
       await deleteInboxDraft(draft.id, promoted);
       setConfirmDelete(false);
+      // A read of it still under way must not bring it back.
+      itemRead.current = { newest: itemRead.current.newest + 1, isLoading: false };
       setDraft(null);
       setSelectedId(null);
       setBody("");
@@ -999,7 +1028,7 @@ export default function InboxView() {
 
         {!draft && (
           <div className="flex-1 flex items-center justify-center text-xs text-muted">
-            Select a draft, or create one.
+            {selectedId && !status ? "Loading…" : "Select a draft, or create one."}
           </div>
         )}
 
