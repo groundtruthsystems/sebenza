@@ -1345,6 +1345,111 @@ describe("InboxView active list", () => {
       expect(screen.getByLabelText("Draft body")).toHaveValue("second text");
     });
 
+    /** Open the first item, then pick the second, whose text is "second text". */
+    const openBoth = async (first = {}) => {
+      both();
+      draft.mockImplementation((id: string) => Promise.resolve(id === OTHER ? other({ body: "second text" }) : full(first)));
+      await openItem();
+    };
+    const pickSecond = async () => {
+      await pick("Second");
+      await waitFor(() => expect(screen.getByLabelText("Draft body")).toHaveValue("second text"));
+    };
+    const stillOnSecond = () => expect(screen.getByLabelText("Draft body")).toHaveValue("second text");
+
+    it("stays on the next item when an answer to a request of the last one ends", async () => {
+      const req = {
+        requestId: "R1", worktree: { project: "/code/acme", branch: "fix-x" }, title: "Which loader?", body: "?",
+        status: "proposed", flagged: false, proposalId: "P1", proposal: "Use the new one.", proposalHash: "ph",
+        proposalWarnings: [], contentHash: null, confirmedText: null, lastReason: null, lastError: null,
+        attempts: 0, warnings: [], openedAt: "2026-09-30T00:00:00Z",
+      };
+      requests.mockImplementation((id: string) => Promise.resolve({ requests: id === ID ? [req] : [] }));
+      const answered = later();
+      confirmRequest.mockReset().mockReturnValueOnce(answered.promise);
+      await openBoth();
+      await userEvent.setup().click(await screen.findByRole("button", { name: "Confirm" }));
+      await pickSecond();
+      draft.mockClear();
+      await answered.resolve({ request: { ...req, status: "resolved" } });
+      await waitFor(() => expect(draft).toHaveBeenCalled());
+      expect(draft.mock.calls.map((c) => c[0])).toEqual([OTHER]);
+      stillOnSecond();
+    });
+
+    it("does not tell the next item that it cannot be dropped", async () => {
+      const { ApiResponseError } = await import("./api-contract/client");
+      await openBoth();
+      const dropped = later();
+      patch.mockReset().mockReturnValueOnce(
+        dropped.promise.then(() => Promise.reject(new ApiResponseError("Close it instead.", 409, "use_close"))),
+      );
+      await userEvent.setup().click(screen.getByRole("button", { name: "Drop" }));
+      await pickSecond();
+      await dropped.resolve(null);
+      expect(screen.queryByText(/An accepted solution is not dropped/)).toBeNull();
+      expect(screen.getByText("The item you left was not dropped: Close it instead.")).toBeInTheDocument();
+    });
+
+    /** Confirm the deletion of the open item, then leave its dialog. */
+    const startDelete = async () => {
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("button", { name: "Delete" }));
+      const dialog = document.querySelector("dialog")!;
+      await user.click(within(dialog).getByText("Delete"));
+      act(() => dialog.close());
+      await waitFor(() => expect(document.querySelector("dialog")).toBeNull());
+    };
+
+    it.each(["done", "refused"])("stays on the next item when a delete of the last one is %s", async (how) => {
+      await openBoth();
+      const deleted = later();
+      del.mockReset().mockReturnValueOnce(deleted.promise);
+      await startDelete();
+      await pickSecond();
+      if (how === "done") await deleted.resolve({ ok: true });
+      else await deleted.reject();
+      stillOnSecond();
+      expect(screen.queryByText("The item you left was not deleted: offline") !== null).toBe(how === "refused");
+    });
+
+    it("sends no waiting text of an item that was deleted", async () => {
+      await openBoth();
+      save.mockReset().mockResolvedValue(full());
+      del.mockReset().mockResolvedValue({ ok: true });
+      await userEvent.setup().type(screen.getByLabelText("Draft body"), "!");
+      await startDelete();
+      await waitFor(() => expect(screen.queryByLabelText("Draft body")).toBeNull());
+      await act(() => new Promise((r) => setTimeout(r, 1000)));
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it("does not apply help for one note to the whole item after leaving and returning", async () => {
+      const notes = [
+        { id: "n1", type: "general", title: "Problem", body: "Graph view", hash: "ha" },
+        { id: "n2", type: "context", title: "Context", body: "Text", hash: "hb" },
+      ];
+      both();
+      draft.mockImplementation((id: string) =>
+        Promise.resolve(id === OTHER ? other() : full({ body: "<!-- markers -->", notes, listHash: "lh" })),
+      );
+      const asked = later();
+      draftHelp.mockReset().mockReturnValue(asked.promise);
+      const user = userEvent.setup();
+      render(<InboxView />);
+      await user.click(await screen.findByText("Rework the scorer"));
+      const context = await screen.findByRole("region", { name: "Note: Context" });
+      await user.click(within(context).getByRole("button", { name: "Improve with agent" }));
+      await user.click(screen.getByRole("button", { name: "Ask agent" }));
+      await pick("Second");
+      await screen.findByLabelText("Draft body");
+      await pick("Rework the scorer");
+      await screen.findByRole("region", { name: "Note: Context" });
+      await asked.resolve({ jobId: "J1" });
+      act(() => stream!.onJob(job()));
+      expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    });
+
     it("keeps draft help asked for one item off the next", async () => {
       both();
       draft.mockImplementation((id: string) => Promise.resolve(id === OTHER ? other() : full()));

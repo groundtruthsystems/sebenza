@@ -338,6 +338,9 @@ export default function InboxView() {
    *  body, which the editor owns. */
   const onActivityChanged = useCallback(() => {
     void refresh();
+    // An answer or a triage may end after its item was left: the item to
+    // re-read is the one open now.
+    const selectedId = selectedRef.current;
     if (!selectedId) return;
     // The whole item is still on its way, or never came, so ask for it again.
     if (itemRead.current.isLoading || shownRef.current !== selectedId) {
@@ -362,13 +365,18 @@ export default function InboxView() {
         if (!fresh.closedAt && selectedRef.current === fresh.id) onReopened.current();
       })
       .catch(() => undefined);
-  }, [refresh, selectedId, loadItem]);
+  }, [refresh, loadItem]);
 
   // An item may be closed or reopened in another tab, or on the solution
   // workspace before a Back that restores this page as it was left.
   useOnReturn(onActivityChanged);
 
+  /** Counts the items opened, so that what was asked for on one visit to an
+   *  item is not taken for an answer on the next. */
+  const visit = useRef(0);
+
   const open = useCallback(async (id: string) => {
+    visit.current++;
     editor.leave();
     if (id !== shownRef.current) {
       // Until `id` has loaded nothing is shown, so nothing is edited as it.
@@ -489,7 +497,8 @@ export default function InboxView() {
     setHelpPending(true);
     setHelpError("");
     setHelpProposal(null);
-    const isLeft = () => selectedRef.current !== draft.id;
+    const started = visit.current;
+    const isLeft = () => visit.current !== started || selectedRef.current !== draft.id;
     try {
       const { jobId } = helpNote
         ? await requestInboxDraftHelp(draft.id, instruction || undefined, helpNote.id)
@@ -623,7 +632,13 @@ export default function InboxView() {
     setDeleteError("");
     try {
       await deleteInboxDraft(draft.id, promoted);
+      // Esc closes the dialog, so another item may be open by now.
+      if (selectedRef.current !== draft.id) {
+        await refresh();
+        return;
+      }
       setConfirmDelete(false);
+      editor.leave();
       // A read of it still under way must not bring it back.
       itemRead.current = { newest: itemRead.current.newest + 1, isLoading: false };
       setDraft(null);
@@ -631,7 +646,9 @@ export default function InboxView() {
       setBody("");
       await refresh();
     } catch (err) {
-      setDeleteError((err as Error).message);
+      const { message } = err as Error;
+      if (selectedRef.current === draft.id) setDeleteError(message);
+      else setStatus(`The item you left was not deleted: ${message}`);
     } finally {
       setDeleting(false);
     }
@@ -710,6 +727,10 @@ export default function InboxView() {
       await refresh();
       if (selectedRef.current === draft.id) await open(draft.id);
     } catch (err) {
+      if (selectedRef.current !== draft.id) {
+        setStatus(`The item you left was not dropped: ${(err as Error).message}`);
+        return;
+      }
       // An accepted solution is closed, never dropped: point at Close.
       if (err instanceof ApiResponseError && err.code === "use_close") setDropRefused(true);
       else setStatus((err as Error).message);
