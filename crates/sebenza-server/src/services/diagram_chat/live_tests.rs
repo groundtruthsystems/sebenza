@@ -18,6 +18,13 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 const RUNS: usize = 5;
+
+/// How often each case runs: [`RUNS`], or more when asked for.
+fn runs() -> usize {
+    let asked = std::env::var("SEBENZA_CONFORMANCE_RUNS").ok();
+    asked.and_then(|n| n.parse().ok()).unwrap_or(RUNS).max(RUNS)
+}
+
 /// Turns at once, each with a conversation of its own.
 const AT_ONCE: usize = 5;
 
@@ -75,12 +82,13 @@ struct Case {
     problem: fn(&Rig, &Answer) -> Option<String>,
 }
 
-/// Run every case [`RUNS`] times and print a line for each.
+/// Run every case [`runs`] times and print a line for each.
 async fn run(cases: Vec<Case>, model: &str) -> Vec<String> {
     let slots = Arc::new(Semaphore::new(AT_ONCE));
     let mut turns = JoinSet::new();
+    let runs = runs();
     for case in cases {
-        for round in 1..=RUNS {
+        for round in 1..=runs {
             let (slots, model) = (slots.clone(), model.to_string());
             let Case { name, ask, problem } = case;
             turns.spawn(async move {
@@ -94,7 +102,7 @@ async fn run(cases: Vec<Case>, model: &str) -> Vec<String> {
                 let states: Vec<_> = answer.proposals.iter().map(|p| p.state).collect();
                 let result = found.as_deref().unwrap_or("ok");
                 eprintln!(
-                    "{name} {round}/{RUNS} [{model}] {:.0} s, proposals {states:?}: {result}\n    {:?}",
+                    "{name} {round}/{runs} [{model}] {:.0} s, proposals {states:?}: {result}\n    {:?}",
                     answer.seconds, answer.text
                 );
                 found.map(|f| format!("{name} {round}: {f}"))
