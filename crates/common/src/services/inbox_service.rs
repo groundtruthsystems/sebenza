@@ -734,6 +734,22 @@ impl InboxService {
             .and_then(|e| crate::domain::inbox_events::closed_at(&e))
     }
 
+    /// [`closed_at`](Self::closed_at) for listing an item that does not parse:
+    /// `None` too if a damaged line after the last close may be a reopen.
+    fn surely_closed_at(&self, id: &str) -> Option<String> {
+        let lines = self.store.read_event_lines(id).ok()?;
+        let is_close = |e: &InboxEvent| matches!(e.kind, InboxEventKind::SolutionClosed { .. });
+        let after_close = lines
+            .iter()
+            .rev()
+            .take_while(|line| !line.as_ref().is_some_and(is_close));
+        if after_close.into_iter().any(Option::is_none) {
+            return None;
+        }
+        let events: Vec<InboxEvent> = lines.into_iter().flatten().collect();
+        crate::domain::inbox_events::closed_at(&events)
+    }
+
     /// Drafts in `query.scope` by priority, then newest first
     /// (`inbox_order`), filtered by `search` over title and body.
     pub fn list(&self, query: &ListQuery) -> Result<Vec<DraftSummary>, InboxServiceError> {
@@ -794,7 +810,7 @@ impl InboxService {
                     {
                         continue;
                     }
-                    let closed_at = self.closed_at(id);
+                    let closed_at = self.surely_closed_at(id);
                     if !query.scope.covers(DraftStatus::Draft, closed_at.is_some()) {
                         continue;
                     }
@@ -6683,6 +6699,76 @@ mod resolution_tests {
                 assert!(rows[0].is_raw && rows[0].closed_at.is_none(), "{name}");
             }
         }
+    }
+
+    fn reopen(f: &Fixture, id: &str) {
+        let kind = InboxEventKind::SolutionReopened {
+            credential: crate::domain::solution::CredentialClass::OperatorSession,
+        };
+        f.store
+            .append_event(id, EventAuthor::operator(), None, kind)
+            .unwrap();
+    }
+
+    /// A line of the event log that cannot be read, as a crash leaves it.
+    fn damage(f: &Fixture, id: &str) {
+        let log = f.store.dir().join(format!("{id}.events.jsonl"));
+        let mut text = std::fs::read_to_string(&log).unwrap_or_default();
+        text.push_str("{\"type\":\"solution_reop\n");
+        std::fs::write(&log, text).unwrap();
+    }
+
+    // TS-03 (inbox_completed_filter): a damaged line after the last "closed"
+    // could be a reopen, so an item that does not parse is then listed.
+    #[test]
+    fn ts03_a_damaged_line_after_a_close_lists_an_unparseable_item() {
+        type Step = fn(&Fixture, &str);
+        let cases: [(&str, &[Step], bool); 6] = [
+            ("closed, damaged", &[close, damage], true),
+            ("damaged, closed", &[damage, close], false),
+            ("closed, damaged, closed", &[close, damage, close], false),
+            ("closed, reopened", &[close, reopen], true),
+            ("closed, damaged, reopened", &[close, damage, reopen], true),
+            ("closed, reopened, closed", &[close, reopen, close], false),
+        ];
+        for (name, steps, is_listed) in cases {
+            let f = fixture();
+            write_unparseable(&f, RAW_ITEM);
+            steps.iter().for_each(|step| step(&f, RAW_ITEM));
+            let listed = !ids_in(&f, ListScope::Active).is_empty();
+            assert_eq!(listed, is_listed, "{name}");
+            for scope in [ListScope::Working, ListScope::All] {
+                let rows = f.svc.list(&ListQuery::in_scope(scope)).unwrap();
+                assert_eq!(rows.len(), 1, "{name}");
+                assert_eq!(rows[0].closed_at.is_none(), is_listed, "{name}");
+            }
+            assert_eq!(f.svc.summary().unwrap().open_requests, 0, "{name}");
+        }
+    }
+
+    // TS-02, TS-03 (inbox_completed_filter): an item that parses stays closed,
+    // and refuses saves, whatever follows its close.
+    #[test]
+    fn ts03_a_damaged_line_after_a_close_leaves_a_parsed_item_closed() {
+        let f = fixture();
+        let (open, _) = with_request(&f, "open");
+        let (closed, _) = with_request(&f, "closed");
+        close(&f, &closed);
+        let count = f.svc.summary().unwrap().open_requests;
+        damage(&f, &closed);
+        write_unparseable(&f, RAW_ITEM);
+        close(&f, RAW_ITEM);
+        damage(&f, RAW_ITEM);
+
+        assert_eq!(f.svc.summary().unwrap().open_requests, count);
+        assert_eq!(count, 1);
+        assert_eq!(ids_in(&f, ListScope::Active), sorted(&[&open, RAW_ITEM]));
+        assert!(f.svc.closed_at(&closed).is_some());
+        let (InboxDraftView::Parsed(draft), _) = f.svc.get(&closed).unwrap() else {
+            panic!("expected a parsed draft");
+        };
+        let hash = crate::domain::model::FileRevision::of_body(&draft.body).body_hash;
+        assert!(f.svc.save_body(&closed, &hash, "changed").is_err());
     }
 
     // TS-04 (inbox_completed_filter): an item whose event log cannot be read

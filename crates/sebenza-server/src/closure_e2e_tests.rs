@@ -687,6 +687,15 @@ async fn filter_ts06_unparseable_items_are_hidden_only_when_closed() {
     for query in [page, ls_all] {
         assert_eq!(inbox_ids(&d, query).await, sorted(&[&closed, &open]));
     }
+
+    // A damaged line after the close may have been a reopen.
+    let log = d.store.dir().join(format!("{closed}.events.jsonl"));
+    let mut text = std::fs::read_to_string(&log).unwrap();
+    text.push_str("{\"type\":\"solution_reop\n");
+    std::fs::write(&log, text).unwrap();
+    for query in ["", page, ls_all] {
+        assert_eq!(inbox_ids(&d, query).await, sorted(&[&closed, &open]));
+    }
 }
 
 // TS-07 (inbox_completed_filter): search keeps to the scope.
