@@ -617,9 +617,9 @@
           "blocked_reason": "No accepted code review: the reviewer pane cannot reach the daemon to submit its verdict.",
           "files": [],
           "request": {
-            "request_id": "01MAZCWG4038D0YWXHBCK872ER",
+            "request_id": "01MAZD3AYKRYMPRP46BM9B6X6V",
             "status": "open",
-            "raised_at": "2026-12-28T22:38:37Z"
+            "raised_at": "2026-12-28T22:42:21Z"
           }
         }
       ]
