@@ -52,3 +52,17 @@ Verdict: changes. F-5 is resolved. The round limit is reached, so the fix for F-
 | Finding | Task | Fix |
 |---|---|---|
 | F-6 A late note conflict can replace the newly selected draft | phase-3-task-2 | 749f9dd. It also covers a drop that ends after another item was picked |
+
+## Check of every late or failed response on the inbox page, before round 4
+
+The operator allowed one review beyond the limit and asked for this check. Fixed in d725834, each with a test that failed first:
+
+| Path | What went wrong once another item was open |
+|---|---|
+| Answering a request, or a finished triage | The earlier item was loaded over the open one |
+| Drop refused | The open item was told to use Close instead |
+| Delete, its dialog left with Esc | The open item was cleared from the page; a refusal was not shown |
+| Delete with text still waiting to be saved | The text was sent for the deleted item |
+| Draft help for one note, after leaving and returning | The proposal could be applied to the whole item |
+
+Found in code this track did not change, reported to the operator and not fixed: creating an item (dialog left with Esc) and converting one open that item over the open one; a refused priority change shows its message on the open item; text typed less than 0.8 s before picking another item is not saved; help asked for one note can be applied to another when the panel is moved to it meanwhile.

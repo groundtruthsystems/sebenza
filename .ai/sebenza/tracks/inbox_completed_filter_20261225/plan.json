@@ -131,7 +131,12 @@
             "frontend/src/lib/api.ts",
             "frontend/src/lib/api-contract/"
           ],
-          "commit_sha": "572aaa3"
+          "commit_sha": "572aaa3",
+          "request": {
+            "request_id": "01MAZEVC8HS3NBSWRBJ76XVHRY",
+            "status": "resolved",
+            "raised_at": "2026-12-28T23:12:58Z"
+          }
         },
         {
           "id": "phase-3-task-3",
