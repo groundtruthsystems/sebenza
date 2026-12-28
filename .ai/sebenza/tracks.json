@@ -79,7 +79,7 @@
       "current_phase_id": "phase-5",
       "request": {
         "request_id": "01MAZD9VRSNYZEPXAHF9TPW20M",
-        "status": "open",
+        "status": "resolved",
         "raised_at": "2026-12-28T22:45:55Z"
       }
     },
@@ -151,7 +151,7 @@
       "current_phase_id": "phase-7",
       "request": {
         "request_id": "01MAZB02E2Z82DSMEVPJFM6FQ4",
-        "status": "open",
+        "status": "resolved",
         "raised_at": "2026-12-28T22:05:37Z"
       }
     }

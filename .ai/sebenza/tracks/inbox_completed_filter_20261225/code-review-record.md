@@ -27,3 +27,12 @@ Its verdict was not submitted either (`/tmp/verdict.VYYIvg`, lost in the same wa
 | dd7db01 | Fixes code findings F-1 and F-2 |
 | d2b0ea8 | Tests for unparseable items whose closure is known or unknown |
 | 82f9659 | An item that does not parse is listed if any line after the last readable "closed" event cannot be read. Requested by the operator on 2026-12-28. Items that parse, the rules that refuse saves and the design are unchanged |
+
+## Code review round 1 of 3 (accepted by the daemon, at 08fb1a0)
+
+Verdict: changes. The earlier findings F-1 and F-2 are resolved, and 82f9659 passed.
+
+| Finding | Task | Fix |
+|---|---|---|
+| F-3 Full-screen closure notice stays stale after returning to the tab | phase-3-task-2 | e8f3a55 |
+| F-4 An older item response can undo a newer closure refresh | phase-3-task-2 | e8f3a55 |
