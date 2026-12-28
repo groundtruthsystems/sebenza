@@ -44,3 +44,11 @@ Verdict: changes. F-3 and F-4 are resolved.
 | Finding | Task | Fix |
 |---|---|---|
 | F-5 Failed replacement read can leave one item's editor saving to another item | phase-3-task-2 | 6001732. It also covers saves, draft help and note changes that end after another item was picked |
+
+## Code review round 3 of 3 (accepted by the daemon, at fb99477)
+
+Verdict: changes. F-5 is resolved. The round limit is reached, so the fix for F-6 has not been independently reviewed.
+
+| Finding | Task | Fix |
+|---|---|---|
+| F-6 A late note conflict can replace the newly selected draft | phase-3-task-2 | 749f9dd. It also covers a drop that ends after another item was picked |
