@@ -2,7 +2,7 @@
 // It reads the request itself rather than borrowing the inbox's selection, so
 // a direct link or a reload shows the same thing as an in-app entry, and an
 // unknown id gets the not-found state instead of a blank page.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchInboxDraft, type InboxNote } from "./api";
 import { useEscLayer } from "./escStack";
 import LazyBpmnViewer from "./diagram/bpmn/LazyBpmnViewer";
@@ -11,6 +11,7 @@ import { UML_NOTE_TYPE } from "./diagram/umlNote";
 import { renderDraftMarkdown } from "./inboxMarkdown";
 import { DIAGRAM_NOTE_TYPE, isDefaultOnly } from "./NotesPanel";
 import { solutionApi } from "./solutionApi";
+import { useOnReturn } from "./useInboxItem";
 
 /** The parts of a request full screen reads. */
 interface FullscreenRequest {
@@ -61,6 +62,26 @@ function useLoaded<T>(load: (() => Promise<T>) | null, deps: unknown[]): Loaded<
     // `deps` stands in for `load`, which is a fresh closure every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
+  return state;
+}
+
+/** Request `item`, read again whenever the page is looked at again. A refresh
+ *  that fails keeps what is shown. */
+function useRequest(item: string): Loaded<FullscreenRequest> {
+  const [state, setState] = useState<Loaded<FullscreenRequest>>({ kind: "loading" });
+  const newest = useRef(0);
+  const read = useCallback(() => {
+    const mine = ++newest.current;
+    fetchInboxDraft(item)
+      .then((d) => mine === newest.current && setState({ kind: "ok", value: d as FullscreenRequest }))
+      .catch(() => mine === newest.current && setState((s) => (s.kind === "ok" ? s : { kind: "missing" })));
+  }, [item]);
+  useEffect(() => {
+    setState({ kind: "loading" });
+    read();
+    return () => void newest.current++;
+  }, [read]);
+  useOnReturn(read);
   return state;
 }
 
@@ -195,7 +216,7 @@ export default function RequestFullscreen({
   doc: string | null;
   onClose: () => void;
 }) {
-  const request = useLoaded(() => fetchInboxDraft(item) as Promise<FullscreenRequest>, [item]);
+  const request = useRequest(item);
   const closeRef = useRef<HTMLButtonElement>(null);
   useEscLayer("fullscreen", true, onClose);
   useEffect(() => closeRef.current?.focus(), []);

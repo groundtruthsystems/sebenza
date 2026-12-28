@@ -1185,6 +1185,70 @@ describe("InboxView active list", () => {
     expect(await screen.findByRole("button", { name: /^P2.*Rework the scorer|Rework the scorer$/ })).toBeInTheDocument();
   });
 
+  // TS-12: replies for the same item that come back out of order.
+  describe("late replies for the open item", () => {
+    /** Every item read from here on waits; answer them by number. */
+    const hold = () => {
+      const replies: ((d: unknown) => void)[] = [];
+      draft.mockImplementation(() => new Promise((resolve) => replies.push(resolve)));
+      return async (n: number, d: unknown) => {
+        await waitFor(() => expect(replies.length).toBeGreaterThan(n));
+        await act(async () => replies[n](d));
+      };
+    };
+    const visible = () => act(() => void comeBack.visibilitychange());
+
+    it("keeps a newer close over an older open", async () => {
+      draft.mockResolvedValue(full());
+      await openItem();
+      const reply = hold();
+      visible();
+      visible();
+      await reply(1, full({ closedAt }));
+      await reply(0, full());
+      expect(closedNote()).toBeInTheDocument();
+      expect(screen.getByLabelText("Draft body")).toBeDisabled();
+    });
+
+    it("keeps a newer reopen over an older close", async () => {
+      draft.mockResolvedValue(full({ closedAt }));
+      await openItem();
+      const reply = hold();
+      visible();
+      visible();
+      await reply(1, full());
+      await reply(0, full({ closedAt }));
+      expect(closedNote()).toBeNull();
+      expect(screen.getByLabelText("Draft body")).toBeEnabled();
+    });
+
+    it("still loads an item whose first read is overtaken", async () => {
+      const reply = hold();
+      render(<InboxView />);
+      await userEvent.setup().click(await screen.findByText("Rework the scorer"));
+      visible();
+      await reply(1, full({ closedAt }));
+      expect(closedNote()).toBeInTheDocument();
+      await reply(0, full());
+      expect(closedNote()).toBeInTheDocument();
+      expect(screen.getByLabelText("Draft body")).toHaveValue("## notes");
+    });
+
+    it("does not send refused text again for a read older than the refusal", async () => {
+      const { ApiResponseError } = await import("./api-contract/client");
+      save.mockReset().mockRejectedValue(new ApiResponseError("This solution is closed.", 409, "solution_closed"));
+      draft.mockResolvedValue(full());
+      const editor = await openItem();
+      const reply = hold();
+      visible();
+      await userEvent.setup().type(editor, " more");
+      await waitFor(() => expect(closedNote()).toBeInTheDocument(), wait);
+      await reply(0, full());
+      expect(closedNote()).toBeInTheDocument();
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+  });
+
   // TS-13
   it("shows a closed solution opened by link as read-only", async () => {
     window.history.replaceState(null, "", `/inbox?item=${ID}`);

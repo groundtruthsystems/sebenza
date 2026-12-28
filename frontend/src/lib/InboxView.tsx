@@ -41,7 +41,7 @@ import Toggle from "./Toggle";
 import ConvertDraftDialog, { type ConvertTarget } from "./ConvertDraftDialog";
 import { fetchProjects } from "./api";
 import { isSolutionClosed, saveDraftBody, type DraftLike } from "./inbox-editor";
-import { draftSaveDeps, useDraftEditor, useInboxAgentJobs } from "./useInboxItem";
+import { draftSaveDeps, useDraftEditor, useInboxAgentJobs, useOnReturn } from "./useInboxItem";
 import { ApiResponseError } from "./api-contract/client";
 import type { ProjectSummary } from "./types";
 import PriorityControl, { PriorityBadge } from "./InboxPriority";
@@ -302,13 +302,48 @@ export default function InboxView() {
   // Text held in an open merge is saved from there, not over it.
   onReopened.current = () => editor.reopen(merge === null);
 
+  /** The newest read of the open item; a reply to an older one is ignored.
+   *  `isLoading` while that read is one that loads the whole item. */
+  const itemRead = useRef({ newest: 0, isLoading: false });
+
+  /** Load item `id` into the page, unless a newer read overtakes it. */
+  const loadItem = useCallback(async (id: string) => {
+    const read = ++itemRead.current.newest;
+    const isNewest = () => read === itemRead.current.newest;
+    itemRead.current.isLoading = true;
+    try {
+      const d = (await fetchInboxDraft(id)) as Draft;
+      if (!isNewest()) return;
+      setDraft(d);
+      editor.load(d);
+    } catch (err) {
+      if (isNewest()) setStatus((err as Error).message);
+    } finally {
+      if (isNewest()) itemRead.current.isLoading = false;
+    }
+    // `editor.load` is stable; `editor` itself is a new object every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A refused save is newer than any read still under way.
+  useEffect(() => {
+    if (editor.closed && !itemRead.current.isLoading) itemRead.current.newest++;
+  }, [editor.closed]);
+
   /** Re-read the list and the open item's priority and closure — never its
    *  body, which the editor owns. */
   const onActivityChanged = useCallback(() => {
     void refresh();
     if (!selectedId) return;
+    // The whole item is still on its way, so it is asked for again.
+    if (itemRead.current.isLoading) {
+      void loadItem(selectedId);
+      return;
+    }
+    const read = ++itemRead.current.newest;
     void fetchInboxDraft(selectedId)
       .then((d) => {
+        if (read !== itemRead.current.newest) return;
         const fresh = d as Draft;
         setDraft((prev) =>
           prev && prev.id === fresh.id
@@ -323,24 +358,11 @@ export default function InboxView() {
         if (!fresh.closedAt && selectedRef.current === fresh.id) onReopened.current();
       })
       .catch(() => undefined);
-  }, [refresh, selectedId]);
+  }, [refresh, selectedId, loadItem]);
 
   // An item may be closed or reopened in another tab, or on the solution
   // workspace before a Back that restores this page as it was left.
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") onActivityChanged();
-    };
-    const onRestored = (e: PageTransitionEvent) => {
-      if (e.persisted) onActivityChanged();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("pageshow", onRestored);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("pageshow", onRestored);
-    };
-  }, [onActivityChanged]);
+  useOnReturn(onActivityChanged);
 
   const open = useCallback(async (id: string) => {
     debouncer.cancel();
@@ -352,17 +374,9 @@ export default function InboxView() {
     setHelpError("");
     helpJobRef.current = null;
     setSelectedId(id);
-    try {
-      const d = (await fetchInboxDraft(id)) as Draft;
-      setDraft(d);
-      editor.load(d);
-      setStatus("");
-    } catch (err) {
-      setStatus((err as Error).message);
-    }
-    // `editor.load` is stable; `editor` itself is a new object every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncer, setConflict]);
+    setStatus("");
+    await loadItem(id);
+  }, [debouncer, setConflict, loadItem]);
 
   useEffect(() => {
     setOriginProvider(() => ({
@@ -407,16 +421,8 @@ export default function InboxView() {
   /** Re-read the open item after a note write changed its shape, so the
    *  plain editor and its save token match the server again. */
   const reloadDraft = useCallback(async () => {
-    if (!selectedId) return;
-    try {
-      const d = (await fetchInboxDraft(selectedId)) as Draft;
-      setDraft(d);
-      editor.load(d);
-    } catch (err) {
-      setStatus((err as Error).message);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
+    if (selectedId) await loadItem(selectedId);
+  }, [selectedId, loadItem]);
 
   /** The item is its one default note, edited as the plain body. */
   const plainBody = isDefaultOnly(draft?.notes ?? []);

@@ -14,6 +14,25 @@ export const AUTOSAVE_MS = 800;
 export const CLOSED_STATUS =
   "This solution was closed as complete; your text was not saved. Reopen it to keep editing.";
 
+/** Calls `onReturn` when the page is looked at again: its tab becomes visible,
+ *  or a Back restores it as it was left. */
+export function useOnReturn(onReturn: () => void) {
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") onReturn();
+    };
+    const onRestored = (e: PageTransitionEvent) => {
+      if (e.persisted) onReturn();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onRestored);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onRestored);
+    };
+  }, [onReturn]);
+}
+
 export interface DraftConflict {
   theirs: string;
   theirHash: string;
