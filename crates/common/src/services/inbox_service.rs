@@ -6564,6 +6564,7 @@ mod resolution_tests {
     const RAW_CLOSED_ITEM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
     fn write_unparseable(f: &Fixture, id: &str) {
+        std::fs::create_dir_all(f.store.dir()).unwrap();
         std::fs::write(
             f.store.dir().join(format!("{id}.md")),
             "---\nstatus: [unterminated\n---\nunreadable body\n",
@@ -6651,6 +6652,37 @@ mod resolution_tests {
         let all = f.svc.list(&ListQuery::in_scope(ListScope::All)).unwrap();
         let with_date: Vec<_> = all.iter().filter(|r| r.closed_at.is_some()).collect();
         assert_eq!(with_date.len(), 2, "both closed rows carry closed_at");
+    }
+
+    // TS-03 (inbox_completed_filter): an item that does not parse is hidden only
+    // if it is known to be closed.
+    #[test]
+    fn ts03_an_unparseable_item_that_may_be_open_is_listed() {
+        type Damage = fn(&std::path::Path);
+        let cases: [(&str, Damage); 4] = [
+            ("missing", |log| std::fs::remove_file(log).unwrap()),
+            ("unreadable", |log| {
+                std::fs::remove_file(log).unwrap();
+                std::fs::create_dir(log).unwrap();
+            }),
+            ("not text", |log| std::fs::write(log, [0xff, 0xfe]).unwrap()),
+            ("cut short", |log| {
+                let text = std::fs::read_to_string(log).unwrap();
+                std::fs::write(log, &text[..text.len() / 2]).unwrap();
+            }),
+        ];
+        for (name, damage) in cases {
+            let f = fixture();
+            write_unparseable(&f, RAW_ITEM);
+            close(&f, RAW_ITEM);
+            assert!(ids_in(&f, ListScope::Active).is_empty(), "{name}");
+            damage(&f.store.dir().join(format!("{RAW_ITEM}.events.jsonl")));
+            for scope in [ListScope::Active, ListScope::Working, ListScope::All] {
+                let rows = f.svc.list(&ListQuery::in_scope(scope)).unwrap();
+                assert_eq!(rows.len(), 1, "{name}");
+                assert!(rows[0].is_raw && rows[0].closed_at.is_none(), "{name}");
+            }
+        }
     }
 
     // TS-04 (inbox_completed_filter): an item whose event log cannot be read

@@ -1325,6 +1325,8 @@ mod tests {
             {"id": "A", "title": "Active", "status": "Draft"},
             {"id": "B", "title": "Shipped", "status": "Promoted", "closedAt": "2026-12-20T10:00:00Z"},
             {"id": "C", "title": "Never mind", "status": "Dropped"},
+            {"id": "D", "title": "", "status": "Draft", "isRaw": true},
+            {"id": "E", "title": "", "status": "Draft", "isRaw": true, "closedAt": "2026-12-20T10:00:00Z"},
         ]});
         assert_eq!(
             list_lines(&body, false),
@@ -1332,6 +1334,8 @@ mod tests {
                 "A  P2  Draft     Active",
                 "B  P2  Promoted  Shipped  (closed)",
                 "C  P2  Dropped   Never mind",
+                "D  P2  Draft     (unparseable)",
+                "E  P2  Draft     (unparseable)  (closed)",
             ]
         );
     }

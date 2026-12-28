@@ -668,6 +668,27 @@ async fn filter_ts06_either_flag_lists_completed_items() {
     }
 }
 
+// TS-06 (inbox_completed_filter): the page and `inbox ls` hide an item that
+// does not parse only while it is a closed solution.
+#[tokio::test]
+async fn filter_ts06_unparseable_items_are_hidden_only_when_closed() {
+    let d = Daemon::start().await;
+    let op = d.operator_token().await;
+    let closed = accepted(&d, "Shipped").await;
+    assert_eq!(close(&d, &closed, &op, json!({})).await.0, 200);
+    let open = d.state.inbox.create("Idea").unwrap().id;
+    for id in [&closed, &open] {
+        let file = d.store.dir().join(format!("{id}.md"));
+        std::fs::write(file, "---\nstatus: [unterminated\n---\nbody\n").unwrap();
+    }
+    assert_eq!(inbox_ids(&d, "").await, sorted(&[&open]));
+    let page = "?includeCompleted=true";
+    let ls_all = "?includeCompleted=true&includeDropped=true";
+    for query in [page, ls_all] {
+        assert_eq!(inbox_ids(&d, query).await, sorted(&[&closed, &open]));
+    }
+}
+
 // TS-07 (inbox_completed_filter): search keeps to the scope.
 #[tokio::test]
 async fn filter_ts07_search_keeps_to_the_scope() {

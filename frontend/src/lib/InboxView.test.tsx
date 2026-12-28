@@ -220,6 +220,21 @@ describe("InboxView", () => {
     await waitFor(() => expect(drafts).toHaveBeenLastCalledWith({ search: "s", includeCompleted: true }));
   });
 
+  // TS-10 (inbox_completed_filter)
+  it("lists items that do not parse, and marks a closed one", async () => {
+    const open = summary({ id: "01A", title: "", isRaw: true });
+    const closed = summary({ id: "01B", title: "", isRaw: true, closedAt: "2026-12-20T10:00:00Z" });
+    drafts.mockImplementation((q: { includeCompleted?: boolean }) =>
+      Promise.resolve({ drafts: q.includeCompleted ? [open, closed] : [open] }),
+    );
+    render(<InboxView />);
+    expect(await screen.findAllByText("(unparseable)")).toHaveLength(1);
+    await userEvent.setup().click(screen.getByLabelText("Show completed items"));
+    await waitFor(() => expect(screen.getAllByText("(unparseable)")).toHaveLength(2));
+    const rows = screen.getAllByText("(unparseable)").map((t) => t.closest("button") as HTMLElement);
+    expect(rows.map((r) => within(r).queryByText("Closed") !== null).sort()).toEqual([false, true]);
+  });
+
   it("passes the search box through to the server", async () => {
     const user = userEvent.setup();
     render(<InboxView />);
