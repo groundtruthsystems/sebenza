@@ -82,9 +82,9 @@ impl From<PrepareError> for TurnFailure {
 }
 
 /// What is ready to be sent.
-struct Prepared {
+pub(super) struct Prepared {
     copied: Copied,
-    prompt: String,
+    pub(super) prompt: String,
 }
 
 /// Clears the "waiting" flag once the job holds a slot.
@@ -167,7 +167,7 @@ impl DiagramChatService {
 
     /// Copy what may be sent, write the prompt, and record on the message
     /// where it goes and under which grants, before it goes.
-    fn prepare(&self, accepted: &Accepted) -> Result<Prepared, TurnFailure> {
+    pub(super) fn prepare(&self, accepted: &Accepted) -> Result<Prepared, TurnFailure> {
         let storage = |_| TurnFailure::Storage;
         let provider = &accepted.ready.provider;
         let message = &accepted.message;
@@ -180,6 +180,8 @@ impl DiagramChatService {
         let own = conversation.grant_for(super::ItemKind::Message, None, &revision, provider);
         copied.grants_used.extend(own.map(|g| g.id.clone()));
         conversation.messages.retain(|m| m.id != message.id);
+        // An item may have changed since the message was accepted.
+        self.end_stale_grants(&mut conversation, provider);
         let (history, used) = turn::history(&conversation, provider);
         copied.grants_used.extend(used);
 
@@ -189,6 +191,8 @@ impl DiagramChatService {
         let record = |chat: &mut super::OpenChat<'_>| {
             let c = &mut chat.conversation;
             c.withheld = copied.withheld.clone();
+            // No grant is added or ended elsewhere while a turn runs.
+            c.grants = conversation.grants.clone();
             if let Some(m) = c.messages.iter_mut().find(|m| m.id == message.id) {
                 m.provider = provider.clone();
                 m.grants_used = copied.grants_used.iter().cloned().collect();

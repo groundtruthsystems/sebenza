@@ -66,7 +66,7 @@ flowchart LR
 - Every call, including `GET /`, checks for the operator before reading any state, as the handover chat does.
 - Launch flags are fixed: `--restricted --safe-mode --tools Read,Grep,Glob --allowedTools Read,Grep,Glob --permission-mode dontAsk --no-session-persistence --strict-mcp-config`, with the existing deny rules and hooks off. A `claude` that does not know a flag refuses to start, so the turn fails.
 - Each item is read once, and the bytes scanned are the bytes written. Every field sent is scanned, including properties as `key: value` lines. The helper may change or place only items copied in this turn.
-- A message inherits the grants of the history sent with it, so revoking a grant also covers later text that may quote the item.
+- A message inherits the grants of the history sent with it, so when a grant ends for any reason, later text that may quote the item also stops being sent.
 - The provider comes from the environment the CLI is given; credentials in its address are removed before it is stored or shown. The daemon's own tokens are redacted from the helper's message, and a proposal holding one is refused.
 
 ## Risks

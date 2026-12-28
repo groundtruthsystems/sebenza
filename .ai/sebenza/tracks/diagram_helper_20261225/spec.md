@@ -13,7 +13,7 @@ A chat panel on the Diagrams page runs a confined, read-only `claude` helper ove
 - **FR-03** `factory.diagrams.helper` sets an optional model and time limit (default 180 s, 1 to 600).
 - **FR-04** Each turn copies permitted diagrams, components and an index to a new owner-only directory, removed afterwards.
 - **FR-05** Flagged items are withheld until the operator grants one item, revision and provider; a flagged message or selected diagram stops the turn.
-- **FR-06** Revoking a grant, or changing provider, stops messages that used it from being sent.
+- **FR-06** When a grant ends for any reason, messages, replies and proposals from turns that used it are not sent again.
 - **FR-07** The reply is parsed strictly within its limits; raw replies are never stored or logged.
 - **FR-08** Each proposal is checked for target, edits, kind, components, form and size; a failure refuses only that proposal, with its reason.
 - **FR-09** The daemon lists every added, changed and removed part, and any unexplained difference.

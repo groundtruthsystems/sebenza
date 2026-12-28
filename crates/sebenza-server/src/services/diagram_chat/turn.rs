@@ -3,7 +3,7 @@
 //! Each item is read once. The text that is scanned is the text that is
 //! written, so nothing that changes in between can slip past the scan.
 
-use super::store::{Author, Conversation, GrantEnd, ItemKind, Message, Withheld};
+use super::store::{Author, Conversation, ItemKind, Message, Withheld};
 use crate::services::role_runner::CLAUDE_READ_DENY;
 use common::domain::diagram_component::Component;
 use common::domain::note_codec::is_diagram;
@@ -335,9 +335,9 @@ fn split_long_lines(text: &str, split: &str) -> String {
 /// The earlier messages that may go to `provider`, as one JSON object a line,
 /// oldest first, with the grants they were or are sent under.
 pub fn history(conversation: &Conversation, provider: &str) -> (String, BTreeSet<String>) {
-    let is_revoked = |id: &String| {
+    let has_ended = |id: &String| {
         let grant = conversation.grants.iter().find(|g| g.id == *id);
-        grant.is_none_or(|g| g.ended_why == Some(GrantEnd::Revoked))
+        grant.is_none_or(|g| !g.is_live())
     };
     let mut lines: Vec<String> = Vec::new();
     let mut size = 0;
@@ -349,7 +349,7 @@ pub fn history(conversation: &Conversation, provider: &str) -> (String, BTreeSet
             Author::Error => continue,
         };
         let was_elsewhere = !message.provider.is_empty() && message.provider != provider;
-        if was_elsewhere || message.grants_used.iter().any(is_revoked) {
+        if was_elsewhere || message.grants_used.iter().any(has_ended) {
             continue;
         }
         let mut grants = message.grants_used.clone();

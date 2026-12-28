@@ -267,20 +267,102 @@ async fn ts41_the_set_prompts_meet_their_results() {
     assert!(failures.is_empty(), "{model}: {failures:#?}");
 }
 
+/// `count` made-up steps, one a line.
+fn steps(count: usize) -> String {
+    const VERBS: [&str; 6] = ["Check", "Record", "Approve", "Send", "Sort", "Archive"];
+    const THINGS: [&str; 7] = [
+        "parcel", "label", "invoice", "pallet", "route", "manifest", "receipt",
+    ];
+    let step = |i: usize| {
+        let (verb, thing) = (VERBS[i % VERBS.len()], THINGS[i % THINGS.len()]);
+        format!("{}. {verb} the {thing} at desk {}\n", i + 1, i % 9 + 1)
+    };
+    (0..count).map(step).collect()
+}
+
+/// How long the helper takes to write a large new diagram, and how large it
+/// is. A failure means the time limit is too short for this size.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "calls the real claude; run with SEBENZA_CONFORMANCE=1"]
+async fn ts41_large_new_diagrams_are_made_within_the_limit() {
+    const RUNS: usize = 3;
+    let Some(model) = model() else { return };
+    let kinds = [
+        ("UML activity diagram", "uml", 60),
+        ("UML activity diagram", "uml", 150),
+        ("BPMN diagram of one process", "diagram", 30),
+        ("BPMN diagram of one process", "diagram", 60),
+    ];
+    let slots = Arc::new(Semaphore::new(AT_ONCE));
+    let mut turns = JoinSet::new();
+    for (kind, diagram_type, count) in kinds {
+        for round in 1..=RUNS {
+            let (slots, model) = (slots.clone(), model.clone());
+            turns.spawn(async move {
+                let _slot = slots.acquire().await.unwrap();
+                let rig = live_rig(&model);
+                let ask = format!(
+                    "Create a new {kind} called Depot with exactly these {count} steps, each its \
+                     own element, one after another. Leave none out.\n{}",
+                    steps(count)
+                );
+                let answer = turn(&rig, say(&ask)).await;
+                let mut problem = None;
+                let mut size = 0;
+                match only(&answer) {
+                    Ok(p) => {
+                        let body = body_of(&rig, p);
+                        size = body.len();
+                        let made = body.matches("at desk").count();
+                        if made < count || p.diagram_type != diagram_type {
+                            problem = Some(format!("{made} steps, type {}", p.diagram_type));
+                        }
+                    }
+                    Err(e) => problem = Some(format!("{e}: {}", answer.text)),
+                }
+                let result = problem.as_deref().unwrap_or("ok");
+                eprintln!(
+                    "ts41 large: {diagram_type} {count} steps {round}/{RUNS} [{model}] {:.0} s, {size} bytes: {result}",
+                    answer.seconds
+                );
+                problem.map(|p| format!("{diagram_type} {count} {round}: {p}"))
+            });
+        }
+    }
+    let failures: Vec<String> = turns.join_all().await.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{model}: {failures:#?}");
+}
+
 /// The whole turn with a CLI that answers at once, so mostly preparation.
+/// Text close to what the scanner looks for takes it longer than plain text.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a release build's timing; see the top of the file"]
 async fn ts41_a_full_space_is_prepared_in_five_seconds() {
-    let rig = Rig::new();
-    let line = "  %% The nurse reviews the referral and books a bed for the visit\n";
-    let filler = line.repeat((127 * 1024 - ACTIVITY.len()) / line.len());
-    for i in 0..500 {
-        rig.diagram(&format!("Diagram {i}"), &format!("{ACTIVITY}{filler}"));
+    let plain = "  %% The nurse reviews the referral and books a bed for the visit\n";
+    let near = "  %% Assess the task and record sk the risk, Review #35; dob mrn check\n";
+    let texts = [
+        ("plain", plain.repeat(127 * 1024 / plain.len())),
+        ("near misses", near.repeat(127 * 1024 / near.len())),
+        (
+            "near misses, one line",
+            format!("  %% {}\n", near.trim().repeat(127 * 1024 / near.len())),
+        ),
+    ];
+    for (name, text) in texts {
+        let rig = Rig::new();
+        let body = format!("{ACTIVITY}{text}");
+        for i in 0..500 {
+            rig.diagram(&format!("Diagram {i}"), &body);
+        }
+        for _ in 0..3 {
+            let start = Instant::now();
+            let answer = rig.ask(say("Look"), super::chat_tests::answer("ok")).await;
+            let seconds = start.elapsed().as_secs_f64();
+            let size = body.len() / 1024;
+            eprintln!("ts41: 500 diagrams of {size} KiB, {name}: a whole turn in {seconds:.2} s");
+            assert_eq!(answer.text, "ok");
+            assert_eq!(rig.read().withheld, [], "{name}");
+            assert!(seconds < 5.0, "{name}: {seconds}");
+        }
     }
-    let start = Instant::now();
-    let answer = rig.ask(say("Look"), super::chat_tests::answer("ok")).await;
-    let seconds = start.elapsed().as_secs_f64();
-    eprintln!("ts41: 500 diagrams of 127 KiB, a whole turn in {seconds:.2} s");
-    assert_eq!(answer.text, "ok");
-    assert!(seconds < 5.0, "{seconds}");
 }

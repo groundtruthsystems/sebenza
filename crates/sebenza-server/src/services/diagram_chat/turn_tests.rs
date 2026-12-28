@@ -1,6 +1,6 @@
 //! Copies (TS-25), history (TS-26) and long lines.
 
-use super::super::store::Grant;
+use super::super::store::{Grant, GrantEnd};
 use super::*;
 use chrono::Utc;
 
@@ -61,11 +61,17 @@ fn ts26_history_goes_only_where_it_went_before() {
 }
 
 #[test]
-fn ts26_only_a_revoked_grant_drops_the_messages_that_used_it() {
-    let mut used = message(Author::Helper, "about it", "p");
-    used.grants_used = vec!["g".into()];
-    let mut conversation = Conversation {
-        messages: vec![used],
+fn ts26_a_grant_that_ends_drops_every_message_that_used_it() {
+    let used = |author, text| Message {
+        grants_used: vec!["g".into()],
+        ..message(author, text, "p")
+    };
+    let conversation = Conversation {
+        messages: vec![
+            message(Author::Operator, "before", "p"),
+            used(Author::Operator, "ask about it"),
+            used(Author::Helper, "about it"),
+        ],
         grants: vec![grant("g", ItemKind::Diagram, "r")],
         ..Conversation::default()
     };
@@ -75,10 +81,13 @@ fn ts26_only_a_revoked_grant_drops_the_messages_that_used_it() {
         ["g"],
         "it is inherited"
     );
-    conversation.grants[0].end(GrantEnd::Changed, Utc::now());
-    assert_eq!(texts(&conversation, "p"), ["about it"]);
-    conversation.revoke("g", Utc::now());
-    assert!(texts(&conversation, "p").is_empty());
+    for why in [GrantEnd::Revoked, GrantEnd::Changed, GrantEnd::Provider] {
+        let mut ended = conversation.clone();
+        ended.grants[0].end(why, Utc::now());
+        assert_eq!(texts(&ended, "p"), ["before"], "{why:?}");
+        ended.grants.push(grant("new", ItemKind::Diagram, "r2"));
+        assert_eq!(texts(&ended, "p"), ["before"], "{why:?}, granted again");
+    }
 }
 
 #[test]

@@ -529,17 +529,32 @@ async fn ts26_a_revoked_or_changed_item_is_not_sent_again() {
     };
     assert!(sent(&rig));
 
-    // An edit ends the grant but keeps the messages; the old text back does
-    // not bring it back.
+    // An edit ends the grant and drops what was said under it; the old text
+    // back does not bring either back.
+    let dropped = |rig: &Rig| {
+        let prompt = rig.last_prompt();
+        !prompt.contains("about it") && !prompt.contains("second")
+    };
     rig.edit(&flagged, &format!("{ACTIVITY}  a2 --> a1\n"));
     rig.ask(say("third"), answer("still here")).await;
-    assert!(!sent(&rig) && rig.last_prompt().contains("about it"));
+    assert!(!sent(&rig) && dropped(&rig));
     rig.edit(&flagged, ACTIVITY);
     rig.ask(say("fourth"), answer("x")).await;
-    assert!(!sent(&rig));
+    assert!(!sent(&rig) && dropped(&rig));
+    assert!(rig.last_prompt().contains("still here"));
     assert_eq!(rig.read().grants[0].ended_why, Some(GrantEnd::Changed));
+    let shown = rig.read().messages;
+    assert!(shown.iter().any(|m| m.text == "about it"), "still shown");
 
-    // Revoking the ended grant drops what was said under it.
+    // So does revoking a live grant.
+    let grant = {
+        rig.chat
+            .revoke(&grant.id, CredentialClass::OperatorSession)
+            .unwrap();
+        rig.allow(&rig.read().withheld[0]).unwrap()
+    };
+    rig.ask(say("second again"), answer("about it")).await;
+    assert!(sent(&rig));
     let caller = CredentialClass::OperatorSession;
     rig.chat.revoke(&grant.id, caller).unwrap();
     assert_eq!(
@@ -566,6 +581,111 @@ async fn ts26_a_revoked_or_changed_item_is_not_sent_again() {
     let read = rig.read();
     let ended = read.grants.iter().find(|g| g.id == grant.id).unwrap();
     assert_eq!(ended.ended_why, Some(GrantEnd::Provider));
+}
+
+/// A flagged item, allowed once and then talked about, with a proposal.
+async fn talked_about(kind: ItemKind) -> (Rig, String) {
+    let rig = Rig::new();
+    let id = match kind {
+        ItemKind::Component => rig.component("node", FLAGGED).id,
+        _ => rig.diagram(FLAGGED, ACTIVITY).id,
+    };
+    rig.ask(say("first"), answer("x")).await;
+    rig.allow(&rig.read().withheld[0]).unwrap();
+    let new =
+        json!({"type": "uml", "title": "PLANNED", "body": ACTIVITY.replace("Assess", "DRAFTED")});
+    let reply = json!({"reply": "REPLIED", "proposals": [{"new": new}]});
+    rig.ask(say("ASKED"), reply).await;
+    assert_eq!(rig.read().proposals.len(), 1);
+    rig.ask(say("next"), answer("INHERITED")).await;
+    assert!(rig.last_prompt().contains("REPLIED"));
+    (rig, id)
+}
+
+/// Whether anything from the turns of [`talked_about`] was sent last time.
+fn is_sent(rig: &Rig) -> bool {
+    let mut texts = vec![rig.last_prompt()];
+    texts.extend(files(rig.recorded("turn").last().unwrap()).into_values());
+    let said = ["ASKED", "REPLIED", "PLANNED", "DRAFTED", "INHERITED"];
+    texts.iter().any(|t| said.iter().any(|s| t.contains(s)))
+}
+
+#[tokio::test]
+async fn ts26_however_a_grant_ends_its_turns_are_not_sent_again() {
+    type End = fn(&mut Rig, &str);
+    let cases: [(&str, ItemKind, GrantEnd, End); 5] = [
+        ("revoked", ItemKind::Diagram, GrantEnd::Revoked, |rig, _| {
+            let grant = rig.read().grants[0].id.clone();
+            let caller = CredentialClass::OperatorSession;
+            rig.chat.revoke(&grant, caller).unwrap();
+        }),
+        (
+            "provider",
+            ItemKind::Diagram,
+            GrantEnd::Provider,
+            |rig, _| {
+                rig.machine
+                    .set("ANTHROPIC_BASE_URL", "https://proxy.example");
+                rig.restart();
+            },
+        ),
+        (
+            "diagram",
+            ItemKind::Diagram,
+            GrantEnd::Changed,
+            |rig, id| {
+                let d = rig.chat.diagrams.get(id).unwrap();
+                rig.edit(&d, &format!("{ACTIVITY}  a2 --> a1\n"));
+            },
+        ),
+        (
+            "component",
+            ItemKind::Component,
+            GrantEnd::Changed,
+            |rig, id| {
+                let c = rig.chat.library.get(id).unwrap();
+                let mut fields = c.fields.clone();
+                fields.properties.insert("os".into(), "Windows".into());
+                let revision = c.revision();
+                rig.chat
+                    .library
+                    .update(id, &revision, fields, true)
+                    .unwrap();
+            },
+        ),
+        (
+            "deleted",
+            ItemKind::Diagram,
+            GrantEnd::Changed,
+            |rig, id| {
+                let d = rig.chat.diagrams.get(id).unwrap();
+                rig.chat.diagrams.delete(id, &d.revision()).unwrap();
+            },
+        ),
+    ];
+    for (name, kind, why, end) in cases {
+        let (mut rig, id) = talked_about(kind).await;
+        end(&mut rig, &id);
+        rig.ask(say("after"), answer("y")).await;
+        assert!(!is_sent(&rig), "{name}");
+        let read = rig.read();
+        assert_eq!(read.grants[0].ended_why, Some(why), "{name}");
+        assert!(read.messages.iter().any(|m| m.text == "REPLIED"), "{name}");
+        assert_eq!(read.proposals.len(), 1, "{name}: still shown");
+    }
+}
+
+#[tokio::test]
+async fn ts26_a_change_after_the_message_is_accepted_counts() {
+    let (rig, id) = talked_about(ItemKind::Diagram).await;
+    let ready = rig.chat.host.ready().await.unwrap();
+    let caller = CredentialClass::OperatorSession;
+    let accepted = rig.chat.accept(say("after"), ready, caller).unwrap();
+    let d = rig.chat.diagrams.get(&id).unwrap();
+    rig.edit(&d, &format!("{ACTIVITY}  a2 --> a1\n"));
+    let prompt = rig.chat.prepare(&accepted).unwrap().prompt;
+    assert!(!prompt.contains("REPLIED"));
+    assert_eq!(rig.read().grants[0].ended_why, Some(GrantEnd::Changed));
 }
 
 #[tokio::test]

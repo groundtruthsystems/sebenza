@@ -83,7 +83,7 @@ Copied from the approved requirements, which are not committed.
 | UC-05a | Operator | No component matches | 1'. Helper says so; no link is written | AC-13 |
 | UC-05b | Operator | The helper picks a component that was not attached to the message | 2'. It needs its own approval, showing its name | AC-16 |
 | UC-06 | Operator | A diagram, component or message is flagged as sensitive | 1. Panel lists withheld items 2. Operator allows one 3. Next turn includes it. Only a flagged message or selected diagram stops the turn; other items are just withheld | solution design "Provider disclosure" |
-| UC-06a | Operator | Revokes a grant, or the provider changes | 2'. The item, and messages that used it, are no longer sent | solution design "Provider disclosure" |
+| UC-06a | Operator | Revokes a grant, or the item or provider changes | 2'. The grant ends. The item, and everything from turns that used it, are no longer sent | solution design "Provider disclosure" |
 | UC-07 | Operator | Reloads the page | 1. Conversation, proposals and grants show again | AC-17 |
 | UC-07a | Operator | Clears the conversation | 1'. Messages, proposals and grants are deleted | solution design "Diagram chat API" |
 | UC-08 | Operator | A turn fails, times out or is interrupted | 1. The error shows in the chat 2. Another message can be sent | AC-18 |

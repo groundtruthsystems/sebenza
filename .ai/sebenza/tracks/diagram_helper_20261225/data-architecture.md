@@ -88,7 +88,7 @@ flowchart LR
 - Apply, Ignore and Clear hold the conversation lock; a turn holds `turn.lock`. An `applying` state or turn marker found with its lock free was abandoned and is settled.
 - A grant's revision is the diagram's or component's own revision, or the SHA-256 of a message. `bodyHash` is the SHA-256 of the proposed body, with line ends already LF, as saving makes them.
 - The provider is the agent name plus the service address the CLI will use (Bedrock and region, Vertex, or the API host from the existing `provider_endpoint`). Model, CLI version and any credentials in the address are not part of it.
-- A past message is sent only if it went to the current provider or was never sent, none of its grants was revoked (other endings do not count; revoking one covers every earlier grant for that item), and its text passes the scan or has a live grant.
+- A past message is sent only if it went to the current provider or was never sent, every grant its turn used is still live (however a grant ends, that turn's messages, replies and proposals are never sent again; the chat still shows them), and its text passes the scan or has a live grant.
 
 ## Risks
 
