@@ -27,7 +27,7 @@
             "status": "resolved",
             "raised_at": "2026-12-29T03:58:47Z"
           },
-          "commit_sha": "467aa0e"
+          "commit_sha": "dacfd51"
         },
         {
           "id": "phase-1-task-2",
@@ -39,7 +39,7 @@
             "crates/common/src/services/diagram_space.rs",
             "crates/common/src/services/mod.rs"
           ],
-          "commit_sha": "140903d"
+          "commit_sha": "08a0c07"
         },
         {
           "id": "phase-1-task-3",
@@ -51,7 +51,7 @@
             "crates/common/src/adapters/review_log.rs",
             "crates/common/src/adapters/mod.rs"
           ],
-          "commit_sha": "9d6877e"
+          "commit_sha": "4de3127"
         },
         {
           "id": "phase-1-task-4",
@@ -61,17 +61,17 @@
           "test_scenarios": [
             "TS-03"
           ],
-          "commit_sha": "9d6877e"
+          "commit_sha": "4de3127"
         },
         {
           "id": "phase-1-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: full suites, fmt, clippy and cargo audit.",
           "status": "done",
-          "commit_sha": "9d6877e"
+          "commit_sha": "4de3127"
         }
       ],
-      "checkpoint_sha": "9d6877e"
+      "checkpoint_sha": "4de3127"
     },
     {
       "id": "phase-2",
@@ -95,7 +95,7 @@
             "crates/common/src/adapters/mod.rs",
             "crates/common/Cargo.toml"
           ],
-          "commit_sha": "d8ae75f"
+          "commit_sha": "f083cab"
         },
         {
           "id": "phase-2-task-2",
@@ -112,7 +112,7 @@
           "depends_on": [
             "phase-2-task-1"
           ],
-          "commit_sha": "3c1f2be"
+          "commit_sha": "7469b06"
         },
         {
           "id": "phase-2-task-3",
@@ -130,7 +130,7 @@
           "depends_on": [
             "phase-2-task-1"
           ],
-          "commit_sha": "94af568"
+          "commit_sha": "56f0a74"
         },
         {
           "id": "phase-2-task-4",
@@ -146,7 +146,7 @@
             "phase-2-task-1",
             "phase-1-task-3"
           ],
-          "commit_sha": "748b725"
+          "commit_sha": "6fcd62f"
         },
         {
           "id": "phase-2-task-5",
@@ -162,17 +162,17 @@
             "TS-49",
             "TS-69"
           ],
-          "commit_sha": "748b725"
+          "commit_sha": "6fcd62f"
         },
         {
           "id": "phase-2-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: unit tests and coverage of the new modules.",
           "status": "done",
-          "commit_sha": "748b725"
+          "commit_sha": "6fcd62f"
         }
       ],
-      "checkpoint_sha": "748b725"
+      "checkpoint_sha": "6fcd62f"
     },
     {
       "id": "phase-3",
@@ -196,7 +196,7 @@
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs"
           ],
-          "commit_sha": "9677ce9"
+          "commit_sha": "55329ad"
         },
         {
           "id": "phase-3-task-2",
@@ -217,7 +217,7 @@
           "depends_on": [
             "phase-3-task-1"
           ],
-          "commit_sha": "3d5917a"
+          "commit_sha": "69fe506"
         },
         {
           "id": "phase-3-task-3",
@@ -235,7 +235,7 @@
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs"
           ],
-          "commit_sha": "406a4e9"
+          "commit_sha": "a1ffd88"
         },
         {
           "id": "phase-3-task-4",
@@ -256,7 +256,7 @@
           "depends_on": [
             "phase-3-task-3"
           ],
-          "commit_sha": "8325d25"
+          "commit_sha": "4c64e7f"
         },
         {
           "id": "phase-3-task-5",
@@ -293,17 +293,17 @@
             "TS-40",
             "TS-78"
           ],
-          "commit_sha": "411e47a"
+          "commit_sha": "5909fec"
         },
         {
           "id": "phase-3-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: service tests and coverage.",
           "status": "done",
-          "commit_sha": "411e47a"
+          "commit_sha": "5909fec"
         }
       ],
-      "checkpoint_sha": "411e47a"
+      "checkpoint_sha": "5909fec"
     },
     {
       "id": "phase-4",
@@ -327,7 +327,7 @@
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs"
           ],
-          "commit_sha": "fdd4d08"
+          "commit_sha": "373f555"
         },
         {
           "id": "phase-4-task-2",
@@ -348,7 +348,7 @@
           "depends_on": [
             "phase-4-task-1"
           ],
-          "commit_sha": "6524e66"
+          "commit_sha": "5800c91"
         },
         {
           "id": "phase-4-task-3",
@@ -366,7 +366,7 @@
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs"
           ],
-          "commit_sha": "72bbe97"
+          "commit_sha": "70edf77"
         },
         {
           "id": "phase-4-task-4",
@@ -387,7 +387,7 @@
           "depends_on": [
             "phase-4-task-3"
           ],
-          "commit_sha": "26e3550"
+          "commit_sha": "cc8f2a0"
         },
         {
           "id": "phase-4-task-5",
@@ -428,17 +428,17 @@
             "TS-81",
             "TS-84"
           ],
-          "commit_sha": "ca61542"
+          "commit_sha": "50dcc2f"
         },
         {
           "id": "phase-4-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: all of the solution design's required tests pass against the fake.",
           "status": "done",
-          "commit_sha": "ca61542"
+          "commit_sha": "50dcc2f"
         }
       ],
-      "checkpoint_sha": "ca61542"
+      "checkpoint_sha": "50dcc2f"
     },
     {
       "id": "phase-5",
@@ -459,7 +459,7 @@
             "Cargo.toml",
             "Cargo.lock"
           ],
-          "commit_sha": "09eeb01"
+          "commit_sha": "fdd6e2f"
         },
         {
           "id": "phase-5-task-2",
@@ -478,7 +478,7 @@
             "phase-5-task-1",
             "phase-4-task-5"
           ],
-          "commit_sha": "b7ec0b8"
+          "commit_sha": "3619963"
         },
         {
           "id": "phase-5-task-3",
@@ -500,17 +500,17 @@
             "TS-67",
             "TS-68"
           ],
-          "commit_sha": "b7ec0b8"
+          "commit_sha": "3619963"
         },
         {
           "id": "phase-5-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: adapter tests, coverage of gcs_store.rs and cargo audit.",
           "status": "done",
-          "commit_sha": "b7ec0b8"
+          "commit_sha": "3619963"
         }
       ],
-      "checkpoint_sha": "b7ec0b8"
+      "checkpoint_sha": "3619963"
     },
     {
       "id": "phase-6",
@@ -539,7 +539,7 @@
             "frontend/src/lib/api.ts",
             "frontend/src/lib/api.test.ts"
           ],
-          "commit_sha": "5cc0a6d"
+          "commit_sha": "e006965"
         },
         {
           "id": "phase-6-task-2",
@@ -565,7 +565,7 @@
           "depends_on": [
             "phase-6-task-1"
           ],
-          "commit_sha": "affc78c"
+          "commit_sha": "d03251c"
         },
         {
           "id": "phase-6-task-3",
@@ -594,7 +594,7 @@
           "depends_on": [
             "phase-6-task-2"
           ],
-          "commit_sha": "88b029d"
+          "commit_sha": "8a955f3"
         },
         {
           "id": "phase-6-task-4",
@@ -643,17 +643,17 @@
             "TS-82",
             "TS-83"
           ],
-          "commit_sha": "88b029d"
+          "commit_sha": "8a955f3"
         },
         {
           "id": "phase-6-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: server and contract tests, with local diagram routes unchanged.",
           "status": "done",
-          "commit_sha": "88b029d"
+          "commit_sha": "8a955f3"
         }
       ],
-      "checkpoint_sha": "88b029d"
+      "checkpoint_sha": "8a955f3"
     },
     {
       "id": "phase-7",
@@ -675,7 +675,7 @@
             "crates/sebenza-cli/src/completions.rs",
             "crates/sebenza-cli/src/http.rs"
           ],
-          "commit_sha": "995f633"
+          "commit_sha": "06ae692"
         },
         {
           "id": "phase-7-task-2",
@@ -694,7 +694,7 @@
           "depends_on": [
             "phase-7-task-1"
           ],
-          "commit_sha": "9b823dd"
+          "commit_sha": "5e28d12"
         },
         {
           "id": "phase-7-task-3",
@@ -735,17 +735,17 @@
             "TS-79",
             "TS-83"
           ],
-          "commit_sha": "8572540"
+          "commit_sha": "a8be5cd"
         },
         {
           "id": "phase-7-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: CLI tests and command help.",
           "status": "done",
-          "commit_sha": "8572540"
+          "commit_sha": "a8be5cd"
         }
       ],
-      "checkpoint_sha": "8572540"
+      "checkpoint_sha": "a8be5cd"
     },
     {
       "id": "phase-8",
@@ -768,7 +768,7 @@
             "frontend/src/app.css",
             "frontend/src/main.tsx"
           ],
-          "commit_sha": "2eb22fd"
+          "commit_sha": "9299faa"
         },
         {
           "id": "phase-8-task-2",
@@ -788,7 +788,7 @@
           "depends_on": [
             "phase-8-task-1"
           ],
-          "commit_sha": "a1e3286"
+          "commit_sha": "fff2cad"
         },
         {
           "id": "phase-8-task-3",
@@ -805,7 +805,7 @@
             "frontend/src/app.css",
             "frontend/src/main.tsx"
           ],
-          "commit_sha": "d8e59e1"
+          "commit_sha": "a7f41c1"
         },
         {
           "id": "phase-8-task-4",
@@ -825,7 +825,7 @@
           "depends_on": [
             "phase-8-task-3"
           ],
-          "commit_sha": "a1e3286"
+          "commit_sha": "fff2cad"
         },
         {
           "id": "phase-8-task-5",
@@ -866,17 +866,17 @@
             "TS-79",
             "TS-83"
           ],
-          "commit_sha": "a1e3286"
+          "commit_sha": "fff2cad"
         },
         {
           "id": "phase-8-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: web tests and tsc, with a local-diagram page check left to the final phase.",
           "status": "done",
-          "commit_sha": "a1e3286"
+          "commit_sha": "fff2cad"
         }
       ],
-      "checkpoint_sha": "a1e3286"
+      "checkpoint_sha": "fff2cad"
     },
     {
       "id": "phase-9",
@@ -895,7 +895,7 @@
             ".ai/sebenza.example.yaml",
             "CHANGE_LOG.md"
           ],
-          "commit_sha": "1973605"
+          "commit_sha": "5facd12"
         },
         {
           "id": "phase-9-task-2",
@@ -912,7 +912,7 @@
             "crates/sebenza-server/src/remote_diagram_gcs_test.rs",
             "crates/sebenza-server/src/main.rs"
           ],
-          "commit_sha": "6eb6149"
+          "commit_sha": "d244e07"
         },
         {
           "id": "phase-9-task-3",
@@ -937,17 +937,17 @@
             "status": "resolved",
             "raised_at": "2026-12-29T05:13:14Z"
           },
-          "commit_sha": "c970bad"
+          "commit_sha": "1115754"
         },
         {
           "id": "phase-9-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: documentation review and build results.",
           "status": "done",
-          "commit_sha": "eda5e3a"
+          "commit_sha": "ea9aecb"
         }
       ],
-      "checkpoint_sha": "eda5e3a"
+      "checkpoint_sha": "ea9aecb"
     },
     {
       "id": "phase-10",
@@ -1054,7 +1054,7 @@
             "TS-83",
             "TS-84"
           ],
-          "commit_sha": "02dbec3"
+          "commit_sha": "87f27ff"
         },
         {
           "id": "phase-10-task-2",
@@ -1069,7 +1069,7 @@
             "docs/remote-diagrams.md",
             "README.md"
           ],
-          "commit_sha": "eda5e3a"
+          "commit_sha": "ea9aecb"
         },
         {
           "id": "phase-10-task-3",
@@ -1081,10 +1081,10 @@
             "status": "open",
             "raised_at": "2026-12-29T18:39:24Z"
           },
-          "commit_sha": "eda5e3a"
+          "commit_sha": "ea9aecb"
         }
       ],
-      "checkpoint_sha": "eda5e3a"
+      "checkpoint_sha": "ea9aecb"
     }
   ]
 }
