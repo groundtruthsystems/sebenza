@@ -202,7 +202,7 @@
           "id": "phase-3-task-2",
           "name": "Implement the privacy gate, reading and creating",
           "description": "Implement the only path to the port, with listing, summary cache, opening, creating and copying.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -216,13 +216,14 @@
           ],
           "depends_on": [
             "phase-3-task-1"
-          ]
+          ],
+          "commit_sha": "3d5917a"
         },
         {
           "id": "phase-3-task-3",
           "name": "Write tests for locks and conditional writes",
           "description": "Write failing tests for lock, release, save and delete, including stale tokens and every paused race.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
