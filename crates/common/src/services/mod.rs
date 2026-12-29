@@ -10,6 +10,7 @@ pub mod codex_conversation_service;
 pub mod config_view;
 pub mod content_scan;
 pub mod conversation_router;
+pub mod diagram_checks;
 pub mod diagram_library;
 pub mod diagram_space;
 pub mod grok_conversation_service;
