@@ -223,7 +223,7 @@
           "id": "phase-3-task-3",
           "name": "Write tests for locks and conditional writes",
           "description": "Write failing tests for lock, release, save and delete, including stale tokens and every paused race.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -234,13 +234,14 @@
             "crates/common/src/adapters/remote_object_store.rs",
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs"
-          ]
+          ],
+          "commit_sha": "406a4e9"
         },
         {
           "id": "phase-3-task-4",
           "name": "Implement locks and conditional writes",
           "description": "Implement lock, release, save and delete with the documented check order, evidence and single rerun.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
