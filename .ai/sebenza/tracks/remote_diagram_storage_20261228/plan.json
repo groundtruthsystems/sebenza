@@ -177,7 +177,7 @@
     {
       "id": "phase-3",
       "name": "Remote service: reading, saving and locking",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -262,7 +262,7 @@
           "id": "phase-3-task-5",
           "name": "Execute the reading, saving and locking scenarios",
           "description": "Run the service scenarios for reading, creating, locking, saving and deleting.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -292,27 +292,30 @@
             "TS-35",
             "TS-40",
             "TS-78"
-          ]
+          ],
+          "commit_sha": "411e47a"
         },
         {
           "id": "phase-3-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: service tests and coverage.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "411e47a"
         }
-      ]
+      ],
+      "checkpoint_sha": "411e47a"
     },
     {
       "id": "phase-4",
       "name": "Remote service: lost responses and force unlock",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-4-task-1",
           "name": "Write tests for lost responses",
           "description": "Write failing tests for writes lost before or after applying and applied late, including UC-08a's delete race.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
