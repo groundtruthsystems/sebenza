@@ -66,12 +66,12 @@
         {
           "id": "phase-6",
           "name": "Daemon routes, guard, audit and contract",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "phase-7",
           "name": "CLI flows",
-          "status": "backlog"
+          "status": "doing"
         },
         {
           "id": "phase-8",
@@ -91,8 +91,8 @@
       ],
       "progress": {
         "total_tasks": 49,
-        "completed_tasks": 30,
-        "percentage": 61
+        "completed_tasks": 32,
+        "percentage": 65
       },
       "request": {
         "request_id": "01MAZXPTW17YQ1K35ZVSCKP77N",
@@ -101,7 +101,7 @@
       },
       "spec_path": "./tracks/remote_diagram_storage_20261228/spec.md",
       "plan_path": "./tracks/remote_diagram_storage_20261228/plan.json",
-      "current_phase_id": "phase-6"
+      "current_phase_id": "phase-7"
     }
   ]
 }

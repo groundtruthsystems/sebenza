@@ -515,7 +515,7 @@
     {
       "id": "phase-6",
       "name": "Daemon routes, guard, audit and contract",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -600,7 +600,7 @@
           "id": "phase-6-task-4",
           "name": "Execute the route and contract scenarios",
           "description": "Run the server and contract scenarios, including secrets, guards, bucket changes and slow GCS.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/remote_diagram_routes.rs",
             "crates/sebenza-server/src/remote_diagram_e2e_tests.rs",
@@ -642,27 +642,30 @@
             "TS-79",
             "TS-82",
             "TS-83"
-          ]
+          ],
+          "commit_sha": "88b029d"
         },
         {
           "id": "phase-6-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: server and contract tests, with local diagram routes unchanged.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "88b029d"
         }
-      ]
+      ],
+      "checkpoint_sha": "88b029d"
     },
     {
       "id": "phase-7",
       "name": "CLI flows",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-7-task-1",
           "name": "Write tests for the CLI flows",
           "description": "Write failing tests against a scripted daemon for --remote, status, lock, put, unlock, force-unlock, copy and the token file.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-cli/src/diagrams.rs",
             "crates/sebenza-cli/src/diagrams/",
