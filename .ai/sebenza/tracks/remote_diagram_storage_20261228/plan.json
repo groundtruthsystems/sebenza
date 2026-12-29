@@ -888,19 +888,20 @@
           "id": "phase-9-task-1",
           "name": "Write the setup guide",
           "description": "Write the bucket duties, permissions, soft delete, dedicated identity, proxy and recovery guidance, and link it from the README.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "docs/remote-diagrams.md",
             "README.md",
             ".ai/sebenza.example.yaml",
             "CHANGE_LOG.md"
-          ]
+          ],
+          "commit_sha": "1973605"
         },
         {
           "id": "phase-9-task-2",
           "name": "Add the ignored two-machine test",
           "description": "Add an ignored GCS test that runs only with an explicitly supplied bucket.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-server/src/adapters/gcs_store.rs",
             "crates/sebenza-server/src/adapters/gcs_store/",
