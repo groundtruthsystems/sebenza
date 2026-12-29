@@ -594,6 +594,11 @@ async fn ts55_a_token_file_that_is_a_symlink_or_damaged_is_not_used() {
     assert_eq!(d.requests().len(), sent, "nothing was sent");
 }
 
+#[tokio::test]
+async fn a_command_that_makes_no_sense_exits_non_zero() {
+    assert_eq!(super::run(&["lock".to_string()], 1).await, 1);
+}
+
 #[test]
 fn an_age_is_readable() {
     let now = "2026-12-28T12:00:00Z".parse().unwrap();

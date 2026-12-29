@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
@@ -28,7 +29,9 @@ pub struct ScriptedDaemon {
 
 impl ScriptedDaemon {
     pub async fn start(name: &str) -> Self {
-        let folder = format!("sebenza-cli-remote-{}-{name}", std::process::id());
+        static SEQ: AtomicU16 = AtomicU16::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let folder = format!("sebenza-cli-remote-{}-{n}-{name}", std::process::id());
         let dir = std::env::temp_dir().join(folder);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -36,7 +39,7 @@ impl ScriptedDaemon {
             script: Mutex::default(),
             requests: Mutex::default(),
         });
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = listen().await;
         let port = listener.local_addr().unwrap().port();
         let state = shared.clone();
         tokio::spawn(async move {
@@ -71,6 +74,19 @@ impl ScriptedDaemon {
             .filter(|r| r.method != "GET")
             .map(|r| call_of(&r))
             .collect()
+    }
+}
+
+/// Listen below the ports the system hands out: another test expects one it
+/// was given and closed to stay unused.
+async fn listen() -> TcpListener {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let start = (std::process::id() % 10_000) as u16;
+    loop {
+        let offset = start.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed));
+        if let Ok(listener) = TcpListener::bind(("127.0.0.1", 20_000 + offset % 10_000)).await {
+            return listener;
+        }
     }
 }
 
