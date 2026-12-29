@@ -774,7 +774,7 @@
           "id": "phase-8-task-2",
           "name": "Implement listing, viewing and locking",
           "description": "Implement the switch, lock display and read-only editors by passing a local or remote save target.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/",
@@ -793,7 +793,7 @@
           "id": "phase-8-task-3",
           "name": "Write tests for saving, copying and recovery",
           "description": "Write failing tests for kept edits, push after delete, unknown outcomes, copying, deleting and resuming a lock.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/",
@@ -803,7 +803,8 @@
             "frontend/src/lib/api-contract/",
             "frontend/src/app.css",
             "frontend/src/main.tsx"
-          ]
+          ],
+          "commit_sha": "d8e59e1"
         },
         {
           "id": "phase-8-task-4",
