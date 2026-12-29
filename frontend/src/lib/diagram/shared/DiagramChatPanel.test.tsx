@@ -127,6 +127,77 @@ describe("sending", () => {
     await waitFor(() => expect(panel().getByLabelText("Message")).toHaveValue(""));
   });
 
+  /** Answer `/messages` only once released. */
+  const holdMessages = () => {
+    const answer = globalThis.fetch;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    globalThis.fetch = async (...args) => {
+      if (String(args[0]).endsWith("/messages")) await held;
+      return answer(...args);
+    };
+    return { release, restore: () => void (globalThis.fetch = answer) };
+  };
+  const ofMessage = { kind: "message" as const, id: null, title: "Your message", revision: "a".repeat(64), provider: PROVIDER };
+  const notSent = () => panel().queryByRole("region", { name: "Not sent" });
+  const refuses = (items: unknown[]) => (c: Call) =>
+    c.url.endsWith("/messages") ? refused(409, "needs_grant", { items }) : undefined;
+
+  it("offers a message's permission only while that text is there", async () => {
+    const { user } = await open([shared()], {}, refuses([ofMessage]));
+    await write(user, "MRN one");
+    await send(user);
+    expect(await panel().findByRole("button", { name: "Allow sending" })).toBeInTheDocument();
+    await write(user, "!");
+    expect(notSent()).toBeNull();
+    expect(panel().queryByRole("alert")).toBeNull();
+    await user.type(panel().getByLabelText("Message"), "{Backspace}");
+    expect(notSent()).not.toBeNull();
+  });
+
+  it("offers a diagram's permission only while it is chosen", async () => {
+    const [one, two] = [shared(), shared({ title: "Returns" })];
+    const item = { kind: "diagram" as const, id: one.id, title: one.title, revision: "r1", provider: PROVIDER };
+    const { user } = await open([one, two], {}, refuses([item]));
+    await choose(user, "Dispatch");
+    await write(user, "Look");
+    await send(user);
+    await waitFor(() => expect(notSent()).not.toBeNull());
+    await write(user, " again");
+    expect(notSent()).not.toBeNull();
+    await choose(user, "Returns");
+    expect(notSent()).toBeNull();
+  });
+
+  it("does not offer a late refusal for text that was replaced", async () => {
+    const { user, sent } = await open([shared()], {}, refuses([ofMessage]));
+    await write(user, "MRN one");
+    const held = holdMessages();
+    await send(user);
+    await user.clear(panel().getByLabelText("Message"));
+    await write(user, "Something else");
+    held.release();
+    await waitFor(() => expect(sent("/messages")).toHaveLength(1));
+    await waitFor(() => expect(panel().getByRole("button", { name: "Send" })).toBeEnabled());
+    expect(notSent()).toBeNull();
+    expect(panel().getByLabelText("Message")).toHaveValue("Something else");
+    held.restore();
+  });
+
+  it("keeps what was typed while the message before it was sent", async () => {
+    const { user, sent } = await open([shared()]);
+    await write(user, "First");
+    const held = holdMessages();
+    await send(user);
+    await user.clear(panel().getByLabelText("Message"));
+    await write(user, "Second");
+    held.release();
+    await waitFor(() => expect(sent("/messages")).toHaveLength(1));
+    await waitFor(() => expect(panel().getByRole("button", { name: "Send" })).toBeEnabled());
+    expect(panel().getByLabelText("Message")).toHaveValue("Second");
+    held.restore();
+  });
+
   it("waits for the running turn, then shows the answer", async () => {
     const turn = { messageId: "m0", startedAt: "2026-12-25T00:00:00.000Z", isWaiting: true };
     const { chat, user } = await open([shared()], { turn });

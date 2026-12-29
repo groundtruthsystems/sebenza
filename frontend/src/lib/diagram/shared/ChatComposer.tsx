@@ -35,7 +35,8 @@ export default function ChatComposer({
   const [targets, setTargets] = useState<string[]>([]);
   const [components, setComponents] = useState<string[]>([]);
   const [allowed, setAllowed] = useState("");
-  const [needed, setNeeded] = useState<WithheldItem[]>([]);
+  /** What the last refusal asked to be allowed, and the message it was for. */
+  const [refusal, setRefusal] = useState<{ sent: ChatMessageInput; items: WithheldItem[] } | null>(null);
   const call = useChatCall();
 
   const known = library?.entries ?? [];
@@ -46,15 +47,22 @@ export default function ChatComposer({
   const allowChanges = picked.some((d) => d.id === allowed) ? allowed : undefined;
   const canSend = !blocked && !call.busy && text.trim() !== "";
 
+  // A permission is offered only for what would be sent now.
+  const needed = (refusal?.items ?? []).filter((i) =>
+    i.kind === "message" ? refusal?.sent.text === text : refusal?.sent.selectedId === selected?.id,
+  );
+  const isOutdated = !!refusal && refusal.items.length > 0 && needed.length === 0;
+
   const send = async () => {
-    setNeeded([]);
+    setRefusal(null);
     const input: ChatMessageInput = { text, selectedId: selected?.id, targetIds, componentIds, allowChanges };
     const sent = await call.run(
       () => sendDiagramChatMessage(input),
-      (err) => err instanceof DiagramChatRefused && setNeeded(err.refusal.items ?? []),
+      (err) => err instanceof DiagramChatRefused && setRefusal({ sent: input, items: err.refusal.items ?? [] }),
     );
     if (!sent) return;
-    setText("");
+    // What was typed since is another message.
+    setText((now) => (now === input.text ? "" : now));
     // Agreed to for one message only.
     setAllowed("");
     onsent();
@@ -110,12 +118,12 @@ export default function ChatComposer({
         onChange={(e) => setText(e.currentTarget.value)}
         onKeyDown={onKeyDown}
       />
-      <FailureNotice failure={call.failure} />
+      <FailureNotice failure={isOutdated ? null : call.failure} />
       <WithheldItems
         items={needed}
         onallowed={(item) => {
           call.clear();
-          setNeeded((all) => all.filter((i) => i !== item));
+          setRefusal((r) => r && { ...r, items: r.items.filter((i) => i !== item) });
         }}
       />
       <div className="flex items-center gap-2">
