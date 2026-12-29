@@ -80,6 +80,15 @@ agents:
 #   turnCap: 40              # turns per session before it is re-seeded from the item (1-1000)
 #   binary: claude           # optional path to the CLI; default is `claude` on PATH
 
+# Remote diagrams are machine-wide too: set them ONLY in ~/.ai/sebenza.yaml.
+# With no `remoteDiagrams:` block they are off and nothing contacts Google.
+# The bucket must enforce public access prevention. Do not put PHI in it.
+# Setup and the administrator's duties: docs/remote-diagrams.md.
+# remoteDiagrams:
+#   bucket: your-team-diagrams   # the name only, without gs://
+#   prefix: team-a               # optional folder in the bucket
+#   displayName: Ada             # optional; others see it while you hold a lock
+
 # Auto-generated service ports that are injected into pane processes,
 # lifecycle hooks, and runtime env files.
 services:

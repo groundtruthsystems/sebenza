@@ -428,6 +428,10 @@ sebenza-cli diagrams delete <id> --expected-revision <revision>
   copy, so include that folder in your backups. A file that cannot be used is listed with the
   reason and left as it is.
 
+A team can also share diagrams across machines through a private Google Cloud Storage bucket,
+where one person at a time edits each diagram. It is off until you name a bucket: see
+[Remote diagrams](docs/remote-diagrams.md).
+
 ### Diagram library
 
 Swimlanes, nodes, devices and other UML elements you reuse can be saved once as **library
