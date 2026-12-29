@@ -665,7 +665,7 @@
           "id": "phase-7-task-1",
           "name": "Write tests for the CLI flows",
           "description": "Write failing tests against a scripted daemon for --remote, status, lock, put, unlock, force-unlock, copy and the token file.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/diagrams.rs",
             "crates/sebenza-cli/src/diagrams/",
@@ -674,13 +674,14 @@
             "crates/sebenza-cli/src/main.rs",
             "crates/sebenza-cli/src/completions.rs",
             "crates/sebenza-cli/src/http.rs"
-          ]
+          ],
+          "commit_sha": "995f633"
         },
         {
           "id": "phase-7-task-2",
           "name": "Implement the CLI flows",
           "description": "Implement the remote commands, owner-only token file, push after delete and safe output.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-cli/src/diagrams.rs",
             "crates/sebenza-cli/src/diagrams/",
