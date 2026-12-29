@@ -757,7 +757,7 @@
           "id": "phase-8-task-1",
           "name": "Write tests for listing, viewing and locking",
           "description": "Write failing tests for the Local/Remote switch, lock state, read-only editors, lock, release and force unlock.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/",
@@ -767,7 +767,8 @@
             "frontend/src/lib/api-contract/",
             "frontend/src/app.css",
             "frontend/src/main.tsx"
-          ]
+          ],
+          "commit_sha": "2eb22fd"
         },
         {
           "id": "phase-8-task-2",
@@ -792,7 +793,7 @@
           "id": "phase-8-task-3",
           "name": "Write tests for saving, copying and recovery",
           "description": "Write failing tests for kept edits, push after delete, unknown outcomes, copying, deleting and resuming a lock.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/",
