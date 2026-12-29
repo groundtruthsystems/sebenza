@@ -3,7 +3,7 @@
 
 use super::error::RemoteError;
 use super::gate::OpenBucket;
-use super::{LockStatus, RemoteDiagramService, content_of, usable};
+use super::{Loaded, LockStatus, RemoteDiagramService, content_of, usable};
 use crate::adapters::diagram_space_store::DiagramSummary;
 use crate::adapters::json_dir_store::Unreadable;
 use crate::adapters::remote_object_store::ObjectInfo;
@@ -90,48 +90,44 @@ impl RemoteDiagramService {
             truncated: found.truncated,
         };
         for info in &found.objects {
-            self.add(&bucket, info, &mut listing)?;
+            let Some(id) = self.space.id_of(&info.name) else {
+                listing.unreadable.push(Unreadable {
+                    id: String::new(),
+                    reason: "has a name that is not a diagram id".into(),
+                });
+                continue;
+            };
+            match self.describe(&bucket, info, &id) {
+                Ok(entry) => listing.entries.push(entry),
+                Err(RemoteError::Unusable(reason)) => {
+                    listing.unreadable.push(Unreadable { id, reason });
+                }
+                // Deleted since it was listed.
+                Err(RemoteError::NotFound) => {}
+                Err(e) => return Err(e),
+            }
         }
         Ok(listing)
     }
 
-    fn add(
+    /// The summary of a listed object. One that was replaced since it was
+    /// listed is described as it is now.
+    fn describe(
         &self,
         bucket: &OpenBucket<'_>,
         info: &ObjectInfo,
-        listing: &mut RemoteListing,
-    ) -> Result<(), RemoteError> {
-        let Some(id) = self.space.id_of(&info.name) else {
-            listing.unreadable.push(Unreadable {
-                id: String::new(),
-                reason: "has a name that is not a diagram id".into(),
-            });
-            return Ok(());
-        };
-        let described = match usable(info) {
-            Ok(lock) => self.summaries.get(info).map(|seen| (seen, lock)),
-            Err(reason) => return Ok(listing.unreadable.push(Unreadable { id, reason })),
-        };
-        // Replaced since it was listed: describe it as it is now.
-        let described = match described {
-            Some(described) => described,
-            None => match self.load(bucket, &id) {
-                Ok(loaded) => (
-                    Ok(loaded.diagram.into()),
-                    LockStatus::of(&loaded.info.metadata, loaded.info.version),
-                ),
-                Err(RemoteError::NotFound) => return Ok(()),
-                Err(RemoteError::Unusable(reason)) => {
-                    return Ok(listing.unreadable.push(Unreadable { id, reason }));
-                }
-                Err(e) => return Err(e),
-            },
-        };
-        match described {
-            (Ok(summary), lock) => listing.entries.push(RemoteSummary { summary, lock }),
-            (Err(reason), _) => listing.unreadable.push(Unreadable { id, reason }),
+        id: &str,
+    ) -> Result<RemoteSummary, RemoteError> {
+        let lock = usable(info).map_err(RemoteError::Unusable)?;
+        if let Some(seen) = self.summaries.get(info) {
+            let summary = seen.map_err(RemoteError::Unusable)?;
+            return Ok(RemoteSummary { summary, lock });
         }
-        Ok(())
+        let Loaded { info, diagram } = self.load(bucket, id)?;
+        Ok(RemoteSummary {
+            summary: diagram.into(),
+            lock: LockStatus::of(&info.metadata, info.version),
+        })
     }
 
     /// Read the content of every usable object whose generation is new,
