@@ -32,6 +32,11 @@ export default function SharedDiagramsPage() {
   /** As `isUnsaved`, for what finishes later than it began. */
   const unsaved = useRef(false);
   const main = useRef<HTMLElement>(null);
+  const fullscreen = useRef(false);
+  useEffect(() => {
+    // The next editor starts at its usual size.
+    if (!editing) fullscreen.current = false;
+  }, [editing]);
   const [helper, setHelper] = useState<"unopened" | "open" | "hidden">("unopened");
   const projectBase = useProjectBase();
 
@@ -58,6 +63,7 @@ export default function SharedDiagramsPage() {
   };
   const target = {
     diagram: editing?.diagram,
+    fullscreen,
     onunsaved: (now: boolean) => {
       unsaved.current = now;
       setUnsaved(now);

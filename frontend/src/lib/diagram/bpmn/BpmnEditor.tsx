@@ -63,6 +63,8 @@ export interface BpmnCanvasEditorProps {
   saving: DiagramSave;
   check: CheckXml;
   onclose: () => void;
+  /** Whether it is full screen, for the editor that takes its place. */
+  fullscreen?: RefObject<boolean>;
 }
 
 const DIAGRAM_TYPE = "diagram";
@@ -259,7 +261,7 @@ export default function BpmnEditor({ onclose, ...target }: BpmnEditorProps) {
 }
 
 /** The BPMN canvas with its title, import and export. */
-export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose }: BpmnCanvasEditorProps) {
+export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose, fullscreen }: BpmnCanvasEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useModeler(host, start.xml);
   const [title, setTitle] = useState(start.title);
@@ -282,7 +284,7 @@ export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose }: 
     void canvas.load(xml, false);
   };
 
-  const screen = useCanvasFullscreen(() => refit(canvas.modeler.current, host.current));
+  const screen = useCanvasFullscreen(() => refit(canvas.modeler.current, host.current), fullscreen);
 
   return (
     <section

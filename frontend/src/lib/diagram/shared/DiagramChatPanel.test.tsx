@@ -493,6 +493,48 @@ describe("deciding (TS-20)", () => {
     await waitFor(() => expect(screen.getByLabelText("Diagram title")).toHaveValue("Dispatch two"));
   });
 
+  it.each([
+    { type: "uml" as const, body: UML_BODY },
+    { type: "diagram" as const, body: SAVED_PROCESS },
+  ])("shows a proposed $type change full screen before it is applied", async ({ type, body }) => {
+    const { sent, user } = await open([shared({ id: "d1", type, body })], chatWith(proposal({ type, body, parts: [part("a")] })));
+    await user.click(card().getByRole("checkbox"));
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+    const preview = () => card().getByRole("figure", { name: "Diagram: Dispatch (proposed)" });
+    expect(preview()).toHaveAttribute("data-fullscreen", "false");
+    await user.click(within(preview()).getByRole("button", { name: "Full screen" }));
+    expect(preview()).toHaveAttribute("data-fullscreen", "true");
+    expect(within(preview()).getByText("Dispatch (proposed)")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(preview()).toHaveAttribute("data-fullscreen", "false");
+    // Looking decides nothing, and forgets nothing.
+    expect(card().getByRole("checkbox")).toBeChecked();
+    expect(applyButton()).toBeEnabled();
+    expect(sent("/apply")).toHaveLength(0);
+  });
+
+  it("keeps the editor full screen when a proposal is applied, until it is closed", async () => {
+    const stored = shared({ id: "d1", type: "diagram", body: SAVED_PROCESS });
+    const { space, user } = await open([stored], chatWith(proposal({ type: "diagram", body: assessed, parts: [] })));
+    const editor = () => screen.getByRole("region", { name: /^Diagram editor/ });
+    await choose(user, "Dispatch");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByLabelText("Diagram title");
+    await user.click(within(editor()).getByRole("button", { name: "Full screen" }));
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+    space.change({ ...stored, title: "Dispatch two", body: assessed, revision: "r2" });
+    await user.click(applyButton());
+    await waitFor(() => expect(screen.getByLabelText("Diagram title")).toHaveValue("Dispatch two"));
+    expect(editor()).toHaveAttribute("data-fullscreen", "true");
+    await user.click(within(editor()).getByRole("button", { name: "Exit full screen" }));
+    expect(editor()).toHaveAttribute("data-fullscreen", "false");
+    await user.click(within(editor()).getByRole("button", { name: "Full screen" }));
+    await user.click(screen.getByRole("button", { name: "Close editor" }));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByLabelText("Diagram title");
+    expect(editor()).toHaveAttribute("data-fullscreen", "false");
+  });
+
   it("keeps an edit made while a proposal is being applied", async () => {
     const stored = shared({ id: "d1" });
     const { space, user } = await open([stored], chatWith(proposal({ parts: [] })));
