@@ -450,7 +450,7 @@
           "id": "phase-5-task-1",
           "name": "Write tests for the GCS adapter",
           "description": "Write failing tests with library stubs and a loopback server for requests sent, single sends, error classification and bounds.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/adapters/gcs_store.rs",
             "crates/sebenza-server/src/adapters/gcs_store/",
@@ -458,13 +458,14 @@
             "crates/sebenza-server/Cargo.toml",
             "Cargo.toml",
             "Cargo.lock"
-          ]
+          ],
+          "commit_sha": "09eeb01"
         },
         {
           "id": "phase-5-task-2",
           "name": "Implement the GCS adapter",
           "description": "Implement every port operation with both preconditions, no retries, time limits, bounded reads and client rebuild after an authentication error.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-server/src/adapters/gcs_store.rs",
             "crates/sebenza-server/src/adapters/gcs_store/",
