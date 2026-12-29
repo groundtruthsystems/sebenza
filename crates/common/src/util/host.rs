@@ -27,4 +27,10 @@ mod tests {
         assert!(!name.is_empty());
         assert_eq!(name.lines().count(), 1);
     }
+    #[test]
+    fn the_hostname_command_gives_a_one_line_name() {
+        let name = hostname_command().expect("the hostname command runs");
+        assert!(!name.trim().is_empty());
+        assert_eq!(name.lines().count(), 1);
+    }
 }
