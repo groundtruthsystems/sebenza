@@ -44,6 +44,7 @@ fn object(metadata: &Metadata) -> Object {
 
 /// A metadata call as the library was asked to make it.
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 enum Request {
     Bucket(GetBucketRequest),
     List(ListObjectsRequest),
@@ -53,6 +54,7 @@ enum Request {
 }
 
 /// The answer to one metadata call.
+#[allow(clippy::large_enum_variant)]
 enum Answer {
     Bucket(Bucket),
     Page(ListObjectsResponse),
