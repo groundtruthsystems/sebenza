@@ -333,7 +333,7 @@
           "id": "phase-4-task-2",
           "name": "Implement lost-response handling",
           "description": "Implement the re-read and evidence rules, never resending a write.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -347,13 +347,14 @@
           ],
           "depends_on": [
             "phase-4-task-1"
-          ]
+          ],
+          "commit_sha": "6524e66"
         },
         {
           "id": "phase-4-task-3",
           "name": "Write tests for force unlock and reconciliation",
           "description": "Write failing tests for force unlock, malformed locks, journal failure, restarts and every reconciliation outcome.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
