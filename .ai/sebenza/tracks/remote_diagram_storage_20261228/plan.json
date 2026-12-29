@@ -881,7 +881,7 @@
     {
       "id": "phase-9",
       "name": "Setup guide and build checks",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -918,7 +918,7 @@
           "id": "phase-9-task-3",
           "name": "Execute test scenarios TS-61 and TS-63",
           "description": "Check the guide against each duty, the audit, the dependency tree and Rust 1.89, asking the operator before pushing for the release build.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "docs/remote-diagrams.md",
             "README.md",
@@ -936,15 +936,18 @@
             "request_id": "01MB03F2342J2PXFQ2M394P0SK",
             "status": "resolved",
             "raised_at": "2026-12-29T05:13:14Z"
-          }
+          },
+          "commit_sha": "c970bad"
         },
         {
           "id": "phase-9-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: documentation review and build results.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "eda5e3a"
         }
-      ]
+      ],
+      "checkpoint_sha": "eda5e3a"
     },
     {
       "id": "phase-10",
