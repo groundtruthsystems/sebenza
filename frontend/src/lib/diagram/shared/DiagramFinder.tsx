@@ -12,6 +12,7 @@ export default function DiagramFinder({
   list,
   failure,
   chosen,
+  marks = {},
   onchoose,
   onretry,
 }: {
@@ -19,6 +20,8 @@ export default function DiagramFinder({
   list: SharedDiagrams | null;
   failure: Failure | null;
   chosen: string | null;
+  /** A line more for some diagrams, by id. */
+  marks?: Record<string, string>;
   onchoose: (id: string) => void;
   onretry: () => void;
 }) {
@@ -78,6 +81,7 @@ export default function DiagramFinder({
                 <span className="font-semibold break-words min-w-0">{d.title}</span>
               </span>
               {d.tags.length > 0 && <span className="block text-[11px] text-muted break-words">{d.tags.join(", ")}</span>}
+              {marks[d.id] && <span className="block text-[11px] text-warning break-words">{marks[d.id]}</span>}
             </button>
           </li>
         ))}
