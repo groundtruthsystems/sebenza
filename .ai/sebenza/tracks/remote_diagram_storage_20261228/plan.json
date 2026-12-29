@@ -241,7 +241,7 @@
           "id": "phase-3-task-4",
           "name": "Implement locks and conditional writes",
           "description": "Implement lock, release, save and delete with the documented check order, evidence and single rerun.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -255,13 +255,14 @@
           ],
           "depends_on": [
             "phase-3-task-3"
-          ]
+          ],
+          "commit_sha": "8325d25"
         },
         {
           "id": "phase-3-task-5",
           "name": "Execute the reading, saving and locking scenarios",
           "description": "Run the service scenarios for reading, creating, locking, saving and deleting.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
