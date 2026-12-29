@@ -681,7 +681,7 @@
           "id": "phase-7-task-2",
           "name": "Implement the CLI flows",
           "description": "Implement the remote commands, owner-only token file, push after delete and safe output.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/diagrams.rs",
             "crates/sebenza-cli/src/diagrams/",
@@ -693,13 +693,14 @@
           ],
           "depends_on": [
             "phase-7-task-1"
-          ]
+          ],
+          "commit_sha": "9b823dd"
         },
         {
           "id": "phase-7-task-3",
           "name": "Execute the CLI scenarios",
           "description": "Run the CLI side of the scenarios with CLI evidence.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-cli/src/diagrams.rs",
             "crates/sebenza-cli/src/diagrams/",
