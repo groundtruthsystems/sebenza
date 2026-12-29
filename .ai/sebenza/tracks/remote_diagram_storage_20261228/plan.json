@@ -750,7 +750,7 @@
     {
       "id": "phase-8",
       "name": "Web flows",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -811,7 +811,7 @@
           "id": "phase-8-task-4",
           "name": "Implement saving, copying and recovery",
           "description": "Implement remote save, copy, delete, kept edits and tab token storage.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/",
@@ -824,13 +824,14 @@
           ],
           "depends_on": [
             "phase-8-task-3"
-          ]
+          ],
+          "commit_sha": "a1e3286"
         },
         {
           "id": "phase-8-task-5",
           "name": "Execute the web scenarios",
           "description": "Run the web side of the scenarios with web evidence.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/",
@@ -864,27 +865,30 @@
             "TS-75",
             "TS-79",
             "TS-83"
-          ]
+          ],
+          "commit_sha": "a1e3286"
         },
         {
           "id": "phase-8-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: web tests and tsc, with a local-diagram page check left to the final phase.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "a1e3286"
         }
-      ]
+      ],
+      "checkpoint_sha": "a1e3286"
     },
     {
       "id": "phase-9",
       "name": "Setup guide and build checks",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-9-task-1",
           "name": "Write the setup guide",
           "description": "Write the bucket duties, permissions, soft delete, dedicated identity, proxy and recovery guidance, and link it from the README.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "docs/remote-diagrams.md",
             "README.md",
