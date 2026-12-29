@@ -614,12 +614,12 @@
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
           "status": "blocked",
-          "blocked_reason": "No accepted code review: the reviewer pane cannot reach the daemon to submit its verdict.",
+          "blocked_reason": "Waiting for the operator: blocking the helper on macOS needs a design change. The independent code review follows it.",
           "files": [],
           "request": {
-            "request_id": "01MAZD3AYKRYMPRP46BM9B6X6V",
-            "status": "resolved",
-            "raised_at": "2026-12-28T22:42:21Z"
+            "request_id": "01MAZV6WHSVJTJVFNXJJHT6406",
+            "status": "open",
+            "raised_at": "2026-12-29T02:48:58Z"
           }
         }
       ]

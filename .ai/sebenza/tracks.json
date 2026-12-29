@@ -151,7 +151,7 @@
       "current_phase_id": "phase-7",
       "request": {
         "request_id": "01MAZFR9EFZSV4QE7R22F6VGR7",
-        "status": "open",
+        "status": "resolved",
         "raised_at": "2026-12-28T23:28:45Z"
       }
     }
