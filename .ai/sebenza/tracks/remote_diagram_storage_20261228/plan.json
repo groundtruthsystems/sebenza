@@ -33,18 +33,19 @@
           "id": "phase-1-task-2",
           "name": "Extract the shared content checks",
           "description": "Move the local content checks into diagram_checks.rs with existing tests unmodified.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/diagram_checks.rs",
             "crates/common/src/services/diagram_space.rs",
             "crates/common/src/services/mod.rs"
-          ]
+          ],
+          "commit_sha": "140903d"
         },
         {
           "id": "phase-1-task-3",
           "name": "Extract the durable log helpers",
           "description": "Write tests for durable_log.rs, then move locked append, roll-back and torn-line repair out of review_log with its tests unmodified.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/adapters/durable_log.rs",
             "crates/common/src/adapters/review_log.rs",
