@@ -10,3 +10,25 @@ restarted. This copy was taken from the session that had read it.
 |---|---|---|---|
 | F-1 A grant can become usable again after a provider switch | phase-4-task-2 | crates/sebenza-server/src/services/diagram_chat/mod.rs:322,399-446 ends stale grants only when accepting a message. Grant an item on provider A, switch to B and grant an item there without sending a message, then return to A. The next accept sees A as current and silently reuses the original A grant. The same issue occurs when granting a changed revision and then restoring the old content. Reconcile and persist stale grants when granting, before the duplicate check, and test both round trips without an intervening turn in TS-26. | 9222e34 |
 | F-2 Crash recovery loses the sensitive confirmation in the Apply audit | phase-5-task-1 | crates/sebenza-server/src/services/diagram_chat/apply.rs:205-209,282-291,410-412 persists an empty confirmed list before saving and fills it only after Point::Saved. A crash at that point causes settle_apply to audit the recovered save with no confirmed kinds, contrary to TS-36. Persist the confirmed kinds from the exact fields being saved before writing, or reconstruct them using the same scanner on the verified saved diagram during recovery. Extend TS-19 with a confirmed sensitive save and assert the recovered audit kinds and single save. | f119e62 |
+
+## Changes since the first code review
+
+The operator approved the design at hash `ea3a7a0c2144501961b9c101b1a74184895ff9172fb830295e962b1573b9e5e8`.
+
+| Commit | Change |
+|---|---|
+| 9222e34, f119e62 | Fix findings F-1 and F-2 |
+| 8bd06c1 | When a grant ends for any reason, messages from turns that used it are not sent again |
+| 382d1ba | The helper says one fixed sentence about planted instructions |
+| f7c8e15 | More live tests: planted instructions in new places, and a small change to a large diagram |
+| da0f7b3, 3e598f0 | The open editor stays open on what was applied. Unsaved edits and names being typed block Apply; an edit begun while Apply runs is kept, and saving it offers "Load theirs" or "Keep mine" |
+| a50c381, d07f936, 2b0caae | The helper runs on Linux only |
+| 325f601, a2aeec1 | Clippy: one error in `sebenza-cli` (`parse_no_args`), two warnings in a test |
+
+The operator asked for these points to be checked in particular:
+
+1. The file-read confinement and the operating system refusal.
+2. The rule for ended grants (8bd06c1) and the injection fix (382d1ba).
+3. That nothing is saved until the operator applies a proposal, and the provider consent rules.
+4. The editor update: unsaved edits, a name still being typed, and the choice between "Load theirs" and "Keep mine".
+5. The clippy fix.
