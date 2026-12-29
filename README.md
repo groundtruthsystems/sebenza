@@ -433,9 +433,67 @@ sebenza-cli diagrams delete <id> --expected-revision <revision>
   copy, so include that folder in your backups. A file that cannot be used is listed with the
   reason and left as it is.
 
-A team can also share diagrams across machines through a private Google Cloud Storage bucket,
-where one person at a time edits each diagram. It is off until you name a bucket: see
-[Remote diagrams](docs/remote-diagrams.md).
+### Set up a Google Cloud bucket for shared diagrams
+
+A team can also share diagrams across machines through a private Google Cloud Storage (GCS)
+bucket, where one person at a time edits each diagram. It is off until you name a bucket.
+Sebenza never creates a bucket or changes its settings, so an administrator does steps 1 and 2.
+Everyone on the team does steps 3 to 5 on their own machine. All steps need the
+[gcloud CLI](https://cloud.google.com/sdk/docs/install).
+
+> Remote diagrams have not been tried against a real bucket yet. Start with a bucket made for
+> testing, and run the [two-machine check](docs/remote-diagrams.md#two-machine-check) before your
+> team relies on it. **Keep patient data (PHI) and secrets out of the bucket.**
+
+**1. Create a private bucket**, used for nothing else. Sebenza refuses a bucket that does not
+enforce public access prevention itself. Soft delete lets you restore a deleted diagram.
+
+```bash
+gcloud storage buckets create gs://YOUR_BUCKET --project=YOUR_PROJECT --location=YOUR_LOCATION \
+  --public-access-prevention --uniform-bucket-level-access --soft-delete-duration=30d
+```
+
+**2. Give each person access.** Create a role with only the permissions Sebenza needs, then grant
+it on the bucket. For someone who should only read, make a second role without the `create`,
+`update` and `delete` permissions.
+
+```bash
+gcloud iam roles create sebenzaDiagramEditor --project=YOUR_PROJECT \
+  --title="Sebenza diagram editor" \
+  --permissions=storage.buckets.get,storage.objects.get,storage.objects.list,storage.objects.create,storage.objects.update,storage.objects.delete
+
+gcloud storage buckets add-iam-policy-binding gs://YOUR_BUCKET \
+  --member=user:PERSON@example.com \
+  --role=projects/YOUR_PROJECT/roles/sebenzaDiagramEditor
+```
+
+**3. Sign in to Google** with an identity that can reach this bucket and nothing else, because any
+program running as you can use the same sign-in. Sebenza never stores it.
+
+```bash
+gcloud auth application-default login
+```
+
+**4. Name the bucket** in `~/.ai/sebenza.yaml`, with the same `bucket` and `prefix` for the whole
+team:
+
+```yaml
+remoteDiagrams:
+  bucket: YOUR_BUCKET          # the name only, without gs://
+  prefix: team-a               # optional folder in the bucket
+  displayName: Ada             # optional; shown to others while you hold a lock
+```
+
+**5. Restart Sebenza and check it.** Then choose **Remote** on the Diagrams page, or add `--remote`
+on the command line.
+
+```bash
+sebenza-cli diagrams status
+sebenza-cli diagrams list --remote
+```
+
+[Remote diagrams](docs/remote-diagrams.md) covers the administrator's checklist, locks, error
+messages and what to do when someone leaves.
 
 ### Diagram helper
 
