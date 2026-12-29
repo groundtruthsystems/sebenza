@@ -302,17 +302,29 @@ fn private_file() -> OpenOptions {
     options
 }
 
-/// Open an existing regular file, refusing a symlink. The opened file is
-/// compared with the checked one, in case the path changed in between.
+/// How often a file may be replaced while it is being opened. A save replaces
+/// it whole, so a read at that moment only has to start again.
+const OPEN_ATTEMPTS: usize = 20;
+
+/// Open an existing regular file, refusing a symlink.
 fn open_regular(path: &Path, options: &OpenOptions) -> io::Result<File> {
+    for _ in 0..OPEN_ATTEMPTS {
+        if let Some(file) = open_checked(path, options)? {
+            return Ok(file);
+        }
+    }
+    Err(refused("changed while it was opened"))
+}
+
+/// Open a regular file and compare it with the one that was checked, or
+/// `None` when the path changed in between.
+fn open_checked(path: &Path, options: &OpenOptions) -> io::Result<Option<File>> {
     let checked = fs::symlink_metadata(path)?;
     if !checked.is_file() {
         return Err(refused("is not a regular file"));
     }
     let file = options.open(path)?;
     let opened = file.metadata()?;
-    match (opened.dev(), opened.ino()) == (checked.dev(), checked.ino()) {
-        true => Ok(file),
-        false => Err(refused("changed while it was opened")),
-    }
+    let is_same = (opened.dev(), opened.ino()) == (checked.dev(), checked.ino());
+    Ok(is_same.then_some(file))
 }

@@ -324,3 +324,27 @@ fn ts26_revoking_covers_every_earlier_grant_for_the_item() {
     // The first end stays on record.
     assert_eq!(c.grants[0].ended_at, Some(stamp(at(0))));
 }
+
+#[test]
+fn ts28_a_read_works_while_the_file_is_being_replaced() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let folder = Folder::new();
+    let store = folder.store();
+    let save = || {
+        let saved: Result<(), ChatStoreError> = store.locked(|chat| chat.save(at(0)));
+        saved.unwrap();
+    };
+    save();
+    let is_done = AtomicBool::new(false);
+    std::thread::scope(|threads| {
+        for _ in 0..3 {
+            threads.spawn(|| {
+                while !is_done.load(Ordering::Relaxed) {
+                    store.read().unwrap();
+                }
+            });
+        }
+        (0..300).for_each(|_| save());
+        is_done.store(true, Ordering::Relaxed);
+    });
+}
