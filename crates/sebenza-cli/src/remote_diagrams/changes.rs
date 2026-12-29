@@ -75,12 +75,12 @@ impl Session<'_> {
 
     async fn create(&mut self, body: &mut Value, confirm: bool, operator: &str) -> Result<()> {
         let to = self.destination().await?;
+        writeln!(self.out, "Saving a new diagram to bucket {}.", to.bucket)?;
         let saved = self.post(body, &to.space, confirm, operator).await?;
         let (id, revision) = (line(&saved["id"]), line(&saved["revision"]));
-        let bucket = to.bucket;
         writeln!(
             self.out,
-            "Saved remote diagram {id} at revision {revision} in bucket {bucket}, unlocked."
+            "Saved remote diagram {id} at revision {revision}, unlocked."
         )?;
         Ok(())
     }

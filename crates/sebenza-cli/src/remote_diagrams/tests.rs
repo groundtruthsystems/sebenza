@@ -275,6 +275,11 @@ async fn ts83_a_changed_bucket_stops_a_new_diagram() {
     let r = run(&d, &["put", &f, "--remote"]).await;
     assert_eq!(r.code, 1);
     assert!(r.err.contains("diagrams status"), "{}", r.err);
+    assert!(
+        r.out.contains("to bucket team"),
+        "named before sending: {}",
+        r.out
+    );
     assert_eq!(d.changes(), ["POST "]);
 }
 
