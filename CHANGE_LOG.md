@@ -1,5 +1,13 @@
 ## Change Log
 
+### 2026-12-28 — A chat helper for shared diagrams (diagram_helper_20261225)
+
+The Diagrams page now has a Helper that answers questions about the shared UML and BPMN diagrams and proposes changes, which the daemon checks and lists part by part and saves only when the operator applies them; an open editor stays open, and full screen, and is never overwritten while it holds unsaved edits. It runs `claude` with read-only tools over copies in a temporary folder, on Linux only because confinement is proven only there (adding a system is a code change, after TS-39 passes on it), and text that looks sensitive is sent only after the operator allows that item, at that version, for that provider. `sebenza-cli diagrams` can send messages and show the log, and `factory.diagrams.helper` sets its model and time limit. The operator accepted it without an accepted independent review: after three rounds one High finding, F-5, is still open (T-067), because applying a proposal does not end the permission for the diagram's old text until the chat is next read.
+
+### 2026-12-28 — The inbox lists active work only (inbox_completed_filter_20261225)
+
+The inbox no longer lists closed solutions and dropped items unless they are asked for: one "Show completed" toggle, off by default, replaces "Show dropped" and shows them dimmed and labelled, and `sebenza-cli inbox ls` follows the same rule. The daemon applies the filter, and the open-request count and the system agent still cover the items they did before. The operator accepted it after checking it in a browser, without an accepted independent review: all three rounds asked for changes, and the last fixes (`749f9dd`, `d725834`) were checked by the operator instead.
+
 ### 2026-12-23 — Brief solution handovers that point to the design, and no more cut replies
 
 A solution design that held a Mermaid block often failed with "EOF while parsing a string": the reply was complete, but Sebenza stopped reading it at the first code fence inside the document. Replies are now read to the end of their JSON, and one that really ends early is reported as cut off. Approving a handover now also copies the approved requirements and design documents into the worktree at `.ai/sebenza/solution/` (owner-only, kept out of git, listed with their hashes in `inbox-notes.json`), and the project reviewer's snapshot includes them and the handover, which it previously missed. Handovers aim for 400 words and point to those documents instead of repeating them; the review card shows the length and warns when it is over. Existing worktrees and drafted handovers are unchanged: draft again to get the short form.
