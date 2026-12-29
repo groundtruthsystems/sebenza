@@ -27,12 +27,18 @@ pub struct SavedLock {
 
 impl SavedLock {
     pub fn new(diagram_id: &str, lock_id: &str, token: &str) -> Self {
-        todo!()
+        Self {
+            schema_version: SCHEMA_VERSION,
+            diagram_id: diagram_id.into(),
+            lock_id: lock_id.into(),
+            token: token.into(),
+            acquired_at: chrono::Utc::now().to_rfc3339(),
+        }
     }
 
     /// The bucket and prefix the lock was taken in, as `/status` names them.
     pub fn space(&self) -> &str {
-        todo!()
+        self.token.split('.').next().unwrap_or("")
     }
 }
 
@@ -41,29 +47,46 @@ pub struct LockTokens(JsonDirStore);
 
 impl LockTokens {
     pub fn from_home() -> Self {
-        todo!()
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
+        Self::new(PathBuf::from(home).join(".ai/sebenza/remote-diagrams/tokens"))
     }
 
     pub fn new(dir: PathBuf) -> Self {
-        todo!()
+        Self(JsonDirStore::new(dir, KIND))
     }
 
     /// The saved lock of diagram `id`; the error never quotes the file.
     pub fn read(&self, id: &str) -> Result<Option<SavedLock>, String> {
-        todo!()
+        match self.0.read(id, decode) {
+            Ok(saved) => Ok(Some(saved)),
+            Err(ReadError::Missing) => Ok(None),
+            Err(ReadError::Unusable(reason)) => Err(reason),
+            Err(ReadError::Io(e)) => Err(e.to_string()),
+        }
     }
 
     /// Keep `lock`, replacing any earlier one of the same diagram.
     pub fn save(&self, lock: &SavedLock) -> std::io::Result<()> {
-        todo!()
+        let text = serde_json::to_string(lock)?;
+        self.0.locked(|dir| dir.put(&lock.diagram_id, &text))
     }
 
     /// Forget the lock of diagram `id`, if one is saved.
     pub fn remove(&self, id: &str) -> std::io::Result<()> {
-        todo!()
+        match self.0.locked(|dir| dir.delete(id)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
     }
 }
 
 fn decode(id: &str, text: &str) -> Result<SavedLock, String> {
-    todo!()
+    let saved: SavedLock = serde_json::from_str(text).map_err(|_| "is not a saved lock")?;
+    let usable = saved.schema_version == SCHEMA_VERSION
+        && saved.diagram_id == id
+        && saved.token.parse::<LockToken>().is_ok();
+    match usable {
+        true => Ok(saved),
+        false => Err("is not a lock of this diagram".into()),
+    }
 }

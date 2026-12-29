@@ -155,7 +155,9 @@ impl Session<'_> {
     }
 
     fn keep_sensitive(&mut self, body: &mut Value, refusal: &anyhow::Error) -> Result<()> {
-        todo!()
+        writeln!(self.err, "warning: {refusal}; resending it confirmed")?;
+        body["confirmSensitive"] = json!(true);
+        Ok(())
     }
 
     async fn destination(&self) -> Result<Destination> {
@@ -220,7 +222,10 @@ impl Session<'_> {
 
     /// Whether `refusal` says that the lock is held, by this machine.
     fn is_own_lock(&self, id: &str, refusal: &anyhow::Error) -> bool {
-        todo!()
+        let failure = refusal.downcast_ref::<ApiFailure>();
+        failure.is_some_and(|f| {
+            f.code() == Some("diagram_locked") && self.holds(id, &f.body["lockId"])
+        })
     }
 
     /// Release a lock whose token could not be kept: no later command could.
@@ -289,17 +294,44 @@ impl Session<'_> {
 
     /// The lock this machine saved for `id`.
     fn held(&self, id: &str) -> Result<Option<SavedLock>> {
-        todo!()
+        self.locks.read(id).map_err(|reason| {
+            anyhow!(
+                "the saved lock of diagram {id} {reason}; remove the lock with \
+                 `sebenza-cli diagrams force-unlock {id}`, then lock it again"
+            )
+        })
     }
 
     /// Drop the token of a lock that is gone. A leftover is harmless, so a
     /// failure is only a warning.
     fn forget(&mut self, id: &str) -> Result<()> {
-        todo!()
+        if let Err(e) = self.locks.remove(id) {
+            writeln!(self.err, "warning: the old lock token was not removed: {e}")?;
+        }
+        Ok(())
     }
 }
 
 /// What to do about a refusal that only remote diagrams have.
 pub(super) fn hint(code: &str, e: &anyhow::Error) -> Option<String> {
-    todo!()
+    let body = &e.downcast_ref::<ApiFailure>()?.body;
+    Some(match code {
+        "diagram_locked" => format!(
+            "It is locked by {}. If that lock was left behind, use `force-unlock`.",
+            holder_line(body)
+        ),
+        "lock_required" => "Lock it first with `sebenza-cli diagrams lock <id>`.".into(),
+        "lock_lost" => "Your lock is gone, and nothing was changed. Lock the diagram again, or \
+                        save your file as a new diagram by leaving out --id."
+            .into(),
+        "lock_changed" => "Nothing was removed. Run `force-unlock` again to see the lock it has \
+                           now."
+            .into(),
+        "lock_malformed" => "Clear the damaged lock with `force-unlock`.".into(),
+        "remote_outcome_unknown" => "It may or may not have happened. Look with `list --remote` \
+                                     or `get <id> --remote` before you try again."
+            .into(),
+        "remote_space_changed" => "Check the bucket with `sebenza-cli diagrams status`.".into(),
+        _ => return None,
+    })
 }
