@@ -1075,7 +1075,13 @@
           "id": "phase-10-task-3",
           "name": "Write the final report and checkpoint",
           "description": "Report results with the not-verified-against-GCS table, and ask the operator to check that local diagrams still work by hand.",
-          "status": "doing"
+          "status": "blocked",
+          "blocked_reason": "The report is sent; waiting for the operator to check local diagrams by hand and to approve the plan's edit boundary.",
+          "request": {
+            "request_id": "01MB1GYVQGXFAPSJRDHCDDMSJK",
+            "status": "open",
+            "raised_at": "2026-12-29T18:28:18Z"
+          }
         }
       ]
     }
