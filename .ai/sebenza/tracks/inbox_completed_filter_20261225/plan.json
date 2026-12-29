@@ -223,7 +223,7 @@
     {
       "id": "phase-5",
       "name": "Final verification",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -262,20 +262,23 @@
           "id": "phase-5-task-2",
           "name": "Operator walk-through",
           "description": "The operator confirms TS-18 in a browser and from the CLI.",
-          "status": "backlog",
+          "status": "done",
           "files": [],
           "test_scenarios": [
             "TS-18"
-          ]
+          ],
+          "commit_sha": "a130a17"
         },
         {
           "id": "phase-5-task-3",
           "name": "Phase verification & checkpoint",
           "description": "Run the full automated checks and record the checkpoint; manual checks are gathered for the end, as the operator asked.",
-          "status": "backlog",
-          "files": []
+          "status": "done",
+          "files": [],
+          "commit_sha": "a130a17"
         }
-      ]
+      ],
+      "checkpoint_sha": "a130a17"
     }
   ]
 }
