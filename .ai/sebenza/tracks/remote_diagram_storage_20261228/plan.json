@@ -1,0 +1,1016 @@
+{
+  "$schema": "sebenza-plan-v1",
+  "track_id": "remote_diagram_storage_20261228",
+  "phases": [
+    {
+      "id": "phase-1",
+      "name": "GCS client check and shared groundwork",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-1-task-1",
+          "name": "Record and compile-check the GCS client",
+          "description": "Add google-cloud-storage 1.6.0 to tech-stack.md and to sebenza-server only, and compile a client that sets both preconditions and disables retries, stopping to report if it cannot.",
+          "status": "backlog",
+          "files": [
+            ".ai/sebenza/tech-stack.md",
+            "crates/sebenza-server/src/adapters/gcs_store.rs",
+            "crates/sebenza-server/src/adapters/gcs_store/",
+            "crates/sebenza-server/src/adapters/mod.rs",
+            "crates/sebenza-server/Cargo.toml",
+            "Cargo.toml",
+            "Cargo.lock"
+          ]
+        },
+        {
+          "id": "phase-1-task-2",
+          "name": "Extract the shared content checks",
+          "description": "Move the local content checks into diagram_checks.rs with existing tests unmodified.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/diagram_checks.rs",
+            "crates/common/src/services/diagram_space.rs",
+            "crates/common/src/services/mod.rs"
+          ]
+        },
+        {
+          "id": "phase-1-task-3",
+          "name": "Extract the durable log helpers",
+          "description": "Write tests for durable_log.rs, then move locked append, roll-back and torn-line repair out of review_log with its tests unmodified.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/adapters/durable_log.rs",
+            "crates/common/src/adapters/review_log.rs",
+            "crates/common/src/adapters/mod.rs"
+          ]
+        },
+        {
+          "id": "phase-1-task-4",
+          "name": "Execute test scenario TS-03",
+          "description": "Run the existing local, review-log and frontend suites and confirm their test files are unchanged.",
+          "status": "backlog",
+          "test_scenarios": [
+            "TS-03"
+          ]
+        },
+        {
+          "id": "phase-1-task-5",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the workflow's checkpoint on automated evidence: full suites, fmt, clippy and cargo audit.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-2",
+      "name": "Bucket format, settings, port, fake and journal",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-2-task-1",
+          "name": "Write tests for the format, settings, fake and journal",
+          "description": "Write failing tests for the metadata codec, lock states, settings, fake preconditions and faults, and journal file safety.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/domain/mod.rs",
+            "crates/common/src/config.rs",
+            "crates/common/src/domain/config.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/mod.rs",
+            "crates/common/Cargo.toml"
+          ]
+        },
+        {
+          "id": "phase-2-task-2",
+          "name": "Implement the metadata codec and settings",
+          "description": "Implement object names, lock states, evidence, space tag, and remoteDiagrams parsing that disables remote when malformed.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/domain/mod.rs",
+            "crates/common/src/config.rs",
+            "crates/common/src/domain/config.rs",
+            "crates/common/src/util/"
+          ],
+          "depends_on": [
+            "phase-2-task-1"
+          ]
+        },
+        {
+          "id": "phase-2-task-3",
+          "name": "Implement the port and the fake",
+          "description": "Implement the remote object port and a fake that enforces GCS version rules and injects every documented fault.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/mod.rs",
+            "crates/common/Cargo.toml",
+            "crates/sebenza-server/Cargo.toml",
+            "Cargo.lock"
+          ],
+          "depends_on": [
+            "phase-2-task-1"
+          ]
+        },
+        {
+          "id": "phase-2-task-4",
+          "name": "Implement the force-unlock journal",
+          "description": "Implement the journal's record types, safe append and fold over the durable log helpers.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs",
+            "crates/common/src/adapters/mod.rs"
+          ],
+          "depends_on": [
+            "phase-2-task-1",
+            "phase-1-task-3"
+          ]
+        },
+        {
+          "id": "phase-2-task-5",
+          "name": "Execute test scenarios TS-49 and TS-69",
+          "description": "Run the format, settings, fake and journal unit tests and fix any gap they show.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/domain/",
+            "crates/common/src/adapters/",
+            "crates/common/src/config.rs"
+          ],
+          "test_scenarios": [
+            "TS-49",
+            "TS-69"
+          ]
+        },
+        {
+          "id": "phase-2-task-6",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the workflow's checkpoint on automated evidence: unit tests and coverage of the new modules.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-3",
+      "name": "Remote service: reading, saving and locking",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-3-task-1",
+          "name": "Write tests for the privacy gate, reading and creating",
+          "description": "Write failing two-service tests for privacy, listing, caching, unusable objects, opening, creating and copying.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ]
+        },
+        {
+          "id": "phase-3-task-2",
+          "name": "Implement the privacy gate, reading and creating",
+          "description": "Implement the only path to the port, with listing, summary cache, opening, creating and copying.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ],
+          "depends_on": [
+            "phase-3-task-1"
+          ]
+        },
+        {
+          "id": "phase-3-task-3",
+          "name": "Write tests for locks and conditional writes",
+          "description": "Write failing tests for lock, release, save and delete, including stale tokens and every paused race.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ]
+        },
+        {
+          "id": "phase-3-task-4",
+          "name": "Implement locks and conditional writes",
+          "description": "Implement lock, release, save and delete with the documented check order, evidence and single rerun.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ],
+          "depends_on": [
+            "phase-3-task-3"
+          ]
+        },
+        {
+          "id": "phase-3-task-5",
+          "name": "Execute the reading, saving and locking scenarios",
+          "description": "Run the service scenarios for reading, creating, locking, saving and deleting.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ],
+          "test_scenarios": [
+            "TS-05",
+            "TS-06",
+            "TS-07",
+            "TS-08",
+            "TS-10",
+            "TS-12",
+            "TS-13",
+            "TS-16",
+            "TS-23",
+            "TS-24",
+            "TS-25",
+            "TS-26",
+            "TS-27",
+            "TS-28",
+            "TS-35",
+            "TS-40",
+            "TS-78"
+          ]
+        },
+        {
+          "id": "phase-3-task-6",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the workflow's checkpoint on automated evidence: service tests and coverage.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-4",
+      "name": "Remote service: lost responses and force unlock",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-4-task-1",
+          "name": "Write tests for lost responses",
+          "description": "Write failing tests for writes lost before or after applying and applied late, including UC-08a's delete race.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ]
+        },
+        {
+          "id": "phase-4-task-2",
+          "name": "Implement lost-response handling",
+          "description": "Implement the re-read and evidence rules, never resending a write.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ],
+          "depends_on": [
+            "phase-4-task-1"
+          ]
+        },
+        {
+          "id": "phase-4-task-3",
+          "name": "Write tests for force unlock and reconciliation",
+          "description": "Write failing tests for force unlock, malformed locks, journal failure, restarts and every reconciliation outcome.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ]
+        },
+        {
+          "id": "phase-4-task-4",
+          "name": "Implement force unlock and reconciliation",
+          "description": "Implement versioned force unlock with journal intent and outcome, reconciled by reading only.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ],
+          "depends_on": [
+            "phase-4-task-3"
+          ]
+        },
+        {
+          "id": "phase-4-task-5",
+          "name": "Execute the lost-response and force-unlock scenarios",
+          "description": "Run the service scenarios for lost responses, former holders, force unlock and reconciliation, which gate the GCS adapter.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/services/remote_diagram_space.rs",
+            "crates/common/src/services/remote_diagram_space/",
+            "crates/common/src/services/remote_diagram_space_tests.rs",
+            "crates/common/src/services/mod.rs",
+            "crates/common/src/domain/remote_diagram.rs",
+            "crates/common/src/adapters/fake_object_store.rs",
+            "crates/common/src/adapters/remote_object_store.rs",
+            "crates/common/src/adapters/unlock_journal.rs",
+            "crates/common/src/adapters/durable_log.rs"
+          ],
+          "test_scenarios": [
+            "TS-18",
+            "TS-19",
+            "TS-29",
+            "TS-30",
+            "TS-31",
+            "TS-41",
+            "TS-43",
+            "TS-44",
+            "TS-45",
+            "TS-46",
+            "TS-47",
+            "TS-48",
+            "TS-51",
+            "TS-52",
+            "TS-53",
+            "TS-57",
+            "TS-70",
+            "TS-71",
+            "TS-80",
+            "TS-81",
+            "TS-84"
+          ]
+        },
+        {
+          "id": "phase-4-task-6",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the workflow's checkpoint on automated evidence: all of the solution design's required tests pass against the fake.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-5",
+      "name": "GCS adapter",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-5-task-1",
+          "name": "Write tests for the GCS adapter",
+          "description": "Write failing tests with library stubs and a loopback server for requests sent, single sends, error classification and bounds.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/adapters/gcs_store.rs",
+            "crates/sebenza-server/src/adapters/gcs_store/",
+            "crates/sebenza-server/src/adapters/mod.rs",
+            "crates/sebenza-server/Cargo.toml",
+            "Cargo.toml",
+            "Cargo.lock"
+          ]
+        },
+        {
+          "id": "phase-5-task-2",
+          "name": "Implement the GCS adapter",
+          "description": "Implement every port operation with both preconditions, no retries, time limits, bounded reads and client rebuild after an authentication error.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/adapters/gcs_store.rs",
+            "crates/sebenza-server/src/adapters/gcs_store/",
+            "crates/sebenza-server/src/adapters/mod.rs",
+            "crates/sebenza-server/Cargo.toml",
+            "Cargo.toml",
+            "Cargo.lock"
+          ],
+          "depends_on": [
+            "phase-5-task-1",
+            "phase-4-task-5"
+          ]
+        },
+        {
+          "id": "phase-5-task-3",
+          "name": "Execute the adapter scenarios",
+          "description": "Run the adapter scenarios without contacting Google or reading its credentials.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/adapters/gcs_store.rs",
+            "crates/sebenza-server/src/adapters/gcs_store/",
+            "crates/sebenza-server/src/adapters/mod.rs",
+            "crates/sebenza-server/Cargo.toml",
+            "Cargo.toml",
+            "Cargo.lock"
+          ],
+          "test_scenarios": [
+            "TS-15",
+            "TS-65",
+            "TS-66",
+            "TS-67",
+            "TS-68"
+          ]
+        },
+        {
+          "id": "phase-5-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the workflow's checkpoint on automated evidence: adapter tests, coverage of gcs_store.rs and cargo audit.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-6",
+      "name": "Daemon routes, guard, audit and contract",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-6-task-1",
+          "name": "Write tests for the routes and contract",
+          "description": "Write failing server tests for every route, guard, audit entry, limit and startup case, and contract tests for each response and error.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/remote_diagram_routes.rs",
+            "crates/sebenza-server/src/remote_diagram_e2e_tests.rs",
+            "crates/sebenza-server/src/route_table.rs",
+            "crates/sebenza-server/src/server.rs",
+            "crates/sebenza-server/src/main.rs",
+            "crates/sebenza-server/src/library_routes.rs",
+            "crates/sebenza-server/src/diagram_routes.rs",
+            "crates/sebenza-server/src/operator_auth.rs",
+            "crates/sebenza-server/src/operator_routes.rs",
+            "crates/sebenza-server/src/services/mod.rs",
+            "crates/common/src/util/",
+            "frontend/src/lib/api-contract/",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api.test.ts"
+          ]
+        },
+        {
+          "id": "phase-6-task-2",
+          "name": "Implement the routes and contract",
+          "description": "Implement /api/remote-diagrams with operator guard, audit, status codes and space header, plus the ts-rest contract and api.ts wrappers.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/remote_diagram_routes.rs",
+            "crates/sebenza-server/src/remote_diagram_e2e_tests.rs",
+            "crates/sebenza-server/src/route_table.rs",
+            "crates/sebenza-server/src/server.rs",
+            "crates/sebenza-server/src/main.rs",
+            "crates/sebenza-server/src/library_routes.rs",
+            "crates/sebenza-server/src/diagram_routes.rs",
+            "crates/sebenza-server/src/operator_auth.rs",
+            "crates/sebenza-server/src/operator_routes.rs",
+            "crates/sebenza-server/src/services/mod.rs",
+            "crates/common/src/util/",
+            "frontend/src/lib/api-contract/",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api.test.ts"
+          ],
+          "depends_on": [
+            "phase-6-task-1"
+          ]
+        },
+        {
+          "id": "phase-6-task-3",
+          "name": "Implement limits, startup reconciliation and log filtering",
+          "description": "Add daemon-wide remote limits, startup reconciliation off the main thread, and a filter that always drops the GCS library's logs.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/remote_diagram_routes.rs",
+            "crates/sebenza-server/src/remote_diagram_e2e_tests.rs",
+            "crates/sebenza-server/src/route_table.rs",
+            "crates/sebenza-server/src/server.rs",
+            "crates/sebenza-server/src/main.rs",
+            "crates/sebenza-server/src/library_routes.rs",
+            "crates/sebenza-server/src/diagram_routes.rs",
+            "crates/sebenza-server/src/operator_auth.rs",
+            "crates/sebenza-server/src/operator_routes.rs",
+            "crates/sebenza-server/src/services/mod.rs",
+            "crates/common/src/util/",
+            "crates/sebenza-server/src/adapters/gcs_store.rs",
+            "crates/sebenza-server/src/adapters/gcs_store/",
+            "crates/sebenza-server/src/adapters/mod.rs",
+            "crates/sebenza-server/Cargo.toml",
+            "Cargo.toml",
+            "Cargo.lock"
+          ],
+          "depends_on": [
+            "phase-6-task-2"
+          ]
+        },
+        {
+          "id": "phase-6-task-4",
+          "name": "Execute the route and contract scenarios",
+          "description": "Run the server and contract scenarios, including secrets, guards, bucket changes and slow GCS.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/remote_diagram_routes.rs",
+            "crates/sebenza-server/src/remote_diagram_e2e_tests.rs",
+            "crates/sebenza-server/src/route_table.rs",
+            "crates/sebenza-server/src/server.rs",
+            "crates/sebenza-server/src/main.rs",
+            "crates/sebenza-server/src/library_routes.rs",
+            "crates/sebenza-server/src/diagram_routes.rs",
+            "crates/sebenza-server/src/operator_auth.rs",
+            "crates/sebenza-server/src/operator_routes.rs",
+            "crates/sebenza-server/src/services/mod.rs",
+            "crates/common/src/util/",
+            "frontend/src/lib/api-contract/",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api.test.ts"
+          ],
+          "test_scenarios": [
+            "TS-01",
+            "TS-02",
+            "TS-04",
+            "TS-09",
+            "TS-11",
+            "TS-14",
+            "TS-17",
+            "TS-20",
+            "TS-22",
+            "TS-26",
+            "TS-29",
+            "TS-38",
+            "TS-39",
+            "TS-50",
+            "TS-58",
+            "TS-60",
+            "TS-62",
+            "TS-72",
+            "TS-73",
+            "TS-76",
+            "TS-77",
+            "TS-79",
+            "TS-82",
+            "TS-83"
+          ]
+        },
+        {
+          "id": "phase-6-task-5",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the workflow's checkpoint on automated evidence: server and contract tests, with local diagram routes unchanged.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-7",
+      "name": "CLI flows",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-7-task-1",
+          "name": "Write tests for the CLI flows",
+          "description": "Write failing tests against a scripted daemon for --remote, status, lock, put, unlock, force-unlock, copy and the token file.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/src/diagrams.rs",
+            "crates/sebenza-cli/src/diagrams/",
+            "crates/sebenza-cli/src/remote_diagrams.rs",
+            "crates/sebenza-cli/src/remote_diagrams/",
+            "crates/sebenza-cli/src/main.rs",
+            "crates/sebenza-cli/src/completions.rs",
+            "crates/sebenza-cli/src/http.rs"
+          ]
+        },
+        {
+          "id": "phase-7-task-2",
+          "name": "Implement the CLI flows",
+          "description": "Implement the remote commands, owner-only token file, push after delete and safe output.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/src/diagrams.rs",
+            "crates/sebenza-cli/src/diagrams/",
+            "crates/sebenza-cli/src/remote_diagrams.rs",
+            "crates/sebenza-cli/src/remote_diagrams/",
+            "crates/sebenza-cli/src/main.rs",
+            "crates/sebenza-cli/src/completions.rs",
+            "crates/sebenza-cli/src/http.rs"
+          ],
+          "depends_on": [
+            "phase-7-task-1"
+          ]
+        },
+        {
+          "id": "phase-7-task-3",
+          "name": "Execute the CLI scenarios",
+          "description": "Run the CLI side of the scenarios with CLI evidence.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-cli/src/diagrams.rs",
+            "crates/sebenza-cli/src/diagrams/",
+            "crates/sebenza-cli/src/remote_diagrams.rs",
+            "crates/sebenza-cli/src/remote_diagrams/",
+            "crates/sebenza-cli/src/main.rs",
+            "crates/sebenza-cli/src/completions.rs",
+            "crates/sebenza-cli/src/http.rs"
+          ],
+          "test_scenarios": [
+            "TS-11",
+            "TS-14",
+            "TS-20",
+            "TS-22",
+            "TS-24",
+            "TS-33",
+            "TS-34",
+            "TS-36",
+            "TS-37",
+            "TS-42",
+            "TS-44",
+            "TS-50",
+            "TS-51",
+            "TS-53",
+            "TS-55",
+            "TS-56",
+            "TS-57",
+            "TS-59",
+            "TS-60",
+            "TS-74",
+            "TS-75",
+            "TS-79",
+            "TS-83"
+          ]
+        },
+        {
+          "id": "phase-7-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the workflow's checkpoint on automated evidence: CLI tests and command help.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-8",
+      "name": "Web flows",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-8-task-1",
+          "name": "Write tests for listing, viewing and locking",
+          "description": "Write failing tests for the Local/Remote switch, lock state, read-only editors, lock, release and force unlock.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/shared/",
+            "frontend/src/lib/diagram/bpmn/",
+            "frontend/src/lib/diagram/DiagramEditor.tsx",
+            "frontend/src/lib/diagram/UmlNoteEditor.tsx",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api-contract/",
+            "frontend/src/app.css",
+            "frontend/src/main.tsx"
+          ]
+        },
+        {
+          "id": "phase-8-task-2",
+          "name": "Implement listing, viewing and locking",
+          "description": "Implement the switch, lock display and read-only editors by passing a local or remote save target.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/shared/",
+            "frontend/src/lib/diagram/bpmn/",
+            "frontend/src/lib/diagram/DiagramEditor.tsx",
+            "frontend/src/lib/diagram/UmlNoteEditor.tsx",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api-contract/",
+            "frontend/src/app.css",
+            "frontend/src/main.tsx"
+          ],
+          "depends_on": [
+            "phase-8-task-1"
+          ]
+        },
+        {
+          "id": "phase-8-task-3",
+          "name": "Write tests for saving, copying and recovery",
+          "description": "Write failing tests for kept edits, push after delete, unknown outcomes, copying, deleting and resuming a lock.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/shared/",
+            "frontend/src/lib/diagram/bpmn/",
+            "frontend/src/lib/diagram/DiagramEditor.tsx",
+            "frontend/src/lib/diagram/UmlNoteEditor.tsx",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api-contract/",
+            "frontend/src/app.css",
+            "frontend/src/main.tsx"
+          ]
+        },
+        {
+          "id": "phase-8-task-4",
+          "name": "Implement saving, copying and recovery",
+          "description": "Implement remote save, copy, delete, kept edits and tab token storage.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/shared/",
+            "frontend/src/lib/diagram/bpmn/",
+            "frontend/src/lib/diagram/DiagramEditor.tsx",
+            "frontend/src/lib/diagram/UmlNoteEditor.tsx",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api-contract/",
+            "frontend/src/app.css",
+            "frontend/src/main.tsx"
+          ],
+          "depends_on": [
+            "phase-8-task-3"
+          ]
+        },
+        {
+          "id": "phase-8-task-5",
+          "name": "Execute the web scenarios",
+          "description": "Run the web side of the scenarios with web evidence.",
+          "status": "backlog",
+          "files": [
+            "frontend/src/lib/diagram/shared/",
+            "frontend/src/lib/diagram/bpmn/",
+            "frontend/src/lib/diagram/DiagramEditor.tsx",
+            "frontend/src/lib/diagram/UmlNoteEditor.tsx",
+            "frontend/src/lib/api.ts",
+            "frontend/src/lib/api-contract/",
+            "frontend/src/app.css",
+            "frontend/src/main.tsx"
+          ],
+          "test_scenarios": [
+            "TS-09",
+            "TS-10",
+            "TS-14",
+            "TS-20",
+            "TS-21",
+            "TS-24",
+            "TS-32",
+            "TS-34",
+            "TS-36",
+            "TS-37",
+            "TS-42",
+            "TS-44",
+            "TS-50",
+            "TS-51",
+            "TS-53",
+            "TS-54",
+            "TS-59",
+            "TS-60",
+            "TS-74",
+            "TS-75",
+            "TS-79",
+            "TS-83"
+          ]
+        },
+        {
+          "id": "phase-8-task-6",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the workflow's checkpoint on automated evidence: web tests and tsc, with a local-diagram page check left to the final phase.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-9",
+      "name": "Setup guide and build checks",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-9-task-1",
+          "name": "Write the setup guide",
+          "description": "Write the bucket duties, permissions, soft delete, dedicated identity, proxy and recovery guidance, and link it from the README.",
+          "status": "backlog",
+          "files": [
+            "docs/remote-diagrams.md",
+            "README.md",
+            ".ai/sebenza.example.yaml",
+            "CHANGE_LOG.md"
+          ]
+        },
+        {
+          "id": "phase-9-task-2",
+          "name": "Add the ignored two-machine test",
+          "description": "Add an ignored GCS test that runs only with an explicitly supplied bucket.",
+          "status": "backlog",
+          "files": [
+            "crates/sebenza-server/src/adapters/gcs_store.rs",
+            "crates/sebenza-server/src/adapters/gcs_store/",
+            "crates/sebenza-server/src/adapters/mod.rs",
+            "crates/sebenza-server/Cargo.toml",
+            "Cargo.toml",
+            "Cargo.lock",
+            "crates/sebenza-server/src/remote_diagram_gcs_test.rs",
+            "crates/sebenza-server/src/main.rs"
+          ]
+        },
+        {
+          "id": "phase-9-task-3",
+          "name": "Execute test scenarios TS-61 and TS-63",
+          "description": "Check the guide against each duty, the audit, the dependency tree and Rust 1.89, asking the operator before pushing for the release build.",
+          "status": "backlog",
+          "files": [
+            "docs/remote-diagrams.md",
+            "README.md",
+            ".github/workflows/ci.yml"
+          ],
+          "test_scenarios": [
+            "TS-61",
+            "TS-63"
+          ],
+          "depends_on": [
+            "phase-9-task-1",
+            "phase-9-task-2"
+          ]
+        },
+        {
+          "id": "phase-9-task-4",
+          "name": "Phase verification & checkpoint",
+          "description": "Run the workflow's checkpoint on automated evidence: documentation review and build results.",
+          "status": "backlog"
+        }
+      ]
+    },
+    {
+      "id": "phase-10",
+      "name": "Final verification",
+      "status": "backlog",
+      "blocked_reason": null,
+      "tasks": [
+        {
+          "id": "phase-10-task-1",
+          "name": "Re-run the whole test plan",
+          "description": "Run every scenario against the finished feature, reporting TS-64 and any undone release build as not run.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/",
+            "crates/sebenza-server/src/",
+            "crates/sebenza-cli/src/",
+            "frontend/src/lib/",
+            "docs/remote-diagrams.md",
+            "README.md"
+          ],
+          "test_scenarios": [
+            "TS-01",
+            "TS-02",
+            "TS-03",
+            "TS-04",
+            "TS-05",
+            "TS-06",
+            "TS-07",
+            "TS-08",
+            "TS-09",
+            "TS-10",
+            "TS-11",
+            "TS-12",
+            "TS-13",
+            "TS-14",
+            "TS-15",
+            "TS-16",
+            "TS-17",
+            "TS-18",
+            "TS-19",
+            "TS-20",
+            "TS-21",
+            "TS-22",
+            "TS-23",
+            "TS-24",
+            "TS-25",
+            "TS-26",
+            "TS-27",
+            "TS-28",
+            "TS-29",
+            "TS-30",
+            "TS-31",
+            "TS-32",
+            "TS-33",
+            "TS-34",
+            "TS-35",
+            "TS-36",
+            "TS-37",
+            "TS-38",
+            "TS-39",
+            "TS-40",
+            "TS-41",
+            "TS-42",
+            "TS-43",
+            "TS-44",
+            "TS-45",
+            "TS-46",
+            "TS-47",
+            "TS-48",
+            "TS-49",
+            "TS-50",
+            "TS-51",
+            "TS-52",
+            "TS-53",
+            "TS-54",
+            "TS-55",
+            "TS-56",
+            "TS-57",
+            "TS-58",
+            "TS-59",
+            "TS-60",
+            "TS-61",
+            "TS-62",
+            "TS-63",
+            "TS-64",
+            "TS-65",
+            "TS-66",
+            "TS-67",
+            "TS-68",
+            "TS-69",
+            "TS-70",
+            "TS-71",
+            "TS-72",
+            "TS-73",
+            "TS-74",
+            "TS-75",
+            "TS-76",
+            "TS-77",
+            "TS-78",
+            "TS-79",
+            "TS-80",
+            "TS-81",
+            "TS-82",
+            "TS-83",
+            "TS-84"
+          ]
+        },
+        {
+          "id": "phase-10-task-2",
+          "name": "Close traceability and coverage gaps",
+          "description": "Confirm every acceptance criterion has a passing test and new code exceeds 80% coverage, adding tests where it does not.",
+          "status": "backlog",
+          "files": [
+            "crates/common/src/",
+            "crates/sebenza-server/src/",
+            "crates/sebenza-cli/src/",
+            "frontend/src/lib/",
+            "docs/remote-diagrams.md",
+            "README.md"
+          ]
+        },
+        {
+          "id": "phase-10-task-3",
+          "name": "Write the final report and checkpoint",
+          "description": "Report results with the not-verified-against-GCS table, and ask the operator to check that local diagrams still work by hand.",
+          "status": "backlog"
+        }
+      ]
+    }
+  ]
+}
