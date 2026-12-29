@@ -2,6 +2,9 @@
 //! `remote_diagram_storage_20261228`): privacy, reading, listing and
 //! creating. Two services over one bucket stand for two machines.
 
+#[path = "remote_diagram_space/locks_tests.rs"]
+mod locks;
+
 use crate::adapters::fake_object_store::{FakeObjectStore, Fault, Op};
 use crate::adapters::remote_object_store::{Privacy, StoreError};
 use crate::adapters::unlock_journal::UnlockJournal;
@@ -121,13 +124,18 @@ fn put_diagram(store: &FakeObjectStore, fields: DiagramFields) -> String {
 }
 
 /// Every operation on diagram `id`, by name.
-fn every_operation(m: &Machine, id: &str) -> Vec<(&'static str, Option<RemoteError>)> {
+fn every_operation(m: &Machine, id: &str, token: &str) -> Vec<(&'static str, Option<RemoteError>)> {
     let svc = &m.svc;
+    let token = Some(token);
     vec![
         ("check", svc.check().err()),
         ("list", svc.list().err()),
         ("get", svc.get(id).err()),
         ("create", m.create(uml("New")).err()),
+        ("lock", svc.lock(id).err()),
+        ("save", svc.save(id, token, "r", uml("x"), false).err()),
+        ("delete", svc.delete(id, token, "r").err()),
+        ("release", svc.release(id, token).err()),
     ]
 }
 
@@ -135,6 +143,7 @@ fn every_operation(m: &Machine, id: &str) -> Vec<(&'static str, Option<RemoteErr
 fn ts05_nothing_is_read_or_written_unless_the_bucket_is_private() {
     let (store, a, _, d) = two_machines();
     let id = &d.diagram.id;
+    let token = a.svc.lock(id).unwrap().token.reveal();
     let refusals: [(Result<Privacy, StoreError>, &str); 4] = [
         (Ok(Privacy::NotEnforced), "set public access prevention"),
         (Err(StoreError::Denied), "storage.buckets.get"),
@@ -144,7 +153,7 @@ fn ts05_nothing_is_read_or_written_unless_the_bucket_is_private() {
     for (privacy, fix) in refusals {
         store.set_privacy(privacy);
         let before = store.calls().len();
-        for (operation, refusal) in every_operation(&a, id) {
+        for (operation, refusal) in every_operation(&a, id, &token) {
             let refusal = refusal.expect(operation);
             assert!(refusal.to_string().contains(fix), "{operation}: {refusal}");
         }

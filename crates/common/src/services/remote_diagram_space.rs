@@ -10,9 +10,11 @@
 mod error;
 mod gate;
 mod listing;
+mod locks;
 
 pub use error::RemoteError;
 pub use listing::{MAX_LISTED, RemoteListing, RemoteSummary};
+pub use locks::{AcquiredLock, Deleted};
 
 use crate::adapters::diagram_space_store::MAX_DIAGRAMS;
 use crate::adapters::remote_object_store::{ObjectInfo, RemoteObjectStore};
