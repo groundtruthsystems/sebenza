@@ -1077,9 +1077,9 @@
           "description": "Report results with the not-verified-against-GCS table, and ask the operator to check that local diagrams still work by hand.",
           "status": "done",
           "request": {
-            "request_id": "01MB1GYVQGXFAPSJRDHCDDMSJK",
-            "status": "resolved",
-            "raised_at": "2026-12-29T18:28:18Z"
+            "request_id": "01MB1HATKYA280SZWQ5GRR6S4X",
+            "status": "open",
+            "raised_at": "2026-12-29T18:34:50Z"
           },
           "commit_sha": "eda5e3a"
         }
