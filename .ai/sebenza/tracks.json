@@ -81,8 +81,7 @@
         {
           "id": "phase-9",
           "name": "Setup guide and build checks",
-          "status": "blocked",
-          "blocked_reason": "The three-target release build needs this branch on GitHub; waiting for the operator to allow or skip the push."
+          "status": "doing"
         },
         {
           "id": "phase-10",
