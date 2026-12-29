@@ -48,6 +48,11 @@ pub enum RemoteError {
     PrivacyUnverified,
     #[error("your Google Cloud account may not do this in the bucket")]
     AccessDenied,
+    #[error(
+        "this machine cannot sign in to Google Cloud; check its connection, or run: \
+         gcloud auth application-default login"
+    )]
+    SignedOut,
     #[error("the remote space cannot be reached now; try again")]
     Unavailable,
     #[error("the force-unlock journal cannot be written, so the lock was left alone")]

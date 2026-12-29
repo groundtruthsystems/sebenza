@@ -148,11 +148,12 @@ fn ts05_nothing_is_read_or_written_unless_the_bucket_is_private() {
     let (store, a, _, d) = two_machines();
     let id = &d.diagram.id;
     let token = a.svc.lock(id).unwrap().token.reveal();
-    let refusals: [(Result<Privacy, StoreError>, &str); 4] = [
+    let refusals: [(Result<Privacy, StoreError>, &str); 5] = [
         (Ok(Privacy::NotEnforced), "set public access prevention"),
         (Err(StoreError::Denied), "storage.buckets.get"),
         (Err(StoreError::NotFound), "check the bucket's name"),
         (Err(StoreError::Unavailable), "try again"),
+        (Err(StoreError::SignedOut), "gcloud auth"),
     ];
     for (privacy, fix) in refusals {
         store.set_privacy(privacy);

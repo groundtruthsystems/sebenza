@@ -91,13 +91,14 @@ fn confirm_private(store: &dyn RemoteObjectStore) -> Result<(), RemoteError> {
         Ok(Privacy::Enforced) => Ok(()),
         Ok(Privacy::NotEnforced) => Err(RemoteError::NotPrivate),
         Err(StoreError::Denied | StoreError::NotFound) => Err(RemoteError::PrivacyUnverified),
-        Err(_) => Err(RemoteError::Unavailable),
+        Err(other) => Err(read_error(other)),
     }
 }
 
 fn read_error(e: StoreError) -> RemoteError {
     match e {
         StoreError::Denied => RemoteError::AccessDenied,
+        StoreError::SignedOut => RemoteError::SignedOut,
         _ => RemoteError::Unavailable,
     }
 }

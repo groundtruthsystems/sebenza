@@ -49,6 +49,9 @@ pub enum StoreError {
     TooLarge,
     #[error("access denied")]
     Denied,
+    /// This machine has no working sign-in, so nothing was done.
+    #[error("not signed in")]
+    SignedOut,
     /// The bucket could not be reached. For a write, it was certainly not sent.
     #[error("the bucket cannot be reached")]
     Unavailable,
