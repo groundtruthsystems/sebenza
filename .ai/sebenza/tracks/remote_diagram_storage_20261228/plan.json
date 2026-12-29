@@ -522,7 +522,7 @@
           "id": "phase-6-task-1",
           "name": "Write tests for the routes and contract",
           "description": "Write failing server tests for every route, guard, audit entry, limit and startup case, and contract tests for each response and error.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/remote_diagram_routes.rs",
             "crates/sebenza-server/src/remote_diagram_e2e_tests.rs",
@@ -538,13 +538,14 @@
             "frontend/src/lib/api-contract/",
             "frontend/src/lib/api.ts",
             "frontend/src/lib/api.test.ts"
-          ]
+          ],
+          "commit_sha": "5cc0a6d"
         },
         {
           "id": "phase-6-task-2",
           "name": "Implement the routes and contract",
           "description": "Implement /api/remote-diagrams with operator guard, audit, status codes and space header, plus the ts-rest contract and api.ts wrappers.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-server/src/remote_diagram_routes.rs",
             "crates/sebenza-server/src/remote_diagram_e2e_tests.rs",
