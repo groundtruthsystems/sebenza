@@ -354,7 +354,7 @@
           "id": "phase-4-task-3",
           "name": "Write tests for force unlock and reconciliation",
           "description": "Write failing tests for force unlock, malformed locks, journal failure, restarts and every reconciliation outcome.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -365,13 +365,14 @@
             "crates/common/src/adapters/remote_object_store.rs",
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs"
-          ]
+          ],
+          "commit_sha": "72bbe97"
         },
         {
           "id": "phase-4-task-4",
           "name": "Implement force unlock and reconciliation",
           "description": "Implement versioned force unlock with journal intent and outcome, reconciled by reading only.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
