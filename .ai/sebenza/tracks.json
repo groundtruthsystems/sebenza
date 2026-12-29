@@ -41,8 +41,7 @@
         {
           "id": "phase-1",
           "name": "GCS client check and shared groundwork",
-          "status": "blocked",
-          "blocked_reason": "Operator approval of the plan and its edit boundaries."
+          "status": "backlog"
         },
         {
           "id": "phase-2",
