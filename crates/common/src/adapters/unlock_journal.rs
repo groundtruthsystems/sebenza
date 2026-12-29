@@ -40,11 +40,14 @@ pub struct Intent {
 impl Intent {
     /// The version the unlock was sent against.
     pub fn version(&self) -> Version {
-        todo!()
+        Version {
+            generation: self.generation,
+            metageneration: self.metageneration,
+        }
     }
 
     fn is_in(&self, space: &Space) -> bool {
-        todo!()
+        self.bucket == space.bucket && self.prefix == space.prefix
     }
 }
 
@@ -55,11 +58,12 @@ mod or_malformed {
     const MALFORMED: &str = "malformed";
 
     pub fn serialize<S: Serializer>(id: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
-        todo!()
+        s.serialize_str(id.as_deref().unwrap_or(MALFORMED))
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-        todo!()
+        let text = String::deserialize(d)?;
+        Ok((text != MALFORMED).then_some(text))
     }
 }
 
@@ -103,74 +107,137 @@ pub struct UnlockJournal {
 
 impl Default for UnlockJournal {
     fn default() -> Self {
-        todo!()
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/root".to_string());
+        Self::new(PathBuf::from(home).join(".ai/sebenza/remote-diagrams/unlock-journal.jsonl"))
     }
 }
 
 impl UnlockJournal {
     /// The journal at `path`. Nothing is created until the first append.
     pub fn new(path: PathBuf) -> Self {
-        todo!()
+        Self { path }
     }
 
     /// Durably record that a force unlock is about to be sent.
     pub fn append_intent(&self, intent: &Intent) -> io::Result<()> {
-        todo!()
+        append(&mut self.create()?, Record::Intent(intent.clone()))
     }
 
     /// Record how operation `operation_id` ended, unless that is already
     /// known. Returns the outcome that stands.
     pub fn append_outcome(&self, operation_id: &str, outcome: Outcome) -> io::Result<Outcome> {
-        todo!()
+        let mut file = self.create()?;
+        if let Some(earlier) = outcome_of(&records(&mut file)?, operation_id) {
+            return Ok(earlier);
+        }
+        let record = Record::Outcome {
+            operation_id: operation_id.to_string(),
+            ts: now(),
+            outcome,
+        };
+        append(&mut file, record)?;
+        Ok(outcome)
     }
 
     /// The force unlocks of `space` with no outcome yet, oldest first.
     pub fn pending(&self, space: &Space) -> io::Result<Vec<Intent>> {
-        todo!()
+        let Some(mut file) = self.open(false)? else {
+            return Ok(Vec::new());
+        };
+        let records = records(&mut file)?;
+        Ok(records
+            .iter()
+            .filter_map(|record| match record {
+                Record::Intent(intent) if intent.is_in(space) => Some(intent),
+                _ => None,
+            })
+            .filter(|intent| outcome_of(&records, &intent.operation_id).is_none())
+            .cloned()
+            .collect())
     }
 
     /// The recorded outcome of operation `operation_id`.
     pub fn outcome(&self, operation_id: &str) -> io::Result<Option<Outcome>> {
-        todo!()
+        match self.open(false)? {
+            Some(mut file) => Ok(outcome_of(&records(&mut file)?, operation_id)),
+            None => Ok(None),
+        }
     }
 
     fn create(&self) -> io::Result<File> {
-        todo!()
+        self.open(true)?
+            .ok_or_else(|| io::Error::other("the journal is missing after it was created"))
     }
 
     /// The journal, locked. Anything but a regular file is refused, and the
     /// opened file is compared with the path in case it was swapped.
     fn open(&self, create: bool) -> io::Result<Option<File>> {
-        todo!()
+        let folder = self.path.parent().unwrap_or(Path::new("."));
+        refuse_unless(folder, |m| m.is_dir())?;
+        refuse_unless(&self.path, |m| m.is_file())?;
+        let Some(file) = durable_log::open_locked(&self.path, create)? else {
+            return Ok(None);
+        };
+        let (opened, named) = (file.metadata()?, fs::symlink_metadata(&self.path)?);
+        if !named.is_file() || (opened.dev(), opened.ino()) != (named.dev(), named.ino()) {
+            return Err(not_ours());
+        }
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        Ok(Some(file))
     }
 }
 
 /// Refuse a path that exists and is not what `expected` says, symlinks
 /// included.
 fn refuse_unless(path: &Path, expected: impl Fn(&fs::Metadata) -> bool) -> io::Result<()> {
-    todo!()
+    match fs::symlink_metadata(path) {
+        Ok(found) if expected(&found) => Ok(()),
+        Ok(_) => Err(not_ours()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 fn not_ours() -> io::Error {
-    todo!()
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "the force-unlock journal is not a regular file",
+    )
 }
 
 fn append(file: &mut File, record: Record) -> io::Result<()> {
-    todo!()
+    durable_log::read_repaired(file)?;
+    let line = serde_json::to_string(&Line {
+        schema_version: UNLOCK_JOURNAL_SCHEMA_VERSION,
+        record,
+    })?;
+    durable_log::append_line(file, &line)
 }
 
 /// Every record this binary can read; damaged and newer lines are skipped.
 fn records(file: &mut File) -> io::Result<Vec<Record>> {
-    todo!()
+    Ok(durable_log::read_repaired(file)?
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Line>(line).ok())
+        .filter(|line| line.schema_version <= UNLOCK_JOURNAL_SCHEMA_VERSION)
+        .map(|line| line.record)
+        .collect())
 }
 
 /// The first outcome of `operation_id`; a later one never replaces it.
 fn outcome_of(records: &[Record], operation_id: &str) -> Option<Outcome> {
-    todo!()
+    records.iter().find_map(|record| match record {
+        Record::Outcome {
+            operation_id: id,
+            outcome,
+            ..
+        } if id == operation_id => Some(*outcome),
+        _ => None,
+    })
 }
 
 fn now() -> String {
-    todo!()
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 #[cfg(test)]
