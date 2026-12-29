@@ -959,7 +959,7 @@
           "id": "phase-10-task-1",
           "name": "Re-run the whole test plan",
           "description": "Run every scenario against the finished feature, reporting TS-64 and any undone release build as not run.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/",
             "crates/sebenza-server/src/",
@@ -1053,7 +1053,8 @@
             "TS-82",
             "TS-83",
             "TS-84"
-          ]
+          ],
+          "commit_sha": "02dbec3"
         },
         {
           "id": "phase-10-task-2",
@@ -1074,7 +1075,7 @@
           "id": "phase-10-task-3",
           "name": "Write the final report and checkpoint",
           "description": "Report results with the not-verified-against-GCS table, and ask the operator to check that local diagrams still work by hand.",
-          "status": "backlog"
+          "status": "doing"
         }
       ]
     }
