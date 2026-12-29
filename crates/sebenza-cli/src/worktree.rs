@@ -490,16 +490,12 @@ fn parse_list(args: &[String]) -> Result<Parse<ListArgs>> {
 }
 
 fn parse_no_args(args: &[String]) -> Result<Parse<()>> {
-    for arg in args {
-        if arg == "--help" || arg == "-h" {
-            return Ok(Parse::Help);
-        }
-        if arg.starts_with('-') {
-            return Err(anyhow!("Unknown option: {arg}"));
-        }
-        return Err(anyhow!("Unexpected argument: {arg}"));
+    match args.first() {
+        None => Ok(Parse::Parsed(())),
+        Some(arg) if arg == "--help" || arg == "-h" => Ok(Parse::Help),
+        Some(arg) if arg.starts_with('-') => Err(anyhow!("Unknown option: {arg}")),
+        Some(arg) => Err(anyhow!("Unexpected argument: {arg}")),
     }
-    Ok(Parse::Parsed(()))
 }
 
 // ── Command runner ────────────────────────────────────────────────────────
@@ -1259,5 +1255,23 @@ mod tests {
             list_lines(&worktrees, &active())
         );
         assert!(list_lines(&worktrees, &active())[0].contains("feat-a"));
+    }
+
+    #[test]
+    fn a_command_without_arguments_is_judged_by_the_first_one() {
+        let parsed = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            match parse_no_args(&args) {
+                Ok(Parse::Parsed(())) => "runs".to_string(),
+                Ok(Parse::Help) => "help".to_string(),
+                Err(e) => e.to_string(),
+            }
+        };
+        assert_eq!(parsed(&[]), "runs");
+        assert_eq!(parsed(&["--help"]), "help");
+        assert_eq!(parsed(&["-h", "extra"]), "help");
+        assert_eq!(parsed(&["--force"]), "Unknown option: --force");
+        assert_eq!(parsed(&["extra", "--help"]), "Unexpected argument: extra");
+        assert_eq!(parsed(&[""]), "Unexpected argument: ");
     }
 }
