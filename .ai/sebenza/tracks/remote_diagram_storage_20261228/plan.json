@@ -465,7 +465,7 @@
           "id": "phase-5-task-2",
           "name": "Implement the GCS adapter",
           "description": "Implement every port operation with both preconditions, no retries, time limits, bounded reads and client rebuild after an authentication error.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/adapters/gcs_store.rs",
             "crates/sebenza-server/src/adapters/gcs_store/",
@@ -477,13 +477,14 @@
           "depends_on": [
             "phase-5-task-1",
             "phase-4-task-5"
-          ]
+          ],
+          "commit_sha": "b7ec0b8"
         },
         {
           "id": "phase-5-task-3",
           "name": "Execute the adapter scenarios",
           "description": "Run the adapter scenarios without contacting Google or reading its credentials.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-server/src/adapters/gcs_store.rs",
             "crates/sebenza-server/src/adapters/gcs_store/",
