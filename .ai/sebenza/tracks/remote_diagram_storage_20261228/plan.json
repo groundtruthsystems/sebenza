@@ -76,7 +76,7 @@
     {
       "id": "phase-2",
       "name": "Bucket format, settings, port, fake and journal",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -152,7 +152,7 @@
           "id": "phase-2-task-5",
           "name": "Execute test scenarios TS-49 and TS-69",
           "description": "Run the format, settings, fake and journal unit tests and fix any gap they show.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/domain/",
             "crates/common/src/adapters/",
@@ -161,27 +161,30 @@
           "test_scenarios": [
             "TS-49",
             "TS-69"
-          ]
+          ],
+          "commit_sha": "748b725"
         },
         {
           "id": "phase-2-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: unit tests and coverage of the new modules.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "748b725"
         }
-      ]
+      ],
+      "checkpoint_sha": "748b725"
     },
     {
       "id": "phase-3",
       "name": "Remote service: reading, saving and locking",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-3-task-1",
           "name": "Write tests for the privacy gate, reading and creating",
           "description": "Write failing two-service tests for privacy, listing, caching, unusable objects, opening, creating and copying.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
