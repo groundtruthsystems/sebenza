@@ -43,7 +43,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tracing::Subscriber;
-use tracing_subscriber::filter::EnvFilter;
+use tracing_subscriber::filter::{EnvFilter, FilterExt, filter_fn};
 use tracing_subscriber::layer::{Filter, Layer, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -101,7 +101,10 @@ fn log_filter<S>(configured: EnvFilter) -> impl Filter<S>
 where
     S: Subscriber + for<'a> LookupSpan<'a>,
 {
-    configured
+    const SILENT: [&str; 5] = ["google_cloud", "tonic", "h2", "reqwest", "hyper_util"];
+    configured.and(filter_fn(|event| {
+        !SILENT.iter().any(|lib| event.target().starts_with(lib))
+    }))
 }
 
 #[tokio::main]
@@ -316,8 +319,10 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
             gate.probe().await;
         });
     }
-    let app = server::build_router(state);
+    let remote = Arc::new(remote_space());
+    let app = server::build_router(state).layer(axum::Extension(remote.clone()));
     let listener = tokio::net::TcpListener::bind(addr).await?;
+    tokio::spawn(async move { remote.reconcile().await });
     tracing::info!(
         "Sebenza serve: http://localhost:{port} (project: {project_dir}, prefix: /{})",
         launch.prefix
@@ -344,6 +349,19 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
         .await?;
     adapters::instance_registry::deregister(port, Some(pid));
     Ok(())
+}
+
+/// The remote diagram space the machine's settings ask for. The bucket is
+/// first contacted when it is first used.
+fn remote_space() -> remote_diagram_routes::RemoteSpace {
+    remote_diagram_routes::RemoteSpace::new(
+        common::config::load_remote_diagrams(),
+        |space| {
+            let runtime = tokio::runtime::Handle::current();
+            Arc::new(adapters::gcs_store::GcsStore::new(runtime, &space.bucket))
+        },
+        Default::default(),
+    )
 }
 
 /// Start the standards-review workers when a conformant launcher exists;
