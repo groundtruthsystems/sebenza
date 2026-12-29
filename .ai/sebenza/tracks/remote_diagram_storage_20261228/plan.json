@@ -184,7 +184,7 @@
           "id": "phase-3-task-1",
           "name": "Write tests for the privacy gate, reading and creating",
           "description": "Write failing two-service tests for privacy, listing, caching, unusable objects, opening, creating and copying.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -195,13 +195,14 @@
             "crates/common/src/adapters/remote_object_store.rs",
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs"
-          ]
+          ],
+          "commit_sha": "9677ce9"
         },
         {
           "id": "phase-3-task-2",
           "name": "Implement the privacy gate, reading and creating",
           "description": "Implement the only path to the port, with listing, summary cache, opening, creating and copying.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
