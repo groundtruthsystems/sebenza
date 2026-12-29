@@ -19,6 +19,9 @@ mod operator_e2e_tests;
 mod operator_routes;
 #[cfg(test)]
 mod project_review_e2e_tests;
+#[cfg(test)]
+mod remote_diagram_e2e_tests;
+mod remote_diagram_routes;
 mod review_run_routes;
 mod server;
 mod services;
@@ -39,6 +42,11 @@ use services::project_manager::ProjectManager;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tracing::Subscriber;
+use tracing_subscriber::filter::EnvFilter;
+use tracing_subscriber::layer::{Filter, Layer, SubscriberExt};
+use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::util::SubscriberInitExt;
 
 #[derive(Parser)]
 #[command(name = "sebenza-server", about = "Sebenza backend daemon (Rust)")]
@@ -87,13 +95,21 @@ fn resolve_bind_addr(host_flag: Option<&str>, host_env: Option<&str>, port: u16)
     }
 }
 
+/// `configured`, but never the Google client library or what carries its
+/// requests: they can log credentials, lock hashes and holder names.
+fn log_filter<S>(configured: EnvFilter) -> impl Filter<S>
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+{
+    configured
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
+    let configured = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let output = tracing_subscriber::fmt::layer();
+    tracing_subscriber::registry()
+        .with(output.with_filter(log_filter(configured)))
         .init();
 
     let cli = Cli::parse();
@@ -380,6 +396,40 @@ fn resolve_frontend_dist(_project_dir: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Clone, Default)]
+    struct Written(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Written {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    // TS-77
+    #[test]
+    fn the_google_library_is_never_logged() {
+        let written = Written::default();
+        let sink = written.clone();
+        let output = tracing_subscriber::fmt::layer().with_writer(move || sink.clone());
+        let configured = EnvFilter::new("trace,google_cloud_storage=trace,h2=trace");
+        let subscriber =
+            tracing_subscriber::registry().with(output.with_filter(log_filter(configured)));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::error!(target: "google_cloud_storage::storage", "hidden");
+            tracing::error!(target: "google_cloud_gax_internal::grpc", "hidden");
+            tracing::error!(target: "google_cloud_auth", "hidden");
+            tracing::error!(target: "h2::codec", "hidden");
+            let span = tracing::error_span!(target: "google_cloud_storage", "hidden");
+            span.in_scope(|| tracing::trace!("shown"));
+        });
+        let written = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
+        assert!(written.contains("shown") && !written.contains("hidden"), "{written}");
+    }
 
     #[test]
     fn defaults_to_loopback_when_nothing_is_set() {
