@@ -372,7 +372,7 @@
           "id": "phase-4-task-4",
           "name": "Implement force unlock and reconciliation",
           "description": "Implement versioned force unlock with journal intent and outcome, reconciled by reading only.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -386,13 +386,14 @@
           ],
           "depends_on": [
             "phase-4-task-3"
-          ]
+          ],
+          "commit_sha": "26e3550"
         },
         {
           "id": "phase-4-task-5",
           "name": "Execute the lost-response and force-unlock scenarios",
           "description": "Run the service scenarios for lost responses, former holders, force unlock and reconciliation, which gate the GCS adapter.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
