@@ -175,6 +175,26 @@ impl fmt::Debug for Lock {
     }
 }
 
+/// Who holds a lock, as anyone may see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub lock_id: String,
+    /// A label, not a verified identity.
+    pub label: String,
+    pub started_at: String,
+}
+
+impl Lock {
+    /// The lock without its token's hash.
+    pub fn holder(&self) -> Holder {
+        Holder {
+            lock_id: self.lock_id.clone(),
+            label: self.holder.clone(),
+            started_at: self.started_at.clone(),
+        }
+    }
+}
+
 /// What an object's metadata says about its lock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LockState {
