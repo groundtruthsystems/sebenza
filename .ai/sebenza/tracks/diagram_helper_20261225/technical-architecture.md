@@ -5,7 +5,9 @@
 ## Narrative
 
 The helper adds no deployed part, port or dependency. It runs inside the existing daemon (the Sebenza
-server) on the operator's Linux or macOS machine, as one more child process: `claude`.
+server) on the operator's machine, as one more child process: `claude`. The helper runs on Linux only: on any
+other system the daemon refuses each message, until TS-39 has passed there and the system is added in the
+code. The rest of Sebenza is not affected.
 
 Before accepting a message, the daemon checks that the installed `claude` can be confined, and refuses
 the message if not. There is no fallback to the older read-only profile.
@@ -28,6 +30,7 @@ silently replaced, so the daemon refuses the turn and names what to set in its o
 | Defaults | `model`: the Coordinator's if it runs `claude`, otherwise the CLI's default. `timeout_secs`: 180, allowed 1 to 600 |
 | Compatibility | Existing files work unchanged. An older daemon rejects a file that has `diagrams`; the README says to remove it before downgrading |
 | Dashboard save | Keeps the `diagrams` block when the saved form omits it |
+| Accepted systems | Linux. Any other, known or not, is refused before anything is stored, copied or sent, and the panel says why. No setting turns this off |
 | Accepted CLI | Version 2.1.358 or later, read before each message with the handover chat's `read_version` (about 10 ms). The real file, with links resolved, is found once per turn and used for both the check and the run |
 | User settings that refuse a turn | A provider switch (Bedrock, Vertex), address, region, project, AWS profile, API key or login token that differs from, or is missing in, what the child will receive. A sign-in helper (`apiKeyHelper`), unless the child receives a key or token. Microsoft Foundry is always refused, there or in the daemon's environment |
 | Refusal | `agent_refused` with a fixed message, before anything is stored or copied |
@@ -46,7 +49,7 @@ silently replaced, so the daemon refuses the turn and names what to set in its o
 
 ```mermaid
 flowchart LR
-  subgraph machine["Operator's machine (Linux or macOS)"]
+  subgraph machine["Operator's machine (Linux)"]
     ui["Browser: Diagrams page"]
     cli["sebenza-cli"]
     subgraph daemon["Sebenza daemon (one process)"]

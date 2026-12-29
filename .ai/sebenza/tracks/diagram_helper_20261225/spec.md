@@ -9,7 +9,7 @@ A chat panel on the Diagrams page runs a confined, read-only `claude` helper ove
 ## Functional Requirements
 
 - **FR-01** A `DiagramHelper` role always runs `claude` with the fixed confined launch flags; other roles are unchanged.
-- **FR-02** A message is refused before anything is stored if `claude` is missing, too old, or user settings choose another provider or sign-in.
+- **FR-02** A message is refused before anything is stored if the system is not Linux, `claude` is missing or too old, or user settings choose another provider or sign-in.
 - **FR-03** `factory.diagrams.helper` sets an optional model and time limit (default 180 s, 1 to 600).
 - **FR-04** Each turn copies permitted diagrams, components and an index to a new owner-only directory, removed afterwards.
 - **FR-05** Flagged items are withheld until the operator grants one item, revision and provider; a flagged message or selected diagram stops the turn.

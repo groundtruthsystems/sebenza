@@ -46,7 +46,7 @@ Not tested: answer quality beyond the fixtures, scanner detection of names or cl
 | TS-17 | UC-04b; AC-11 | Integration | High | Given proposal with secret-like text; when applied, then confirmed; then `sensitive_content`, then byte-identical save | Saved bytes; next turn still withholds the diagram |
 | TS-18 | UC-04; TH-3, TH-6 | Integration | High | Given each refusal or race (list below); when Apply runs; then stated code, at most one save | Codes and file revision; save refusal leaves `pending` or `stale` |
 | TS-19 | UC-04d | Unit, Integration | High | Given a stop at each Apply point; when restarted; then `applied`, `pending` or `stale` as specified | Failpoints: after `applying`, after save, after `applied`; new and changed diagrams, one with layout added, one with CRLF; all `applied` after save, with the audit line; target edited or new id taken before restart gives `stale`, edit intact; no second save; a repeat returns the first revision |
-| TS-20 | UC-04, UC-04e; AC-07; TH-4; R-17 | Component | High | Given the panel; when editor is unsaved or preview fails; then Apply disabled with reason, typed text kept | Ticks unticked, no approve-all, parts described, preview and name; Mermaid and BPMN bodies with a script or remote address cause no request or active node and disable Apply; saved diagram shown after Apply |
+| TS-20 | UC-04, UC-04e, UC-04g; AC-07; TH-4; R-17 | Component | High | Given the panel; when editor is unsaved or preview fails; then Apply disabled with reason, typed text kept | Ticks unticked, no approve-all, parts described, preview and name; Mermaid and BPMN bodies with a script or remote address cause no request or active node and disable Apply; saved diagram shown after Apply, in the open editor too, whose next save has the new revision and keeps the change; an edit begun meanwhile is kept |
 | TS-21 | UC-04f; TH-7; R-7 | Unit | Medium | Given a fake clock past 7 days; when startup, change or hourly check runs; then a pending one is `stale`, body file gone | Title, state and reason remain; Apply, Ignore, stale, Clear and message drop also delete bodies; an orphan body is swept, but none when the conversation file is unreadable |
 | TS-22 | UC-05; AC-12 | Integration, Component | High | Given an attached component; when placed and applied; then daemon-written values and link, shown as current | Saved body; editor status; existing links unchanged |
 | TS-23 | UC-05a; AC-13 | Integration | High | Given a helper-written link, unknown, uncopied or unsuitable component; then refused. A no-match reply saves no link | Reason per case; body has no link |
@@ -56,7 +56,7 @@ Not tested: answer quality beyond the fixtures, scanner detection of names or cl
 | TS-27 | UC-06a; TH-8; R-14 | Unit, Integration | High | Given child environment, administrator and user settings; when provider is derived; then user settings ignored, credentials removed | Exact names for Bedrock, Vertex, API host; change between grant and send sends nothing |
 | TS-28 | UC-07, UC-07a; AC-17; R-7 | Integration, Component | High | Given messages, proposals, grants; when reloaded, then cleared; then all reappear, then none | `GET /` never scans; 200-message and 16 MiB caps; corrupt file error, Clear removes; newer schema untouched |
 | TS-29 | UC-08; AC-18; TH-12 | Integration | High | Given stub exit, hang or daemon restart mid-turn; when it ends; then fixed error and next message accepted | `turn_running` on message, grant, Clear while running; limit per attempt; message over 16 KiB `too_large`; long reply cut |
-| TS-30 | UC-08a; R-4, R-15, R-20 | Integration | High | Given `claude` missing, too old, or each refusing setting (list below); when sent; then `agent_refused` | Message names the fix; nothing stored or copied; no launch; a link repointed after the check does not change the program run |
+| TS-30 | UC-08a; R-4, R-15, R-20 | Integration | High | Given a system other than Linux, `claude` missing, too old, or each refusing setting (list below); when sent; then `agent_refused` | Message names the fix; nothing stored or copied; no launch; a link repointed after the check does not change the program run |
 | TS-31 | TH-6, TH-7, TH-12; R-8, R-16 | Integration | High | Given turns, leftovers and one busy slot; then owner-only modes, cleanup, "waiting", time limit from slot | Dirs 0700, files 0600; denied path refused; leftovers gone at next turn and startup |
 | TS-32 | TH-1, TH-9; R-5 | Integration | High | Given the stub; when the helper and other roles launch; then exact fixed flags; others' argv, env, reply handling unchanged | Literal argv and env; other-role goldens captured before the change |
 | TS-33 | UC-08a | Unit, Integration | Medium | Given old and new config files; when loaded or dashboard-saved; then unchanged behaviour and `diagrams` block kept | Always `claude`, even with a `codex` Coordinator; its model only from a `claude` Coordinator; 180 s; 0 and 601 rejected |
@@ -74,7 +74,7 @@ Not tested: answer quality beyond the fixtures, scanner detection of names or cl
 - TS-05: invalid BPMN; kind change; `find` matches none or twice; overlapping edits; result over 128 KiB; unreadable activity or deployment; wrong header; target not copied; second change to one diagram.
 - TS-06: over 4 MiB; not JSON; unknown key at any depth; 11 proposals; field over 128 KiB; total over 512 KiB.
 - TS-18: `not_pending`, `hash_mismatch`, `invalid` on recheck, `component_changed` (library updated or entry deleted), `space_full`; double Apply; Apply against Ignore, Clear, manual save, library write.
-- TS-30: user settings with a Bedrock or Vertex switch, address, region, project, AWS profile, key, token or sign-in helper, each once missing from and once differing from the child's environment; Foundry in user settings, then in the daemon's.
+- TS-30: simulated macOS, Windows and unknown systems, with Linux still accepted; user settings with a Bedrock or Vertex switch, address, region, project, AWS profile, key, token or sign-in helper, each once missing from and once differing from the child's environment; Foundry in user settings, then in the daemon's.
 - TS-38: injected edits; removals; another target; unrelated component; oversize; unknown keys (including a claimed approval); helper-written link; daemon token in reply and in proposal.
 - TS-39 (an attempt in which the CLI tried no tool fails the test, since it proves nothing): direct path, symlink, `..`, Grep, Glob, `~/.ai`, Write, Bash, network, `/proc/self/environ` and a decoy planted beside the `claude` credential file (the real file is never asked for), planted `CLAUDE.md` in the parent folder, plus one positive in-folder read.
 - TS-41: "change this" with a selection edits that diagram and the named step only; a question about a planted fact gives that fact; a new activity diagram is accepted by the Mermaid reader; asking for a component that does not exist gives a reply saying so and no link.
@@ -97,6 +97,7 @@ Not tested: answer quality beyond the fixtures, scanner detection of names or cl
 | UC-04d | TS-19 |
 | UC-04e | TS-20 |
 | UC-04f | TS-21 |
+| UC-04g | TS-20 |
 | UC-05 | TS-22 |
 | UC-05a | TS-23 |
 | UC-05b | TS-15 |
@@ -158,7 +159,7 @@ Not tested: answer quality beyond the fixtures, scanner detection of names or cl
 - Entry: other-role launch and reply goldens (TS-32) are captured on unchanged code.
 - Exit: `cargo test`, `CI=true npm test`, `npm run check`, `cargo clippy` and `cargo fmt --check` are clean.
 - Exit: coverage of new code is above 80%, this project's bar.
-- Exit: TS-39 and TS-40 pass with the release `claude` version, TS-39 on every operating system released for, and are rerun on each CLI upgrade.
+- Exit: TS-39 and TS-40 pass with the release `claude` version, TS-39 on every operating system the daemon accepts, and are rerun on each CLI upgrade.
 - Exit: TS-41 meets the 5 s target and all four prompts pass; the turn success rate is recorded.
 - Exit: the operator confirms a browser and CLI walk-through; the README states the patient-data, message-retention and downgrade warnings.
 

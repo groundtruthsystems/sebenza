@@ -77,8 +77,9 @@ Copied from the approved requirements, which are not committed.
 | UC-04b | Operator | The proposal holds text that looks sensitive | 3'. Refused until confirmed; the text is saved unaltered | AC-11 |
 | UC-04c | Operator | A required approval is missing, or the target was not asked for | 3'. Refused until each is given | AC-14, AC-16 |
 | UC-04d | Daemon | It stops while applying | 3'. At startup, settles the proposal as applied, pending or stale | solution design "Apply once" |
-| UC-04e | Operator | The target has unsaved edits in the open editor, or the preview fails | 2'. Apply is disabled and says why | solution design "Diagram checks" |
+| UC-04e | Operator | The target has unsaved edits in the open editor, or a name is being typed there, or the preview fails | 2'. Apply is disabled and says why | solution design "Diagram checks" |
 | UC-04f | Daemon | A proposal is 7 days old and not applied | 1'. Its body is deleted; it shows as stale, with the reason | solution design "Retention and ownership" |
+| UC-04g | Operator | Applies to the diagram open in the editor, without unsaved edits | 4'. The editor stays open and shows the saved diagram 5'. Edits begun while it was saved are kept, and saving them offers theirs or mine | operator's request, 2026-12-28 |
 | UC-05 | Operator | Asks to use a shared component | 1. Helper names the component 2. Daemon writes its values and link 3. Applied copy shows as current | AC-12 |
 | UC-05a | Operator | No component matches | 1'. Helper says so; no link is written | AC-13 |
 | UC-05b | Operator | The helper picks a component that was not attached to the message | 2'. It needs its own approval, showing its name | AC-16 |
@@ -87,7 +88,7 @@ Copied from the approved requirements, which are not committed.
 | UC-07 | Operator | Reloads the page | 1. Conversation, proposals and grants show again | AC-17 |
 | UC-07a | Operator | Clears the conversation | 1'. Messages, proposals and grants are deleted | solution design "Diagram chat API" |
 | UC-08 | Operator | A turn fails, times out or is interrupted | 1. The error shows in the chat 2. Another message can be sent | AC-18 |
-| UC-08a | Operator | The helper cannot run: `claude` is missing or too old to confine, or its provider is set only in user settings | 1'. The message is refused, naming what to change | solution design "Confinement" |
+| UC-08a | Operator | The helper cannot run: the operating system is not one TS-39 has passed on, `claude` is missing or too old to confine, or its provider is set only in user settings | 1'. The message is refused, naming what to change | solution design "Confinement" |
 | UC-09 | Daemon | Diagram, title or component text contains instructions | 1. Text reaches the helper marked as data 2. Limits above hold whatever it replies | AC-16 |
 | UC-10 | CLI user | Runs `sebenza-cli diagrams chat` | 1. `say` sends a message, optionally naming a selected diagram by id 2. `log` prints the conversation 3. If consent is needed, it points to the web page | _(assumption)_ this project's rule that the CLI matches the web page |
 
