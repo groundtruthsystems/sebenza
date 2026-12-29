@@ -30,6 +30,16 @@ pub enum Deleted {
     Gone,
 }
 
+/// What became of the token's lock after a write whose answer was lost.
+enum After {
+    ObjectGone,
+    SameLock,
+    /// Cleared, or replaced by another lock.
+    OtherLock,
+    /// The lock data is damaged or newer than this binary.
+    Unclear,
+}
+
 impl RemoteDiagramService {
     /// Take the lock of diagram `id`, which must be unlocked.
     pub fn lock(&self, id: &str) -> Result<AcquiredLock, RemoteError> {
@@ -55,6 +65,13 @@ impl RemoteDiagramService {
                 let metadata = format::with_lock(&info.metadata, &lock);
                 store.set_metadata(&info.name, info.version, &metadata)
             },
+            |info| {
+                let now = self.after_lost_answer(&info.name)?;
+                match now.map(|info| (held_by(&info, &token), info.version)) {
+                    Some((Ok(()), version)) => Ok(version),
+                    _ => Err(RemoteError::OutcomeUnknown),
+                }
+            },
         )?;
         Ok(AcquiredLock {
             lock_id: lock.lock_id,
@@ -74,10 +91,15 @@ impl RemoteDiagramService {
             },
             |store, info| {
                 let metadata = format::without_lock(&info.metadata);
-                store.set_metadata(&info.name, info.version, &metadata)
+                store
+                    .set_metadata(&info.name, info.version, &metadata)
+                    .map(|_| ())
+            },
+            |info| match self.lock_after_lost_answer(info, &token)? {
+                After::ObjectGone | After::OtherLock => Ok(()),
+                After::SameLock | After::Unclear => Err(RemoteError::OutcomeUnknown),
             },
         )
-        .map(|_| ())
     }
 
     /// Replace every field of diagram `id` but its type. The lock is kept.
@@ -111,13 +133,18 @@ impl RemoteDiagramService {
             let metadata = format::with_save(&info.metadata, &save_id);
             Ok((info, diagram, content, metadata))
         };
-        let remote = self.change(check, |store, (info, diagram, content, metadata)| {
-            let version = store.replace(&info.name, info.version, content.as_bytes(), metadata)?;
-            Ok(RemoteDiagram {
-                diagram: diagram.clone(),
-                lock: LockStatus::of(metadata, version),
-            })
-        })?;
+        let remote = self.change(
+            check,
+            |store, (info, diagram, content, metadata)| {
+                let version =
+                    store.replace(&info.name, info.version, content.as_bytes(), metadata)?;
+                Ok(RemoteDiagram {
+                    diagram: diagram.clone(),
+                    lock: LockStatus::of(metadata, version),
+                })
+            },
+            |(info, diagram, _, _)| self.stored_by(&info.name, &save_id, diagram),
+        )?;
         let confirmed = checked.map(|(_, findings)| findings).unwrap_or_default();
         Ok(RemoteSaved { remote, confirmed })
     }
@@ -133,18 +160,28 @@ impl RemoteDiagramService {
         let token = self.token(token)?;
         self.change(
             |bucket| self.editable(bucket, id, &token, expected_revision),
-            |store, current| store.delete(&current.info.name, current.info.version),
+            |store, Loaded { info, .. }| {
+                store.delete(&info.name, info.version)?;
+                Ok(Deleted::Confirmed)
+            },
+            |Loaded { info, .. }| match self.lock_after_lost_answer(info, &token)? {
+                After::ObjectGone => Ok(Deleted::Gone),
+                // It is still there and this token can no longer delete it.
+                After::OtherLock => Err(RemoteError::LockLost),
+                After::SameLock | After::Unclear => Err(RemoteError::OutcomeUnknown),
+            },
         )
-        .map(|()| Deleted::Confirmed)
     }
 
     /// Check, then write at the version checked. When the bucket refuses the
     /// version, checking again finds the cause. If there is none, only
-    /// something unrelated changed, and the write is tried once more.
+    /// something unrelated changed, and the write is tried once more. When
+    /// the answer is lost, `lost` looks for proof; nothing is sent again.
     fn change<C, T>(
         &self,
         mut check: impl FnMut(&OpenBucket<'_>) -> Result<C, RemoteError>,
         write: impl Fn(&dyn RemoteObjectStore, &C) -> Result<T, StoreError>,
+        lost: impl Fn(&C) -> Result<T, RemoteError>,
     ) -> Result<T, RemoteError> {
         for _ in 0..2 {
             let bucket = self.bucket.open()?;
@@ -153,11 +190,53 @@ impl RemoteDiagramService {
                 Ok(done) => return Ok(done),
                 Err(WriteFailure::Clash) => {}
                 Err(WriteFailure::Refused(e)) => return Err(e),
-                Err(WriteFailure::Lost) => return Err(RemoteError::OutcomeUnknown),
+                Err(WriteFailure::Lost) => return lost(&current),
             }
         }
         check(&self.bucket.open()?)?;
         Err(RemoteError::Unavailable)
+    }
+
+    /// The object after a write whose answer was lost, or none if it is gone.
+    /// When it cannot be read, nothing is known.
+    fn after_lost_answer(&self, name: &str) -> Result<Option<ObjectInfo>, RemoteError> {
+        match self.bucket.open().and_then(|bucket| bucket.stat(name)) {
+            Ok(info) => Ok(Some(info)),
+            Err(RemoteError::NotFound) => Ok(None),
+            Err(_) => Err(RemoteError::OutcomeUnknown),
+        }
+    }
+
+    /// `diagram` as stored, if the object still carries this request's
+    /// `save_id`. Anything else proves neither success nor failure.
+    pub(super) fn stored_by(
+        &self,
+        name: &str,
+        save_id: &str,
+        diagram: &SharedDiagram,
+    ) -> Result<RemoteDiagram, RemoteError> {
+        match self.after_lost_answer(name)? {
+            Some(info) if format::save_id(&info.metadata) == Some(save_id) => Ok(RemoteDiagram {
+                diagram: diagram.clone(),
+                lock: LockStatus::of(&info.metadata, info.version),
+            }),
+            _ => Err(RemoteError::OutcomeUnknown),
+        }
+    }
+
+    fn lock_after_lost_answer(
+        &self,
+        info: &ObjectInfo,
+        token: &LockToken,
+    ) -> Result<After, RemoteError> {
+        let Some(now) = self.after_lost_answer(&info.name)? else {
+            return Ok(After::ObjectGone);
+        };
+        Ok(match held_by(&now, token) {
+            Ok(()) => After::SameLock,
+            Err(RemoteError::LockLost) => After::OtherLock,
+            Err(_) => After::Unclear,
+        })
     }
 
     /// The token as sent. One made for another bucket or prefix holds

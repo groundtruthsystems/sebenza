@@ -310,6 +310,11 @@ pub fn with_force_unlock(metadata: &Metadata, operation_id: &str) -> Metadata {
     changed
 }
 
+/// The lock id as stored, even when the rest of the lock is damaged.
+pub fn stored_lock_id(metadata: &Metadata) -> Option<&str> {
+    metadata.get(LOCK_ID).map(String::as_str)
+}
+
 /// The save that wrote the content.
 pub fn save_id(metadata: &Metadata) -> Option<&str> {
     metadata.get(SAVE_ID).map(String::as_str)

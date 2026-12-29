@@ -152,22 +152,23 @@ impl RemoteDiagramService {
     fn store_new(&self, diagram: SharedDiagram) -> Result<RemoteDiagram, RemoteError> {
         let content = encoded(&diagram)?;
         let name = self.space.object_name(&diagram.id);
-        let metadata = format::for_new(&random_ulid());
+        let save_id = random_ulid();
+        let metadata = format::for_new(&save_id);
         let bucket = self.bucket.open()?;
         let stored = bucket.list(&self.space.folder(), MAX_DIAGRAMS)?;
         if stored.objects.len() >= MAX_DIAGRAMS {
             return Err(RemoteError::Full);
         }
-        let version = bucket
-            .write(|store| store.create(&name, content.as_bytes(), &metadata))
-            .map_err(|failure| match failure {
-                WriteFailure::Refused(e) => e,
-                // Only a random id that was already taken gets here.
-                WriteFailure::Clash => RemoteError::Unavailable,
-                WriteFailure::Lost => RemoteError::OutcomeUnknown,
-            })?;
-        let lock = LockStatus::of(&metadata, version);
-        Ok(RemoteDiagram { diagram, lock })
+        match bucket.write(|store| store.create(&name, content.as_bytes(), &metadata)) {
+            Ok(version) => Ok(RemoteDiagram {
+                diagram,
+                lock: LockStatus::of(&metadata, version),
+            }),
+            Err(WriteFailure::Refused(e)) => Err(e),
+            // Only a random id that was already taken gets here.
+            Err(WriteFailure::Clash) => Err(RemoteError::Unavailable),
+            Err(WriteFailure::Lost) => self.stored_by(&name, &save_id, &diagram),
+        }
     }
 
     /// Diagram `id` as it is now. A save that lands between reading the
