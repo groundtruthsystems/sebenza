@@ -32,3 +32,15 @@ The operator asked for these points to be checked in particular:
 3. That nothing is saved until the operator applies a proposal, and the provider consent rules.
 4. The editor update: unsaved edits, a name still being typed, and the choice between "Load theirs" and "Keep mine".
 5. The clippy fix.
+
+## Code review round 1 of 3 (accepted by the daemon, at 4574fa4)
+
+Verdict: changes. The reviewer did not check live confinement or injection.
+
+| Finding | Severity | Task | Fix |
+|---|---|---|---|
+| F-1 A provider switch seen only by the chat view can still revive grants | High | phase-4-task-2 | eaa823c. Reading the chat, startup and the hourly pass end such grants, and those whose item changed |
+| F-3 A message not sent before can enter history on several providers | High | phase-4-task-2 | eaa823c. It records the provider and grants of the turn that first sends it |
+| F-4 Message consent can refer to text the operator has replaced | Medium | phase-6-task-2 | ad9bf6f. Also for a diagram that is no longer chosen, and for text typed while the message before it is sent |
+
+Also changed since, at the operator's request: a proposed UML change can be shown full screen like a BPMN one, and a full-screen editor stays so when a proposal is applied.
