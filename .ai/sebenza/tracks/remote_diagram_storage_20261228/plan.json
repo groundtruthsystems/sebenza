@@ -774,7 +774,7 @@
           "id": "phase-8-task-2",
           "name": "Implement listing, viewing and locking",
           "description": "Implement the switch, lock display and read-only editors by passing a local or remote save target.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/",
@@ -787,7 +787,8 @@
           ],
           "depends_on": [
             "phase-8-task-1"
-          ]
+          ],
+          "commit_sha": "a1e3286"
         },
         {
           "id": "phase-8-task-3",
@@ -810,7 +811,7 @@
           "id": "phase-8-task-4",
           "name": "Implement saving, copying and recovery",
           "description": "Implement remote save, copy, delete, kept edits and tab token storage.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/",
