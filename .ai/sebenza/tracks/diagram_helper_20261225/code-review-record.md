@@ -62,3 +62,13 @@ Found while fixing F-1, and fixed in 0916cd9:
 - A turn whose sender disconnected, or whose result could not be saved, showed as running for up to an hour.
 
 Left as it is: an item that cannot be read for any reason ends its grant. It fails safe; the operator has to allow it again.
+
+## Code review round 3 of 3 (accepted by the daemon, at 8500dbe)
+
+Verdict: changes. F-1 is resolved. No round is left, so the track has no accepted review.
+
+| Finding | Severity | Task | Fix |
+|---|---|---|---|
+| F-5 Successful Apply leaves the previous revision's disclosure grant live | High | phase-5-task-1 | Open, waiting for the operator's decision |
+
+The grant for the diagram's old text ends the next time the chat is read, not in the step that records the Apply. If the old text is put back before then, it can be sent without asking again.
