@@ -45,18 +45,19 @@
           "id": "phase-1-task-3",
           "name": "Extract the durable log helpers",
           "description": "Write tests for durable_log.rs, then move locked append, roll-back and torn-line repair out of review_log with its tests unmodified.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/adapters/durable_log.rs",
             "crates/common/src/adapters/review_log.rs",
             "crates/common/src/adapters/mod.rs"
-          ]
+          ],
+          "commit_sha": "9d6877e"
         },
         {
           "id": "phase-1-task-4",
           "name": "Execute test scenario TS-03",
           "description": "Run the existing local, review-log and frontend suites and confirm their test files are unchanged.",
-          "status": "backlog",
+          "status": "doing",
           "test_scenarios": [
             "TS-03"
           ]
