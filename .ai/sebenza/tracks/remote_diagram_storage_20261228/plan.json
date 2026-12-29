@@ -308,7 +308,7 @@
     {
       "id": "phase-4",
       "name": "Remote service: lost responses and force unlock",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -393,7 +393,7 @@
           "id": "phase-4-task-5",
           "name": "Execute the lost-response and force-unlock scenarios",
           "description": "Run the service scenarios for lost responses, former holders, force unlock and reconciliation, which gate the GCS adapter.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -427,27 +427,30 @@
             "TS-80",
             "TS-81",
             "TS-84"
-          ]
+          ],
+          "commit_sha": "ca61542"
         },
         {
           "id": "phase-4-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: all of the solution design's required tests pass against the fake.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "ca61542"
         }
-      ]
+      ],
+      "checkpoint_sha": "ca61542"
     },
     {
       "id": "phase-5",
       "name": "GCS adapter",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-5-task-1",
           "name": "Write tests for the GCS adapter",
           "description": "Write failing tests with library stubs and a loopback server for requests sent, single sends, error classification and bounds.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-server/src/adapters/gcs_store.rs",
             "crates/sebenza-server/src/adapters/gcs_store/",
