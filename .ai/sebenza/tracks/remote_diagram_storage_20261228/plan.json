@@ -83,7 +83,7 @@
           "id": "phase-2-task-1",
           "name": "Write tests for the format, settings, fake and journal",
           "description": "Write failing tests for the metadata codec, lock states, settings, fake preconditions and faults, and journal file safety.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/domain/remote_diagram.rs",
             "crates/common/src/domain/mod.rs",
@@ -94,13 +94,14 @@
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/mod.rs",
             "crates/common/Cargo.toml"
-          ]
+          ],
+          "commit_sha": "d8ae75f"
         },
         {
           "id": "phase-2-task-2",
           "name": "Implement the metadata codec and settings",
           "description": "Implement object names, lock states, evidence, space tag, and remoteDiagrams parsing that disables remote when malformed.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/domain/remote_diagram.rs",
             "crates/common/src/domain/mod.rs",
