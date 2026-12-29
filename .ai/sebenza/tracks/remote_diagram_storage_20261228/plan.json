@@ -443,7 +443,7 @@
     {
       "id": "phase-5",
       "name": "GCS adapter",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -484,7 +484,7 @@
           "id": "phase-5-task-3",
           "name": "Execute the adapter scenarios",
           "description": "Run the adapter scenarios without contacting Google or reading its credentials.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/adapters/gcs_store.rs",
             "crates/sebenza-server/src/adapters/gcs_store/",
@@ -499,27 +499,30 @@
             "TS-66",
             "TS-67",
             "TS-68"
-          ]
+          ],
+          "commit_sha": "b7ec0b8"
         },
         {
           "id": "phase-5-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: adapter tests, coverage of gcs_store.rs and cargo audit.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "b7ec0b8"
         }
-      ]
+      ],
+      "checkpoint_sha": "b7ec0b8"
     },
     {
       "id": "phase-6",
       "name": "Daemon routes, guard, audit and contract",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-6-task-1",
           "name": "Write tests for the routes and contract",
           "description": "Write failing server tests for every route, guard, audit entry, limit and startup case, and contract tests for each response and error.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/sebenza-server/src/remote_diagram_routes.rs",
             "crates/sebenza-server/src/remote_diagram_e2e_tests.rs",
