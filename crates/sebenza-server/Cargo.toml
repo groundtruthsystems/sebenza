@@ -32,4 +32,5 @@ google-cloud-auth = { workspace = true }
 google-cloud-wkt = { workspace = true }
 
 [dev-dependencies]
+common = { workspace = true, features = ["test-fakes"] }
 tokio-tungstenite = { workspace = true }
