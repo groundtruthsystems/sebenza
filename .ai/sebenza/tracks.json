@@ -95,9 +95,9 @@
         "percentage": 100
       },
       "request": {
-        "request_id": "01MAZXPTW17YQ1K35ZVSCKP77N",
-        "status": "resolved",
-        "raised_at": "2026-12-29T03:32:37Z"
+        "request_id": "01MB1H72HHHJBB9QBXCT4SBHR0",
+        "status": "open",
+        "raised_at": "2026-12-29T18:32:47Z"
       },
       "spec_path": "./tracks/remote_diagram_storage_20261228/spec.md",
       "plan_path": "./tracks/remote_diagram_storage_20261228/plan.json",
