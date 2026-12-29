@@ -38,36 +38,98 @@ impl RemoteDiagramService {
         id: &str,
         confirmed: &Confirmation,
     ) -> Result<ForceUnlocked, RemoteError> {
-        todo!()
+        valid_id(id)?;
+        self.reconcile()?;
+        let bucket = self.bucket.open()?;
+        let info = bucket.stat(&self.space.object_name(id))?;
+        let previous = confirmed_lock(&info, confirmed)?;
+        let intent = self.intent(id, &info, previous.as_ref());
+        self.journal
+            .append_intent(&intent)
+            .map_err(|e| journal_failed(&e))?;
+
+        let metadata = format::with_force_unlock(&info.metadata, &intent.operation_id);
+        let sent =
+            bucket.write(|store| store.set_metadata(&info.name, intent.version(), &metadata));
+        let (outcome, result) = match sent {
+            Ok(_) => (Some(Outcome::Committed), Ok(())),
+            Err(WriteFailure::Refused(e)) => (Some(Outcome::Refused), Err(e)),
+            Err(WriteFailure::Clash) => (Some(Outcome::Refused), Err(self.clash(&info.name))),
+            Err(WriteFailure::Lost) => {
+                let outcome = self.outcome_now(&intent);
+                (outcome, told(outcome))
+            }
+        };
+        if let Some(outcome) = outcome {
+            self.record(&intent, outcome);
+        }
+        result.map(|()| ForceUnlocked {
+            operation_id: intent.operation_id,
+            previous,
+        })
     }
 
     /// Work out how unfinished force unlocks ended, by reading only. Those
     /// that cannot be told yet are left for the next time. With none, the
     /// bucket is not contacted.
     pub fn reconcile(&self) -> Result<(), RemoteError> {
-        todo!()
+        let pending = self
+            .journal
+            .pending(&self.space)
+            .map_err(|e| journal_failed(&e))?;
+        for intent in pending {
+            if let Some(outcome) = self.outcome_now(&intent) {
+                self.record(&intent, outcome);
+            }
+        }
+        Ok(())
     }
 
     fn intent(&self, id: &str, info: &ObjectInfo, previous: Option<&Holder>) -> Intent {
-        todo!()
+        Intent {
+            operation_id: random_ulid(),
+            ts: now(),
+            bucket: self.space.bucket.clone(),
+            prefix: self.space.prefix.clone(),
+            diagram_id: id.to_string(),
+            confirmed_lock_id: previous.map(|holder| holder.lock_id.clone()),
+            generation: info.version.generation,
+            metageneration: info.version.metageneration,
+            previous_holder: previous.map_or("unknown".into(), |holder| holder.label.clone()),
+            actor: self.actor.clone(),
+        }
     }
 
     /// Why the bucket refused the version: the diagram is gone, or something
     /// changed since the user confirmed.
     fn clash(&self, name: &str) -> RemoteError {
-        todo!()
+        match self.bucket.open().and_then(|bucket| bucket.stat(name)) {
+            Err(RemoteError::NotFound) => RemoteError::NotFound,
+            _ => RemoteError::LockChanged,
+        }
     }
 
     /// How `intent` ended, or none while it may still take effect or the
     /// bucket cannot be read.
     fn outcome_now(&self, intent: &Intent) -> Option<Outcome> {
-        todo!()
+        let name = self.space.object_name(&intent.diagram_id);
+        match self.bucket.open().and_then(|bucket| bucket.stat(&name)) {
+            Ok(info) => outcome_of(intent, &info),
+            Err(RemoteError::NotFound) => Some(Outcome::Unknown),
+            Err(_) => None,
+        }
     }
 
     /// A failure here loses nothing: the intent stays unfinished and is
     /// worked out again later.
     fn record(&self, intent: &Intent, outcome: Outcome) {
-        todo!()
+        if let Err(e) = self.journal.append_outcome(&intent.operation_id, outcome) {
+            tracing::warn!(
+                operation = %intent.operation_id,
+                kind = ?e.kind(),
+                "the outcome of a force unlock was not recorded"
+            );
+        }
     }
 }
 
@@ -77,19 +139,54 @@ fn confirmed_lock(
     info: &ObjectInfo,
     confirmed: &Confirmation,
 ) -> Result<Option<Holder>, RemoteError> {
-    todo!()
+    match (lock_of(info)?, confirmed) {
+        (LockState::Locked(lock), Confirmation::Lock(id)) if lock.lock_id == *id => {
+            Ok(Some(lock.holder()))
+        }
+        (LockState::Malformed, Confirmation::Damaged(at)) if info.version == *at => Ok(None),
+        _ => Err(RemoteError::LockChanged),
+    }
 }
 
 /// The first rule that fits the object as it is now.
 fn outcome_of(intent: &Intent, info: &ObjectInfo) -> Option<Outcome> {
-    todo!()
+    let Ok(state) = format::lock_state(&info.metadata) else {
+        return Some(Outcome::Unknown);
+    };
+    let confirmed = intent.confirmed_lock_id.as_deref();
+    let ids = format::unlock_ids(&info.metadata);
+    if ids.contains(&intent.operation_id) {
+        let lock_remains = match confirmed {
+            Some(id) => format::stored_lock_id(&info.metadata) == Some(id),
+            None => state == LockState::Malformed,
+        };
+        // The bucket kept what it was told to replace, so it did not do what
+        // was asked.
+        return Some(match lock_remains {
+            true => Outcome::Unknown,
+            false => Outcome::Committed,
+        });
+    }
+    if info.version == intent.version() {
+        return None;
+    }
+    let same_lock = matches!(&state, LockState::Locked(l) if Some(l.lock_id.as_str()) == confirmed);
+    Some(match same_lock || ids.is_complete() {
+        true => Outcome::Refused,
+        false => Outcome::Unknown,
+    })
 }
 
 /// What the user hears once a lost answer has been looked into.
 fn told(outcome: Option<Outcome>) -> Result<(), RemoteError> {
-    todo!()
+    match outcome {
+        Some(Outcome::Committed) => Ok(()),
+        Some(Outcome::Refused) => Err(RemoteError::LockChanged),
+        Some(Outcome::Unknown) | None => Err(RemoteError::OutcomeUnknown),
+    }
 }
 
 fn journal_failed(e: &std::io::Error) -> RemoteError {
-    todo!()
+    tracing::error!(kind = ?e.kind(), "the force-unlock journal cannot be used");
+    RemoteError::AuditUnavailable
 }
