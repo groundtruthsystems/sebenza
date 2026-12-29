@@ -44,3 +44,21 @@ Verdict: changes. The reviewer did not check live confinement or injection.
 | F-4 Message consent can refer to text the operator has replaced | Medium | phase-6-task-2 | ad9bf6f. Also for a diagram that is no longer chosen, and for text typed while the message before it is sent |
 
 Also changed since, at the operator's request: a proposed UML change can be shown full screen like a BPMN one, and a full-screen editor stays so when a proposal is applied.
+
+## Code review round 2 of 3 (accepted by the daemon, at 7401195)
+
+Verdict: changes. F-3, F-4 and the full-screen changes are resolved. One finding, and one test that failed once.
+
+| Finding | Severity | Task | Fix |
+|---|---|---|---|
+| F-1 A grant shown as ended during a running turn can become live again | High | phase-4-task-2 | 0916cd9. The stored grants are the only copy, and an end that was seen is saved by grant id under the conversation lock |
+| TS-36 failed once, then passed | - | phase-4-task-2 | f919510. A read while the file was being saved reported it as damaged. It is now read again |
+
+Found while fixing F-1, and fixed in 0916cd9:
+
+- A turn that waited for a slot, and the one retry, were not checked again before they were sent.
+- A change that stopped a turn, refused a grant or made a proposal stale did not end the grant.
+- A flagged message could be sent after its own grant had ended.
+- A turn whose sender disconnected, or whose result could not be saved, showed as running for up to an hour.
+
+Left as it is: an item that cannot be read for any reason ends its grant. It fails safe; the operator has to allow it again.
