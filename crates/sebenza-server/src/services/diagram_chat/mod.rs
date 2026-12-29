@@ -227,37 +227,58 @@ impl DiagramChatService {
         self.open(|chat| {
             if turn.is_some() {
                 self.settle_turn(chat);
-                if let Ok(provider) = self.host.provider() {
-                    self.end_stale_grants(&mut chat.conversation, &provider);
-                }
+            }
+            if let Ok(provider) = self.host.provider() {
+                self.end_stale_grants(&mut chat.conversation, &provider);
             }
             Ok(chat.save(self.now())?)
         })
     }
 
     /// The conversation with every grant that no longer fits ended, for good:
-    /// what was seen to change must not count again once it is back.
-    fn read_settled(&self) -> Result<Conversation, ChatStoreError> {
-        let mut conversation = self.store.read()?;
-        let Ok(provider) = self.host.provider() else {
-            return Ok(conversation);
-        };
-        let before = conversation.grants.clone();
-        if before.iter().any(Grant::is_live) {
-            self.end_stale_grants(&mut conversation, &provider);
-        }
-        if conversation.grants == before {
-            return Ok(conversation);
-        }
-        // A running turn has the grants to itself, and settles them as well.
-        if let Some(_turn) = self.store.try_turn()? {
-            return self.open(|chat| {
-                self.end_stale_grants(&mut chat.conversation, &provider);
+    /// what was seen to change must not count again once it is back, not even
+    /// when a turn runs. Also the provider now in use, if it is known.
+    fn read_settled(
+        &self,
+    ) -> Result<(Conversation, Result<String, HelperRefusal>), ChatStoreError> {
+        let mut seen = self.store.read()?;
+        if seen.turn.is_some()
+            && let Some(_turn) = self.store.try_turn()?
+        {
+            // Whoever ran the turn is gone. If that cannot be saved now, the
+            // page still shows the rest.
+            let settled = self.open(|chat| {
+                self.settle_turn(chat);
                 chat.save(self.now())?;
-                Ok(chat.conversation.clone())
+                Ok::<_, ChatStoreError>(chat.conversation.clone())
             });
+            seen = settled.unwrap_or(seen);
         }
-        Ok(conversation)
+        // Read after the grants, so none is newer than the provider.
+        let provider = self.host.provider();
+        let Ok(in_use) = &provider else {
+            return Ok((seen, provider));
+        };
+        let live = |c: &Conversation| c.grants.iter().filter(|g| g.is_live()).count();
+        let before = live(&seen);
+        if before == 0 {
+            return Ok((seen, provider));
+        }
+        self.end_stale_grants(&mut seen, in_use);
+        if live(&seen) == before {
+            return Ok((seen, provider));
+        }
+        let settled = self.open(|chat| {
+            // As it was seen: by now the item may be back as it was.
+            for grant in chat.conversation.grants.iter_mut().filter(|g| g.is_live()) {
+                if let Some(ended) = seen.grants.iter().find(|g| g.id == grant.id) {
+                    *grant = ended.clone();
+                }
+            }
+            chat.save(self.now())?;
+            Ok::<_, ChatStoreError>(chat.conversation.clone())
+        })?;
+        Ok((settled, provider))
     }
 
     /// Run `change` on the conversation, once any Apply that a stopped daemon
@@ -310,14 +331,19 @@ impl DiagramChatService {
         say.check()?;
         let ready = self.host.ready().await?;
         let this = self.clone();
-        let accept = move || this.accept(say, ready, caller);
-        let accepted = tokio::task::spawn_blocking(accept)
-            .await
-            .map_err(|_| ChatError::Unavailable("the conversation"))??;
-        let id = accepted.message.id.clone();
-        let this = self.clone();
-        tokio::spawn(async move { this.run_turn(accepted).await });
-        Ok(id)
+        // On its own, so a stored message is answered even if the caller goes.
+        let started = tokio::spawn(async move {
+            let service = this.clone();
+            let accept = move || service.accept(say, ready, caller);
+            let accepted = tokio::task::spawn_blocking(accept)
+                .await
+                .map_err(|_| ChatError::Unavailable("the conversation"))??;
+            let id = accepted.message.id.clone();
+            tokio::spawn(async move { this.run_turn(accepted).await });
+            Ok(id)
+        });
+        let id = started.await;
+        id.map_err(|_| ChatError::Unavailable("the conversation"))?
     }
 
     /// Check and store a message, unless a turn runs or something needs a
@@ -347,7 +373,7 @@ impl DiagramChatService {
         };
         self.open(|chat| {
             self.settle_turn(chat);
-            self.end_stale_grants(&mut chat.conversation, &ready.provider);
+            self.settle_grants(&mut chat.conversation, &ready.provider);
             chat.save(self.now())?;
             let needed = needed_grants(
                 &chat.conversation,
@@ -395,6 +421,15 @@ impl DiagramChatService {
         })
     }
 
+    /// End the grants that no longer fit, and tell whether `expected` is still
+    /// the provider in use.
+    fn settle_grants(&self, conversation: &mut Conversation, expected: &str) -> bool {
+        let now = self.host.provider();
+        let in_use = now.as_deref().unwrap_or(expected);
+        self.end_stale_grants(conversation, in_use);
+        now.as_deref() == Ok(expected)
+    }
+
     /// End every grant whose item changed or whose provider is no longer the
     /// one in use. An ended grant never works again.
     fn end_stale_grants(&self, conversation: &mut Conversation, provider: &str) {
@@ -431,6 +466,13 @@ impl DiagramChatService {
     ) -> Result<Grant, ChatError> {
         let _turn = self.store.try_turn()?.ok_or(ChatError::TurnRunning)?;
         let provider = self.host.provider()?;
+        // Before anything is refused: a grant that went stale since the last
+        // message must not work again once its item or provider is back.
+        self.open(|chat| {
+            self.settle_turn(chat);
+            self.end_stale_grants(&mut chat.conversation, &provider);
+            chat.save(self.now())
+        })?;
         if request.provider != provider {
             return Err(ChatError::StaleGrant);
         }
@@ -458,9 +500,6 @@ impl DiagramChatService {
             ended_why: None,
         };
         self.open(|chat| {
-            self.settle_turn(chat);
-            // Before looking for the same grant: one that went stale since the
-            // last message must not work again once its item or provider is back.
             self.end_stale_grants(&mut chat.conversation, &grant.provider);
             chat.save(self.now())?;
             let c = &mut chat.conversation;

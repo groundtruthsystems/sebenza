@@ -569,6 +569,9 @@ fn repair_prompt(job: &RoleJob, error: &OutputError) -> String {
     )
 }
 
+/// Asked just before each attempt, once a slot is held. False stops the job.
+pub type MayGo = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// What the diagram helper's caller settles before a turn, so the program and
 /// environment it checked are the ones that run.
 #[derive(Clone)]
@@ -579,6 +582,7 @@ pub struct HelperLaunch {
     pub env: HashMap<String, String>,
     /// The limit per attempt, counted from when a slot is held.
     pub timeout: Duration,
+    pub may_go: Option<MayGo>,
 }
 
 /// Why a caller's own parser refused a reply.
@@ -816,6 +820,12 @@ impl RoleRunner {
         let mut attempt_job = job.clone();
         let mut repair_reason = None;
         for attempt in 0..2 {
+            if let Some(may_go) = helper.and_then(|h| h.may_go.clone()) {
+                let asked = tokio::task::spawn_blocking(move || may_go()).await;
+                if !asked.unwrap_or(false) {
+                    return Err(RoleJobError::AgentFailed("the caller stopped it".into()));
+                }
+            }
             let text = self
                 .run_once(
                     &attempt_job,

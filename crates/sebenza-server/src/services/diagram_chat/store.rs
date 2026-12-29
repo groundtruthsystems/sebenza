@@ -285,6 +285,19 @@ impl Conversation {
         true
     }
 
+    /// End the grant for the text `stale` was made from: it was seen to have
+    /// changed since. A grant for a later text stays.
+    pub fn end_read(&mut self, stale: &Proposal, now: DateTime<Utc>) {
+        let is_read = |g: &&mut Grant| {
+            g.is_live()
+                && g.kind == ItemKind::Diagram
+                && g.item_id == stale.diagram_id
+                && Some(&g.revision) == stale.read_revision.as_ref()
+        };
+        let read = self.grants.iter_mut().filter(is_read);
+        read.for_each(|g| g.end(GrantEnd::Changed, now));
+    }
+
     pub fn proposal(&self, id: &str) -> Option<&Proposal> {
         self.proposals.iter().find(|p| p.id == id)
     }

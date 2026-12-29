@@ -95,6 +95,7 @@ fn stubbed(name: &str) -> (PathBuf, RoleRunner, HelperLaunch) {
             ("HELPER_ENV".into(), "as-checked".into()),
         ]),
         timeout: Duration::from_secs(10),
+        may_go: None,
     };
     (base.clone(), test_runner(&base), launch)
 }

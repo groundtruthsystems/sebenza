@@ -1,6 +1,7 @@
 //! Whole turns against the stub CLI: TS-01, TS-21, TS-24 to TS-31, TS-42.
 
 use super::provider::tests::Machine;
+use super::run::TurnFailure;
 use super::store::{Proposal, ProposalState};
 use super::*;
 use crate::services::role_runner::test_runner;
@@ -767,20 +768,126 @@ async fn ts26_a_change_only_seen_by_the_page_or_at_startup_ends_grants() {
 }
 
 #[tokio::test]
-async fn ts26_looking_changes_nothing_while_a_turn_runs_or_when_nothing_ended() {
-    let (mut rig, _) = talked_about(ItemKind::Diagram).await;
+async fn ts26_looking_changes_nothing_when_no_grant_ended() {
+    let (rig, _) = talked_about(ItemKind::Diagram).await;
     let before = rig.read();
     assert_eq!(rig.chat.view().unwrap().grants, before.grants);
     assert_eq!(rig.read(), before);
-    rig.machine
-        .set("ANTHROPIC_BASE_URL", "https://proxy.example");
-    rig.restart();
-    let turn = rig.chat.store.try_turn().unwrap().unwrap();
-    assert!(!rig.chat.view().unwrap().grants[0].is_live());
-    assert_eq!(rig.read(), before, "the turn owns the grants");
-    drop(turn);
-    rig.chat.view().unwrap();
-    assert!(!rig.read().grants[0].is_live());
+}
+
+/// Change the diagram, let `look` see it, and put the old text back.
+fn change_and_restore(rig: &Rig, id: &str, look: impl Fn(&Rig)) {
+    let d = rig.chat.diagrams.get(id).unwrap();
+    let old = d.fields.body.clone();
+    rig.edit(&d, &format!("{ACTIVITY}  a2 --> a1\n"));
+    look(rig);
+    let restored = rig.edit(&d, &old);
+    assert_eq!(restored.revision(), d.revision());
+}
+
+#[tokio::test]
+async fn ts26_a_grant_seen_to_end_while_a_turn_runs_stays_ended() {
+    type Look = fn(&Rig);
+    let looks: [(&str, Look); 2] = [
+        ("page", |rig| {
+            let shown = rig.chat.view().unwrap().grants;
+            assert_eq!(shown[0].ended_why, Some(GrantEnd::Changed));
+        }),
+        ("hourly", |rig| rig.chat.settle().unwrap()),
+    ];
+    for (name, look) in looks {
+        for is_prepared in [false, true] {
+            let (rig, id) = talked_about(ItemKind::Diagram).await;
+            let ready = rig.chat.host.ready().await.unwrap();
+            let caller = CredentialClass::OperatorSession;
+            let text = rig.steered("during", &answer("DURING"));
+            let accepted = rig.chat.accept(say(&text), ready, caller).unwrap();
+            if is_prepared {
+                rig.chat.prepare(&accepted).unwrap();
+                change_and_restore(&rig, &id, look);
+                std::fs::remove_dir_all(&accepted.directory).unwrap();
+            } else {
+                change_and_restore(&rig, &id, look);
+            }
+            // The turn goes on, and must not bring the grant back.
+            let prompt = rig.chat.prepare(&accepted).unwrap().prompt;
+            assert!(!prompt.contains("REPLIED"), "{name} {is_prepared}");
+            std::fs::remove_dir_all(&accepted.directory).unwrap();
+            rig.chat.clone().run_turn(accepted).await;
+            let grant = &rig.read().grants[0];
+            assert_eq!(grant.ended_why, Some(GrantEnd::Changed), "{name}");
+            assert!(rig.read().turn.is_none(), "{name}");
+
+            rig.ask(say("after"), answer("y")).await;
+            assert!(!is_sent(&rig), "{name} {is_prepared}");
+            let turn = files(rig.recorded("turn").last().unwrap());
+            assert!(!turn.values().any(|t| t.contains(&id)), "{name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn ts26_a_grant_seen_to_end_while_the_helper_answers_stays_ended() {
+    let (rig, id) = talked_about(ItemKind::Diagram).await;
+    let slow = rig.steered("Hi", &answer("SLOW")) + "\nSTUB-MODE: slow";
+    let caller = CredentialClass::OperatorSession;
+    let turns = rig.recorded("turn").len();
+    rig.chat.say(say(&slow), caller).await.unwrap();
+    while rig.recorded("turn").len() == turns {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    change_and_restore(&rig, &id, |rig| {
+        let shown = rig.chat.view().unwrap();
+        assert!(shown.turn.is_some(), "the turn still runs");
+        assert_eq!(shown.grants[0].ended_why, Some(GrantEnd::Changed));
+    });
+    let shown = rig.chat.view().unwrap().grants;
+    assert_eq!(shown[0].ended_why, Some(GrantEnd::Changed));
+    rig.idle().await;
+    rig.ask(say("after"), answer("y")).await;
+    assert!(!is_sent(&rig));
+    assert!(!rig.last_prompt().contains("SLOW"));
+    let turn = files(rig.recorded("turn").last().unwrap());
+    assert!(!turn.values().any(|t| t.contains(&id)));
+}
+
+#[tokio::test]
+async fn ts26_a_change_that_stops_the_turn_ends_the_grant() {
+    let (rig, id) = talked_about(ItemKind::Diagram).await;
+    let ready = rig.chat.host.ready().await.unwrap();
+    let caller = CredentialClass::OperatorSession;
+    let about = Say {
+        selected_id: Some(id.clone()),
+        ..say("during")
+    };
+    let accepted = rig.chat.accept(about, ready, caller).unwrap();
+    change_and_restore(&rig, &id, |rig| {
+        let stopped = rig.chat.prepare(&accepted).map(|_| ());
+        assert_eq!(stopped, Err(TurnFailure::SelectedWithheld));
+    });
+    let grant = &rig.read().grants[0];
+    assert_eq!(grant.ended_why, Some(GrantEnd::Changed));
+}
+
+#[tokio::test]
+async fn ts26_a_message_whose_grant_ended_is_not_sent() {
+    let rig = Rig::new();
+    let text = rig.steered(FLAGGED, &answer("x"));
+    let refused = rig.send(say(&text)).await;
+    let Err(ChatError::NeedsGrant(items)) = refused else {
+        panic!("{refused:?}");
+    };
+    rig.allow(&items[0]).unwrap();
+    let ready = rig.chat.host.ready().await.unwrap();
+    let caller = CredentialClass::OperatorSession;
+    let accepted = rig.chat.accept(say(&text), ready, caller).unwrap();
+    let end = |chat: &mut store::OpenChat<'_>| {
+        chat.conversation.grants[0].end(GrantEnd::Provider, rig.chat.now());
+        chat.save(rig.chat.now())
+    };
+    rig.chat.store.locked(end).unwrap();
+    let stopped = rig.chat.prepare(&accepted).map(|_| ());
+    assert_eq!(stopped, Err(TurnFailure::ProviderChanged));
 }
 
 #[tokio::test]
@@ -1185,4 +1292,240 @@ async fn ts21_proposals_are_judged_apart_and_expire() {
     rig.chat.settle().unwrap();
     assert_eq!(rig.read().proposals[0].state, Stale);
     assert!(rig.chat.store.body(&found[0].id).is_err());
+}
+
+/// A rig whose only slot is taken until the sender is used.
+async fn rig_without_a_slot() -> (Rig, tokio::sync::oneshot::Sender<()>) {
+    let base = std::env::temp_dir().join(format!("sebenza-chat-slot-{}", random_ulid()));
+    let stream = Arc::new(crate::services::agent_stream::AgentStreamManager::new());
+    let roles = Arc::new(RoleRunner::new(stream, base, 1));
+    let rig = Rig::with_max_jobs(Some(roles.clone()));
+    let slot = roles.hold_every_slot().await;
+    let (free, wait) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let _ = wait.await;
+        drop(slot);
+    });
+    (rig, free)
+}
+
+async fn until(is_true: impl Fn() -> bool) {
+    for _ in 0..1000 {
+        if is_true() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("it did not happen");
+}
+
+/// Let a managed settings file choose the provider, or no longer.
+fn managed_provider(rig: &Rig, url: Option<&str>) {
+    let file = rig.machine.dir.join("managed/managed-settings.json");
+    let env = url.map_or(json!({}), |url| json!({"ANTHROPIC_BASE_URL": url}));
+    std::fs::write(file, json!({"env": env}).to_string()).unwrap();
+}
+
+#[tokio::test]
+async fn ts26_a_turn_that_waited_is_checked_again_before_it_is_sent() {
+    type Change = fn(&Rig, &str);
+    let cases: [(&str, GrantEnd, TurnFailure, Change); 3] = [
+        (
+            "changed",
+            GrantEnd::Changed,
+            TurnFailure::PermissionEnded,
+            |rig, id| {
+                let d = rig.chat.diagrams.get(id).unwrap();
+                rig.edit(&d, &format!("{ACTIVITY}  a2 --> a1\n"));
+            },
+        ),
+        (
+            "seen and restored",
+            GrantEnd::Changed,
+            TurnFailure::PermissionEnded,
+            |rig, id| {
+                change_and_restore(rig, id, |rig| {
+                    rig.chat.view().unwrap();
+                })
+            },
+        ),
+        (
+            "provider",
+            GrantEnd::Provider,
+            TurnFailure::ProviderChanged,
+            |rig, _| managed_provider(rig, Some("https://proxy.example")),
+        ),
+    ];
+    for (name, why, failure, change) in cases {
+        let (rig, free) = rig_without_a_slot().await;
+        let flagged = rig.diagram(FLAGGED, ACTIVITY);
+        let provider = rig.chat.host.provider().unwrap();
+        let item = Withheld {
+            kind: ItemKind::Diagram,
+            id: Some(flagged.id.clone()),
+            title: String::new(),
+            revision: flagged.revision(),
+            provider,
+        };
+        rig.allow(&item).unwrap();
+        let text = rig.steered("Hi", &answer("done"));
+        let caller = CredentialClass::OperatorSession;
+        rig.chat.say(say(&text), caller).await.unwrap();
+        until(|| rig.chat.is_waiting()).await;
+        change(&rig, &flagged.id);
+        free.send(()).unwrap();
+        rig.idle().await;
+        assert!(rig.recorded("prompt").is_empty(), "{name}: it was sent");
+        let read = rig.read();
+        let last = read.messages.last().unwrap();
+        assert_eq!(last.text, failure.to_string(), "{name}");
+        assert_eq!(read.grants[0].ended_why, Some(why), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn ts26_a_provider_seen_only_by_a_refused_turn_or_grant_ends_grants() {
+    let caller = CredentialClass::OperatorSession;
+    for by_grant in [false, true] {
+        let (rig, _) = talked_about(ItemKind::Diagram).await;
+        let grant = rig.read().grants[0].clone();
+        let ready = rig.chat.host.ready().await.unwrap();
+        if by_grant {
+            managed_provider(&rig, Some("https://proxy.example"));
+            let same = Withheld {
+                kind: grant.kind,
+                id: grant.item_id.clone(),
+                title: String::new(),
+                revision: grant.revision.clone(),
+                provider: grant.provider.clone(),
+            };
+            let refused = rig.allow(&same).unwrap_err();
+            assert_eq!(refused.code(), ChatError::StaleGrant.code());
+        } else {
+            let accepted = rig.chat.accept(say("during"), ready, caller).unwrap();
+            managed_provider(&rig, Some("https://proxy.example"));
+            let stopped = rig.chat.prepare(&accepted).map(|_| ());
+            assert_eq!(stopped, Err(TurnFailure::ProviderChanged));
+        }
+        managed_provider(&rig, None);
+        let ended = rig.read().grants[0].ended_why;
+        assert_eq!(ended, Some(GrantEnd::Provider), "by grant: {by_grant}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ts26_a_change_that_makes_a_proposal_stale_ends_the_grant() {
+    let caller = CredentialClass::OperatorSession;
+    let edit = json!({"find": "Assess", "replace": "Review"});
+    // While the helper answers, and when the proposal is applied.
+    for is_during in [true, false] {
+        let (rig, id) = talked_about(ItemKind::Diagram).await;
+        let change = json!({"diagramId": id, "edits": [edit.clone()]});
+        let reply = json!({"reply": "ok", "proposals": [change]});
+        let text = rig.steered("Hi", &reply) + "\nSTUB-MODE: slow";
+        let turns = rig.recorded("turn").len();
+        rig.chat.say(say(&text), caller).await.unwrap();
+        until(|| rig.recorded("turn").len() > turns).await;
+        let judge = |rig: &Rig| {
+            if is_during {
+                while rig.chat.store.try_turn().unwrap().is_none() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                return;
+            }
+            let p = rig.proposals().pop().unwrap();
+            let request = apply::ApplyRequest {
+                body_hash: p.body_hash.clone(),
+                ..Default::default()
+            };
+            assert!(rig.chat.apply(&p.id, &request, caller).is_err());
+        };
+        if !is_during {
+            rig.idle().await;
+            assert_eq!(rig.proposals()[0].state, ProposalState::Pending);
+        }
+        tokio::task::block_in_place(|| change_and_restore(&rig, &id, judge));
+        assert_eq!(rig.proposals()[0].state, ProposalState::Stale);
+        let ended = rig.read().grants[0].ended_why;
+        assert_eq!(ended, Some(GrantEnd::Changed), "during: {is_during}");
+    }
+}
+
+#[tokio::test]
+async fn ts28_looking_ends_a_turn_that_nobody_runs() {
+    let rig = Rig::new();
+    let ready = rig.chat.host.ready().await.unwrap();
+    let caller = CredentialClass::OperatorSession;
+    let accepted = rig.chat.accept(say("lost"), ready, caller).unwrap();
+    assert!(rig.chat.view().unwrap().turn.is_some(), "it still runs");
+    drop(accepted);
+    let shown = rig.chat.view().unwrap();
+    assert!(shown.turn.is_none());
+    let last = shown.messages.last().unwrap();
+    assert_eq!(last.text, TurnFailure::Interrupted.to_string());
+    assert!(rig.read().turn.is_none());
+}
+
+#[tokio::test]
+async fn ts28_a_message_is_answered_when_its_sender_is_gone() {
+    let rig = Rig::new();
+    let text = rig.steered("Hi", &answer("done"));
+    let caller = CredentialClass::OperatorSession;
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let (locked, is_locked) = tokio::sync::oneshot::channel::<()>();
+    let chat = rig.chat.clone();
+    let holder = std::thread::spawn(move || {
+        let held: Result<(), ChatStoreError> = chat.store.locked(|_| {
+            locked.send(()).unwrap();
+            wait.recv().unwrap();
+            Ok(())
+        });
+        held.unwrap();
+    });
+    is_locked.await.unwrap();
+    // The message is being stored when the page goes away.
+    tokio::select! {
+        () = until(|| rig.chat.store.try_turn().unwrap().is_none()) => {}
+        _ = rig.chat.say(say(&text), caller) => panic!("it was locked"),
+    }
+    release.send(()).unwrap();
+    holder.join().unwrap();
+    until(|| !rig.read().messages.is_empty()).await;
+    rig.idle().await;
+    assert_eq!(rig.read().messages.last().unwrap().text, "done");
+}
+
+#[tokio::test]
+async fn ts26_the_retry_is_not_sent_once_a_grant_has_ended() {
+    for is_changed in [false, true] {
+        let (rig, id) = talked_about(ItemKind::Diagram).await;
+        let bad = rig.machine.dir.join("bad");
+        std::fs::write(&bad, "not a reply").unwrap();
+        let good = rig.machine.dir.join("good");
+        std::fs::write(&good, answer("REPAIRED").to_string()).unwrap();
+        let text = format!(
+            "Hi\nSTUB-LOG: {}\nSTUB-REPLY: {}\nSTUB-REPAIR: {}\nSTUB-MODE: slow",
+            rig.log().display(),
+            bad.display(),
+            good.display()
+        );
+        let before = rig.recorded("turn").len();
+        let caller = CredentialClass::OperatorSession;
+        rig.chat.say(say(&text), caller).await.unwrap();
+        until(|| rig.recorded("turn").len() > before).await;
+        if is_changed {
+            let d = rig.chat.diagrams.get(&id).unwrap();
+            rig.edit(&d, &format!("{ACTIVITY}  a2 --> a1\n"));
+        }
+        rig.idle().await;
+        let sent = rig.recorded("turn").len() - before;
+        let last = rig.read().messages.pop().unwrap().text;
+        let ended = TurnFailure::PermissionEnded.to_string();
+        let expected = if is_changed {
+            (1, ended)
+        } else {
+            (2, "REPAIRED".into())
+        };
+        assert_eq!((sent, last), expected);
+    }
 }

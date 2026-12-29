@@ -351,6 +351,8 @@ impl DiagramChatService {
     fn make_stale(&self, chat: &mut OpenChat<'_>, id: &str) -> Result<(), ChatStoreError> {
         if let Some(p) = chat.conversation.proposal_mut(id) {
             p.reason = Some(CHANGED.into());
+            let p = p.clone();
+            chat.conversation.end_read(&p, self.now());
         }
         self.set_state(chat, id, ProposalState::Stale, None)
     }

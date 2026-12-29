@@ -3,21 +3,21 @@
 
 use super::audit::ChatAudit;
 use super::reply::{self, Asked, Reply, Request};
-use super::store::{Author, Message, Proposal, ProposalState, stamp};
+use super::store::{Author, ChatStoreError, Message, Proposal, ProposalState, stamp};
 use super::turn::{self, Copied, Copier, Picks, PrepareError};
 use super::{Accepted, ChatError, DiagramChatService};
 use crate::services::agent_stream::{DraftMessage, RunOutcome};
 use crate::services::role_runner::{
-    HELPER_AGENT, HelperLaunch, Role, RoleJob, RoleJobError, RunObserver, RunStart,
+    HELPER_AGENT, HelperLaunch, MayGo, Role, RoleJob, RoleJobError, RunObserver, RunStart,
 };
 use common::diagram_change::{Checked, check_change, check_new};
 use common::domain::note_codec::MAX_TITLE_CHARS;
 use common::domain::solution::{AgentProfile, sha256_hex};
 use common::services::content_scan::note_scan_findings;
 use common::util::id::random_ulid;
-use std::collections::HashSet;
-use std::sync::Arc;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// Why a turn gave no answer. The messages are fixed: details could hold
@@ -37,10 +37,13 @@ pub enum TurnFailure {
          again to review it."
     )]
     SelectedWithheld,
-    #[error(
-        "The provider changed before the message was sent, so nothing was sent. Send it again."
-    )]
+    #[error("The provider changed, so the message was not sent to the new one. Send it again.")]
     ProviderChanged,
+    #[error(
+        "Something you had allowed to be sent changed, so the helper was stopped. Send the message \
+         again."
+    )]
+    PermissionEnded,
     #[error("The diagrams could not be copied for the helper.")]
     CopyFailed,
     #[error("The conversation could not be saved.")]
@@ -56,6 +59,7 @@ impl TurnFailure {
             TurnFailure::InvalidOutput => "invalid_output",
             TurnFailure::SelectedWithheld => "needs_grant",
             TurnFailure::ProviderChanged => "provider_changed",
+            TurnFailure::PermissionEnded => "permission_ended",
             TurnFailure::CopyFailed => "copy_failed",
             TurnFailure::Storage => "storage_failed",
         }
@@ -78,6 +82,12 @@ impl From<PrepareError> for TurnFailure {
             PrepareError::SelectedWithheld => TurnFailure::SelectedWithheld,
             PrepareError::Io(_) | PrepareError::Unreadable => TurnFailure::CopyFailed,
         }
+    }
+}
+
+impl From<ChatStoreError> for TurnFailure {
+    fn from(_: ChatStoreError) -> Self {
+        TurnFailure::Storage
     }
 }
 
@@ -153,46 +163,71 @@ impl DiagramChatService {
             code: Vec::new(),
             budget: None,
         };
+        let stopped = Arc::new(Mutex::new(None));
+        let (this, why) = (self.clone(), stopped.clone());
+        let (provider, used) = (
+            accepted.ready.provider.clone(),
+            prepared.copied.grants_used.clone(),
+        );
+        let may_go: MayGo = Arc::new(move || {
+            let checked = this.may_go(&provider, &used);
+            *why.lock().unwrap_or_else(|e| e.into_inner()) = checked.err();
+            checked.is_ok()
+        });
         let launch = HelperLaunch {
             binary: accepted.ready.binary.clone(),
             env: accepted.ready.env.clone(),
             timeout: accepted.timeout,
+            may_go: Some(may_go),
         };
         self.waiting.store(true, Ordering::SeqCst);
         let observer = Arc::new(Started(self.waiting.clone()));
         let read = |text: &str| reply::parse(text, &known);
         let reply = self.roles.run_helper(job, launch, Some(observer), read);
-        Ok((reply.await?, prepared.copied))
+        let reply = reply.await;
+        if let Some(why) = *stopped.lock().unwrap_or_else(|e| e.into_inner()) {
+            return Err(why);
+        }
+        Ok((reply?, prepared.copied))
     }
 
     /// Copy what may be sent, write the prompt, and record on the message
-    /// where it goes and under which grants, before it goes.
+    /// where it goes and under which grants, before it goes. The conversation
+    /// stays locked throughout, so no grant ends unnoticed in between.
     pub(super) fn prepare(&self, accepted: &Accepted) -> Result<Prepared, TurnFailure> {
-        let storage = |_| TurnFailure::Storage;
         let provider = &accepted.ready.provider;
         let message = &accepted.message;
-        let mut conversation = self.store.read().map_err(storage)?;
-        let picks = Picks::of(message);
-        let copier = Copier::new(&conversation, provider, picks, &accepted.directory);
-        let mut copied = copier.copy(&self.diagrams, &self.library)?;
+        self.open(|chat| {
+            let picks = Picks::of(message);
+            let copier = Copier::new(&chat.conversation, provider, picks, &accepted.directory);
+            let copied = copier.copy(&self.diagrams, &self.library);
+            // An item may have changed since the message was accepted. That is
+            // kept even when it stops the turn.
+            let is_same = self.settle_grants(&mut chat.conversation, provider);
+            chat.save(self.now())?;
+            let mut copied = copied?;
+            if !is_same {
+                return Err(TurnFailure::ProviderChanged);
+            }
 
-        let revision = sha256_hex(&message.text);
-        let own = conversation.grant_for(super::ItemKind::Message, None, &revision, provider);
-        copied.grants_used.extend(own.map(|g| g.id.clone()));
-        conversation.messages.retain(|m| m.id != message.id);
-        // An item may have changed since the message was accepted.
-        self.end_stale_grants(&mut conversation, provider);
-        let history = turn::history(&conversation, provider);
-        copied.grants_used.extend(history.grants.iter().cloned());
-
-        if self.host.provider().as_ref() != Ok(provider) {
-            return Err(TurnFailure::ProviderChanged);
-        }
-        let record = |chat: &mut super::OpenChat<'_>| {
             let c = &mut chat.conversation;
+            let revision = sha256_hex(&message.text);
+            match c.grant_for(super::ItemKind::Message, None, &revision, provider) {
+                Some(own) => {
+                    copied.grants_used.insert(own.id.clone());
+                }
+                // Only another provider ends the grant for a message.
+                None if !note_scan_findings(&message.text).is_empty() => {
+                    return Err(TurnFailure::ProviderChanged);
+                }
+                None => {}
+            }
+            let mut earlier = c.clone();
+            earlier.messages.retain(|m| m.id != message.id);
+            let history = turn::history(&earlier, provider);
+            copied.grants_used.extend(history.grants);
+
             c.withheld = copied.withheld.clone();
-            // No grant is added or ended elsewhere while a turn runs.
-            c.grants = conversation.grants.clone();
             // An earlier message that is only sent now belongs to this turn too.
             let is_sent =
                 |m: &&mut Message| m.id == message.id || history.first_sent.contains(&m.id);
@@ -200,12 +235,27 @@ impl DiagramChatService {
                 m.provider = provider.clone();
                 m.grants_used = copied.grants_used.iter().cloned().collect();
             }
-            chat.save(self.now())
-        };
-        self.open(record).map_err(storage)?;
-        Ok(Prepared {
-            prompt: turn::prompt(message, &history.lines, &copied.split),
-            copied,
+            chat.save(self.now())?;
+            Ok(Prepared {
+                prompt: turn::prompt(message, &history.lines, &copied.split),
+                copied,
+            })
+        })
+    }
+
+    /// Whether what was prepared may still go: it may have waited for a slot,
+    /// or be about to go again after an unusable answer.
+    fn may_go(&self, provider: &str, used: &BTreeSet<String>) -> Result<(), TurnFailure> {
+        self.open(|chat| {
+            let is_same = self.settle_grants(&mut chat.conversation, provider);
+            chat.save(self.now())?;
+            let grants = &chat.conversation.grants;
+            let is_live = |id: &String| grants.iter().any(|g| g.id == *id && g.is_live());
+            match (is_same, used.iter().all(is_live)) {
+                (false, _) => Err(TurnFailure::ProviderChanged),
+                (true, false) => Err(TurnFailure::PermissionEnded),
+                (true, true) => Ok(()),
+            }
         })
     }
 
@@ -232,6 +282,9 @@ impl DiagramChatService {
             for (proposal, body) in judged {
                 if let Some(body) = body {
                     chat.put_body(&proposal.id, &body)?;
+                }
+                if proposal.state == ProposalState::Stale {
+                    chat.conversation.end_read(&proposal, self.now());
                 }
                 chat.conversation.proposals.push(proposal);
             }
