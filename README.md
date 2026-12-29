@@ -446,6 +446,8 @@ sebenza-cli diagrams chat say 'Rename the first step to Triage' --diagram <id>
 sebenza-cli diagrams chat log                       # add --json for scripts
 ```
 
+- It runs on Linux only: its confinement is not proven on other systems yet, so there it refuses
+  each message. The rest of the Diagrams page works everywhere.
 - It needs the `claude` CLI, version 2.1.358 or later, whatever agent your other roles use. The
   helper can read only copies made for that message, in a private folder that is deleted
   afterwards.
