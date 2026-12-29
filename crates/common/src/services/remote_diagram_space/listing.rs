@@ -47,37 +47,52 @@ pub(super) struct SummaryCache(Mutex<HashMap<(String, i64), Seen>>);
 
 impl SummaryCache {
     fn seen(&self) -> MutexGuard<'_, HashMap<(String, i64), Seen>> {
-        todo!()
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn get(&self, info: &ObjectInfo) -> Option<Seen> {
-        todo!()
+        self.seen().get(&key(info)).cloned()
     }
 
     fn put(&self, info: &ObjectInfo, seen: Seen) {
-        todo!()
+        self.seen().insert(key(info), seen);
     }
 
     /// Forget everything that is not in `listed`, which bounds the cache.
     fn keep_only(&self, listed: &[ObjectInfo]) {
-        todo!()
+        let listed: HashSet<_> = listed.iter().map(key).collect();
+        self.seen().retain(|known, _| listed.contains(known));
     }
 }
 
 fn key(info: &ObjectInfo) -> (String, i64) {
-    todo!()
+    (info.name.clone(), info.version.generation)
 }
 
 impl RemoteDiagramService {
     #[cfg(test)]
     pub(crate) fn set_list_limit(&mut self, limit: Duration) {
-        todo!()
+        self.list_limit = limit;
     }
 
     /// Every remote diagram without its body, and every object that cannot
     /// be used.
     pub fn list(&self) -> Result<RemoteListing, RemoteError> {
-        todo!()
+        let deadline = Instant::now() + self.list_limit;
+        let bucket = self.bucket.open()?;
+        let found = bucket.list(&self.space.folder(), MAX_LISTED)?;
+        self.summaries.keep_only(&found.objects);
+        self.read_unseen(&bucket, &found.objects, deadline)?;
+
+        let mut listing = RemoteListing {
+            entries: Vec::new(),
+            unreadable: Vec::new(),
+            truncated: found.truncated,
+        };
+        for info in &found.objects {
+            self.add(&bucket, info, &mut listing)?;
+        }
+        Ok(listing)
     }
 
     fn add(
@@ -86,7 +101,37 @@ impl RemoteDiagramService {
         info: &ObjectInfo,
         listing: &mut RemoteListing,
     ) -> Result<(), RemoteError> {
-        todo!()
+        let Some(id) = self.space.id_of(&info.name) else {
+            listing.unreadable.push(Unreadable {
+                id: String::new(),
+                reason: "has a name that is not a diagram id".into(),
+            });
+            return Ok(());
+        };
+        let described = match usable(info) {
+            Ok(lock) => self.summaries.get(info).map(|seen| (seen, lock)),
+            Err(reason) => return Ok(listing.unreadable.push(Unreadable { id, reason })),
+        };
+        // Replaced since it was listed: describe it as it is now.
+        let described = match described {
+            Some(described) => described,
+            None => match self.load(bucket, &id) {
+                Ok(loaded) => (
+                    Ok(loaded.diagram.into()),
+                    LockStatus::of(&loaded.info.metadata, loaded.info.version),
+                ),
+                Err(RemoteError::NotFound) => return Ok(()),
+                Err(RemoteError::Unusable(reason)) => {
+                    return Ok(listing.unreadable.push(Unreadable { id, reason }));
+                }
+                Err(e) => return Err(e),
+            },
+        };
+        match described {
+            (Ok(summary), lock) => listing.entries.push(RemoteSummary { summary, lock }),
+            (Err(reason), _) => listing.unreadable.push(Unreadable { id, reason }),
+        }
+        Ok(())
     }
 
     /// Read the content of every usable object whose generation is new,
@@ -97,10 +142,42 @@ impl RemoteDiagramService {
         objects: &[ObjectInfo],
         deadline: Instant,
     ) -> Result<(), RemoteError> {
-        todo!()
+        let unseen: Vec<(&ObjectInfo, String)> = objects
+            .iter()
+            .filter(|info| usable(info).is_ok() && self.summaries.get(info).is_none())
+            .filter_map(|info| Some((info, self.space.id_of(&info.name)?)))
+            .collect();
+        let next = AtomicUsize::new(0);
+        let failure = Mutex::new(None);
+        let work = || {
+            while let Some((info, id)) = unseen.get(next.fetch_add(1, Ordering::SeqCst)) {
+                let read = match Instant::now() < deadline {
+                    true => self.see(bucket, info, id),
+                    false => Err(RemoteError::Unavailable),
+                };
+                if let Err(e) = read {
+                    next.store(unseen.len(), Ordering::SeqCst);
+                    *failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(e);
+                }
+            }
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..READS_AT_ONCE.min(unseen.len()) {
+                scope.spawn(work);
+            }
+        });
+        let failure = failure.into_inner().unwrap_or_else(PoisonError::into_inner);
+        failure.map_or(Ok(()), Err)
     }
 
     fn see(&self, bucket: &OpenBucket<'_>, info: &ObjectInfo, id: &str) -> Result<(), RemoteError> {
-        todo!()
+        let seen = match content_of(bucket, info, id) {
+            Ok(None) => return Ok(()),
+            Ok(Some(diagram)) => Ok(diagram.into()),
+            Err(RemoteError::Unusable(reason)) => Err(reason),
+            Err(e) => return Err(e),
+        };
+        self.summaries.put(info, seen);
+        Ok(())
     }
 }

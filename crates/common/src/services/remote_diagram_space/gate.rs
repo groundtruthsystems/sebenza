@@ -31,23 +31,28 @@ pub(super) enum WriteFailure {
 
 impl PrivateBucket {
     pub(super) fn new(store: Arc<dyn RemoteObjectStore>) -> Self {
-        todo!()
+        Self { store }
     }
 
     /// Start an operation. The result is never kept for another one.
     pub(super) fn open(&self) -> Result<OpenBucket<'_>, RemoteError> {
-        todo!()
+        let store = self.store.as_ref();
+        confirm_private(store)?;
+        Ok(OpenBucket { store })
     }
 }
 
 impl OpenBucket<'_> {
     pub(super) fn list(&self, prefix: &str, max: usize) -> Result<ObjectList, RemoteError> {
-        todo!()
+        self.store.list(prefix, max).map_err(read_error)
     }
 
     /// Only this call may report that an object is absent.
     pub(super) fn stat(&self, name: &str) -> Result<ObjectInfo, RemoteError> {
-        todo!()
+        self.store.stat(name).map_err(|e| match e {
+            StoreError::NotFound => RemoteError::NotFound,
+            other => read_error(other),
+        })
     }
 
     /// The content of one generation, or none if it was just replaced.
@@ -56,7 +61,15 @@ impl OpenBucket<'_> {
         info: &ObjectInfo,
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, RemoteError> {
-        todo!()
+        match self
+            .store
+            .read(&info.name, info.version.generation, max_bytes)
+        {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(StoreError::NotFound) => Ok(None),
+            Err(StoreError::TooLarge) => Err(RemoteError::Unusable("is too large".into())),
+            Err(other) => Err(read_error(other)),
+        }
     }
 
     /// Send one write, once.
@@ -64,14 +77,27 @@ impl OpenBucket<'_> {
         &self,
         send: impl FnOnce(&dyn RemoteObjectStore) -> Result<T, StoreError>,
     ) -> Result<T, WriteFailure> {
-        todo!()
+        confirm_private(self.store).map_err(WriteFailure::Refused)?;
+        send(self.store).map_err(|e| match e {
+            StoreError::PreconditionFailed | StoreError::NotFound => WriteFailure::Clash,
+            StoreError::ResponseLost => WriteFailure::Lost,
+            other => WriteFailure::Refused(read_error(other)),
+        })
     }
 }
 
 fn confirm_private(store: &dyn RemoteObjectStore) -> Result<(), RemoteError> {
-    todo!()
+    match store.privacy() {
+        Ok(Privacy::Enforced) => Ok(()),
+        Ok(Privacy::NotEnforced) => Err(RemoteError::NotPrivate),
+        Err(StoreError::Denied | StoreError::NotFound) => Err(RemoteError::PrivacyUnverified),
+        Err(_) => Err(RemoteError::Unavailable),
+    }
 }
 
 fn read_error(e: StoreError) -> RemoteError {
-    todo!()
+    match e {
+        StoreError::Denied => RemoteError::AccessDenied,
+        _ => RemoteError::Unavailable,
+    }
 }
