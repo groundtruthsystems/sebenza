@@ -315,7 +315,7 @@
           "id": "phase-4-task-1",
           "name": "Write tests for lost responses",
           "description": "Write failing tests for writes lost before or after applying and applied late, including UC-08a's delete race.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
@@ -326,13 +326,14 @@
             "crates/common/src/adapters/remote_object_store.rs",
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs"
-          ]
+          ],
+          "commit_sha": "fdd4d08"
         },
         {
           "id": "phase-4-task-2",
           "name": "Implement lost-response handling",
           "description": "Implement the re-read and evidence rules, never resending a write.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/services/remote_diagram_space.rs",
             "crates/common/src/services/remote_diagram_space/",
