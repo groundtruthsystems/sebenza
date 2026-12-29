@@ -1848,6 +1848,61 @@ export const SharedDiagramRefusalSchema = NoteRefusalSchema.extend({
   field: z.string().optional(),
 });
 
+/** `GET /api/remote-diagrams/status`. `reason` is an error code. */
+export const RemoteDiagramStatusSchema = z.object({
+  configured: z.boolean(),
+  enabled: z.boolean(),
+  reason: z.string().optional(),
+  message: z.string().optional(),
+  bucket: z.string().optional(),
+  /** Sent back when creating or copying, to prove which bucket was meant. */
+  space: z.string().optional(),
+});
+
+/** A remote diagram's lock. The other `lock…` fields come only with `locked`. */
+const remoteLock = {
+  lockState: z.enum(["unlocked", "locked", "malformed"]),
+  /** Names damaged lock data when force unlocking it. */
+  lockVersion: z.string(),
+  lockId: z.string().optional(),
+  lockHolder: z.string().optional(),
+  lockStartedAt: z.string().optional(),
+};
+
+export const RemoteDiagramSummarySchema = SharedDiagramSummarySchema.extend(remoteLock);
+export const RemoteDiagramSchema = SharedDiagramSchema.extend(remoteLock);
+
+export const RemoteDiagramsSchema = z.object({
+  entries: z.array(RemoteDiagramSummarySchema),
+  unreadable: z.array(z.object({ id: z.string(), reason: z.string() })),
+  /** There are more objects than the listing looked at. */
+  truncated: z.boolean(),
+});
+
+export const CopyDiagramRequestSchema = z
+  .object({ id: z.string(), confirmSensitive: z.boolean().optional() })
+  .strict();
+
+/** The only answer that ever carries a lock token. */
+export const AcquiredRemoteLockSchema = z.object({ lockId: z.string(), token: z.string() });
+
+/** `gone` means only that the diagram no longer exists. */
+export const DeletedRemoteDiagramSchema = z.object({ result: z.enum(["deleted", "gone"]) });
+
+/** The lock the user was shown, or the version of damaged lock data. */
+export const ForceUnlockRequestSchema = z.union([
+  z.object({ lockId: z.string() }).strict(),
+  z.object({ lockVersion: z.string() }).strict(),
+]);
+export const ForceUnlockedSchema = z.object({ operationId: z.string() });
+
+/** A refused remote call. The lock fields come with `diagram_locked`. */
+export const RemoteDiagramRefusalSchema = SharedDiagramRefusalSchema.extend({
+  lockId: z.string().optional(),
+  lockHolder: z.string().optional(),
+  lockStartedAt: z.string().optional(),
+});
+
 /** `POST /api/diagrams/validate`: exactly this field. */
 export const ValidateSharedDiagramRequestSchema = z.object({ xml: z.string() }).strict();
 

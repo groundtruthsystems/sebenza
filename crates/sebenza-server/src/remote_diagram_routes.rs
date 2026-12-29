@@ -70,12 +70,31 @@ impl RemoteSpace {
         store: impl FnOnce(&Space) -> Arc<dyn RemoteObjectStore>,
         journal: UnlockJournal,
     ) -> Self {
-        todo!()
+        let service = match setting {
+            RemoteDiagramsSetting::NotConfigured => Err(Off::NotConfigured),
+            RemoteDiagramsSetting::Invalid(reason) => {
+                tracing::warn!(%reason, "remote diagrams are off");
+                Err(Off::Invalid(reason))
+            }
+            RemoteDiagramsSetting::Configured(config) => {
+                // Shown so that a changed setting is noticed.
+                tracing::info!(bucket = %config.space.bucket, "remote diagrams are on");
+                let store = store(&config.space);
+                Ok(Arc::new(RemoteDiagramService::new(store, config, journal)))
+            }
+        };
+        Self {
+            service,
+            operations: Arc::new(Semaphore::new(OPERATIONS_AT_ONCE)),
+            listings: Arc::new(Semaphore::new(LISTINGS_AT_ONCE)),
+            patience: PATIENCE,
+        }
     }
 
     #[cfg(test)]
     pub(crate) fn with_patience(mut self, patience: Duration) -> Self {
-        todo!()
+        self.patience = patience;
+        self
     }
 
     /// Find out how force unlocks ended that a stopped daemon left open.
@@ -120,7 +139,10 @@ impl RemoteSpace {
     }
 
     fn usable(&self) -> Result<(), ApiError> {
-        todo!()
+        match &self.service {
+            Ok(_) => Ok(()),
+            Err(off) => Err(ApiError::coded(409, NOT_CONFIGURED, off.message())),
+        }
     }
 }
 
@@ -128,7 +150,12 @@ const NOT_CONFIGURED: &str = "remote_not_configured";
 
 impl Off {
     fn message(&self) -> String {
-        todo!()
+        match self {
+            Off::NotConfigured => "no remote bucket is set in ~/.ai/sebenza.yaml".into(),
+            Off::Invalid(reason) => {
+                format!("remote diagrams are off: {reason}; fix it and restart Sebenza")
+            }
+        }
     }
 }
 
@@ -188,7 +215,18 @@ pub struct LockWire {
 
 impl From<LockStatus> for LockWire {
     fn from(lock: LockStatus) -> Self {
-        todo!()
+        let (lock_state, holder) = match lock.state {
+            LockView::Unlocked => ("unlocked", None),
+            LockView::Locked(holder) => ("locked", Some(holder)),
+            LockView::Malformed => ("malformed", None),
+        };
+        LockWire {
+            lock_state,
+            lock_version: lock.version.to_string(),
+            lock_id: holder.as_ref().map(|h| h.lock_id.clone()),
+            lock_holder: holder.as_ref().map(|h| h.label.clone()),
+            lock_started_at: holder.map(|h| h.started_at),
+        }
     }
 }
 
@@ -205,13 +243,19 @@ type RemoteWire = WithLock<DiagramWire>;
 
 impl From<RemoteDiagram> for RemoteWire {
     fn from(remote: RemoteDiagram) -> Self {
-        todo!()
+        WithLock {
+            diagram: remote.diagram.into(),
+            lock: remote.lock.into(),
+        }
     }
 }
 
 impl From<RemoteSummary> for WithLock<SummaryWire> {
     fn from(entry: RemoteSummary) -> Self {
-        todo!()
+        WithLock {
+            diagram: entry.summary.into(),
+            lock: entry.lock.into(),
+        }
     }
 }
 
@@ -226,7 +270,11 @@ pub struct RemoteListWire {
 
 impl From<RemoteListing> for RemoteListWire {
     fn from(listing: RemoteListing) -> Self {
-        todo!()
+        RemoteListWire {
+            entries: listing.entries.into_iter().map(Into::into).collect(),
+            unreadable: listing.unreadable.into_iter().map(Into::into).collect(),
+            truncated: listing.truncated,
+        }
     }
 }
 
@@ -271,7 +319,15 @@ pub struct ForceUnlockBody {
 
 impl ForceUnlockBody {
     fn confirmation(self) -> Result<Confirmation, ApiError> {
-        todo!()
+        match (self.lock_id, self.lock_version.map(|v| v.parse())) {
+            (Some(id), None) => Ok(Confirmation::Lock(id)),
+            (None, Some(Ok(version))) => Ok(Confirmation::Damaged(version)),
+            _ => Err(ApiError::coded(
+                400,
+                "bad_request",
+                "send the lockId that was shown, or the lockVersion of damaged lock data".into(),
+            )),
+        }
     }
 }
 
@@ -464,7 +520,7 @@ pub async fn force_unlock(
 
 /// Refuse a foreign `Host` or `Origin`, and audit that.
 fn checked_read(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
-    todo!()
+    check_read(headers).inspect_err(|_| audit_foreign(state, "remote_diagram.read", None))
 }
 
 fn readable(
@@ -472,7 +528,9 @@ fn readable(
     headers: &HeaderMap,
     Remote(remote): Remote,
 ) -> Result<Arc<RemoteSpace>, ApiError> {
-    todo!()
+    checked_read(state, headers)?;
+    remote.usable()?;
+    Ok(remote)
 }
 
 /// The authorised write, if there is a remote space.
@@ -483,23 +541,35 @@ fn writable<'a>(
     action: &'static str,
     id: Option<&str>,
 ) -> Result<(Write<'a>, Arc<RemoteSpace>), ApiError> {
-    todo!()
+    let write = Write::authorise(state, headers, action, id).inspect_err(|e| {
+        // The shared guard audits a bad credential but not a foreign caller.
+        if e.status == StatusCode::FORBIDDEN && e.code.is_none() {
+            audit_foreign(state, action, id.filter(|id| is_ulid(id)));
+        }
+    })?;
+    write.outcome(remote.usable())?;
+    Ok((write, remote))
 }
 
 fn audit_foreign(state: &AppState, action: &'static str, id: Option<&str>) {
-    todo!()
+    let inbox = &state.inbox;
+    inbox.audit_operator(action, id, None, None, Some("foreign_origin"));
 }
 
 fn header(headers: &HeaderMap, name: &str) -> Option<String> {
-    todo!()
+    let value = headers.get(name)?.to_str().ok()?;
+    Some(value.to_string())
 }
 
 fn lock_token(headers: &HeaderMap) -> Option<String> {
-    todo!()
+    header(headers, LOCK_TOKEN)
 }
 
 fn shown_space(headers: &HeaderMap) -> Result<String, ApiError> {
-    todo!()
+    header(headers, REMOTE_SPACE).ok_or_else(|| {
+        let message = "send X-Sebenza-Remote-Space, the space that /status reports";
+        ApiError::coded(400, "bad_request", message.into())
+    })
 }
 
 /// The saved diagram, audited, with any sensitive text the operator kept
@@ -508,17 +578,61 @@ fn stored(
     write: &Write<'_>,
     result: Result<RemoteSaved, RemoteError>,
 ) -> Result<RemoteWire, ApiError> {
-    todo!()
+    let RemoteSaved { remote, confirmed } = write.outcome(result)?;
+    for (field, finding) in &confirmed {
+        tracing::warn!(
+            diagram = %remote.diagram.id,
+            category = finding.category.as_str(),
+            field = *field,
+            "operator confirmed sensitive remote diagram content"
+        );
+    }
+    let revision = remote.diagram.revision();
+    write.audit(Some(&remote.diagram.id), Some(&revision), None);
+    Ok(remote.into())
 }
 
 /// The HTTP status and code of a refusal. Refusals that a local diagram
 /// shares keep the local ones.
 fn status_and_code(e: &RemoteError) -> (u16, &'static str) {
-    todo!()
+    match e {
+        RemoteError::InvalidId => (400, "bad_request"),
+        RemoteError::NotFound => (404, "diagram_not_found"),
+        RemoteError::Unusable(_) => (422, "diagram_unusable"),
+        RemoteError::Check(_) => (422, "invalid_diagram"),
+        RemoteError::StaleRevision(_) => (409, "stale_revision"),
+        RemoteError::Full => (409, "space_full"),
+        RemoteError::Locked(_) => (409, "diagram_locked"),
+        RemoteError::LockRequired => (409, "lock_required"),
+        RemoteError::LockLost => (409, "lock_lost"),
+        RemoteError::LockChanged => (409, "lock_changed"),
+        RemoteError::LockMalformed => (409, "lock_malformed"),
+        RemoteError::SpaceChanged => (409, "remote_space_changed"),
+        RemoteError::NotPrivate => (409, "remote_bucket_not_private"),
+        RemoteError::PrivacyUnverified => (503, "remote_privacy_unverified"),
+        // Not 403, which means that the operator must sign in to Sebenza.
+        RemoteError::AccessDenied | RemoteError::SignedOut => (502, "remote_access_denied"),
+        RemoteError::Unavailable => (503, "remote_unavailable"),
+        RemoteError::AuditUnavailable => (503, "audit_unavailable"),
+        RemoteError::OutcomeUnknown => (504, "remote_outcome_unknown"),
+        RemoteError::Internal => (500, "diagrams_unavailable"),
+    }
 }
 
 impl From<RemoteError> for ApiError {
     fn from(e: RemoteError) -> Self {
-        todo!()
+        let (status, code) = status_and_code(&e);
+        let error = ApiError::coded(status, code, e.to_string());
+        match e {
+            RemoteError::Check(refused) => DiagramSpaceError::from(refused).into(),
+            RemoteError::StaleRevision(current) => {
+                error.with_detail("current", serde_json::json!(DiagramWire::from(*current)))
+            }
+            RemoteError::Locked(holder) => error
+                .with_detail("lockId", holder.lock_id)
+                .with_detail("lockHolder", holder.label)
+                .with_detail("lockStartedAt", holder.started_at),
+            _ => error,
+        }
     }
 }

@@ -14,7 +14,15 @@ import type {
   ExistingCheck,
   LibraryComponentSchema,
   LibraryRefusalSchema,
+  AcquiredRemoteLockSchema,
   CreateSharedDiagramRequestSchema,
+  DeletedRemoteDiagramSchema,
+  ForceUnlockRequestSchema,
+  RemoteDiagramRefusalSchema,
+  RemoteDiagramSchema,
+  RemoteDiagramsSchema,
+  RemoteDiagramStatusSchema,
+  RemoteDiagramSummarySchema,
   SharedDiagramRefusalSchema,
   SharedDiagramSchema,
   SharedDiagramsSchema,
@@ -1119,6 +1127,113 @@ export async function deleteSharedDiagram(id: string, expectedRevision: string):
 /** {@link validateInboxDiagram} without an item, so without its budget. */
 export async function validateSharedDiagram(xml: string): Promise<DiagramCheck> {
   return checkOutcome(await rawHubApi.validateSharedDiagram({ body: { xml }, extraHeaders: await inboxAuthHeaders() }));
+}
+
+// --- Remote diagrams ------------------------------------------------------
+
+export type RemoteDiagram = z.infer<typeof RemoteDiagramSchema>;
+export type RemoteDiagramSummary = z.infer<typeof RemoteDiagramSummarySchema>;
+export type RemoteDiagrams = z.infer<typeof RemoteDiagramsSchema>;
+export type RemoteDiagramStatus = z.infer<typeof RemoteDiagramStatusSchema>;
+export type RemoteDiagramRefusal = z.infer<typeof RemoteDiagramRefusalSchema>;
+export type AcquiredRemoteLock = z.infer<typeof AcquiredRemoteLockSchema>;
+export type ShownRemoteLock = z.infer<typeof ForceUnlockRequestSchema>;
+
+/** A remote-diagram request the daemon refused; `refusal.code` names the reason. */
+export class RemoteDiagramRefused extends SharedDiagramRefused {
+  constructor(
+    status: number,
+    override readonly refusal: RemoteDiagramRefusal,
+  ) {
+    super(status, refusal);
+    this.name = "RemoteDiagramRefused";
+  }
+}
+
+function remoteWrite<T>(send: OperatorSend): Promise<T> {
+  return operatorWrite(send, (status, refusal) => new RemoteDiagramRefused(status, refusal));
+}
+
+async function remoteRead<T>(answer: Promise<RawResponse>): Promise<T> {
+  const res = await answer;
+  if (res.status === 200) return res.body as T;
+  throw new RemoteDiagramRefused(res.status, refusalOf(res.status, res.body));
+}
+
+/** The lock token travels only in this header: URLs end up in logs. */
+const holding = (token: string) => ({ "x-sebenza-lock-token": token });
+/** Names the bucket the user was shown, so that nothing goes to another. */
+const destined = (space: string) => ({ "x-sebenza-remote-space": space });
+
+export async function fetchRemoteDiagramStatus(): Promise<RemoteDiagramStatus> {
+  return remoteRead(rawHubApi.fetchRemoteDiagramStatus());
+}
+
+export async function fetchRemoteDiagrams(): Promise<RemoteDiagrams> {
+  return remoteRead(rawHubApi.fetchRemoteDiagrams());
+}
+
+export async function fetchRemoteDiagram(id: string): Promise<RemoteDiagram> {
+  return remoteRead(rawHubApi.fetchRemoteDiagram({ params: { id } }));
+}
+
+/** Save a new diagram in `space`, the one {@link fetchRemoteDiagramStatus} reported. */
+export async function createRemoteDiagram(input: SharedDiagramInput, space: string): Promise<RemoteDiagram> {
+  return remoteWrite((operator) =>
+    rawHubApi.createRemoteDiagram({ body: input, extraHeaders: { ...operator, ...destined(space) } }),
+  );
+}
+
+/** Save a copy of local diagram `id` in `space`. */
+export async function copyDiagramToRemote(id: string, space: string, confirmSensitive = false): Promise<RemoteDiagram> {
+  return remoteWrite((operator) =>
+    rawHubApi.copyDiagramToRemote({ body: { id, confirmSensitive }, extraHeaders: { ...operator, ...destined(space) } }),
+  );
+}
+
+export async function updateRemoteDiagram(
+  id: string,
+  input: SharedDiagramInput,
+  expectedRevision: string,
+  token: string,
+): Promise<RemoteDiagram> {
+  return remoteWrite((operator) =>
+    rawHubApi.updateRemoteDiagram({
+      params: { id },
+      body: { ...input, expectedRevision },
+      extraHeaders: { ...operator, ...holding(token) },
+    }),
+  );
+}
+
+/** `gone` means only that the diagram no longer exists. */
+export async function deleteRemoteDiagram(id: string, expectedRevision: string, token: string): Promise<"deleted" | "gone"> {
+  const answer = await remoteWrite<z.infer<typeof DeletedRemoteDiagramSchema>>((operator) =>
+    rawHubApi.deleteRemoteDiagram({
+      params: { id },
+      query: { expectedRevision },
+      body: {},
+      extraHeaders: { ...operator, ...holding(token) },
+    }),
+  );
+  return answer.result;
+}
+
+export async function lockRemoteDiagram(id: string): Promise<AcquiredRemoteLock> {
+  return remoteWrite((extraHeaders) => rawHubApi.lockRemoteDiagram({ params: { id }, body: {}, extraHeaders }));
+}
+
+export async function releaseRemoteDiagram(id: string, token: string): Promise<void> {
+  await remoteWrite((operator) =>
+    rawHubApi.releaseRemoteDiagram({ params: { id }, body: {}, extraHeaders: { ...operator, ...holding(token) } }),
+  );
+}
+
+/** Remove the lock the user was shown, whoever holds it. */
+export async function forceUnlockRemoteDiagram(id: string, shown: ShownRemoteLock): Promise<void> {
+  await remoteWrite((extraHeaders) =>
+    rawHubApi.forceUnlockRemoteDiagram({ params: { id }, body: shown, extraHeaders }),
+  );
 }
 
 /** Dismiss an open, proposed or delivery_failed request (operator only). */
