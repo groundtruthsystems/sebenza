@@ -655,8 +655,23 @@ pub fn load_remote_diagrams() -> RemoteDiagramsSetting {
 /// `Invalid` setting whose reason names the fix and quotes nothing, in case
 /// a credential was pasted into the block.
 pub fn load_remote_diagrams_from(path: &Path) -> RemoteDiagramsSetting {
-    let _ = (path, parse_remote_diagrams);
-    todo!()
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return RemoteDiagramsSetting::NotConfigured;
+        }
+        Err(_) => return RemoteDiagramsSetting::Invalid("the settings cannot be read".into()),
+    };
+    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(&content) else {
+        return RemoteDiagramsSetting::Invalid("the settings are not valid YAML".into());
+    };
+    match doc.as_mapping().and_then(|m| m.get("remoteDiagrams")) {
+        None => RemoteDiagramsSetting::NotConfigured,
+        Some(block) => match parse_remote_diagrams(block) {
+            Ok(config) => RemoteDiagramsSetting::Configured(config),
+            Err(reason) => RemoteDiagramsSetting::Invalid(format!("remoteDiagrams {reason}")),
+        },
+    }
 }
 
 fn parse_remote_diagrams(

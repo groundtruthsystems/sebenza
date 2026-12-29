@@ -45,7 +45,7 @@ pub struct Version {
 
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!()
+        write!(f, "{}.{}", self.generation, self.metageneration)
     }
 }
 
@@ -53,7 +53,11 @@ impl FromStr for Version {
     type Err = ();
 
     fn from_str(text: &str) -> Result<Self, ()> {
-        todo!()
+        let (generation, metageneration) = text.split_once('.').ok_or(())?;
+        Ok(Version {
+            generation: generation.parse().map_err(|_| ())?,
+            metageneration: metageneration.parse().map_err(|_| ())?,
+        })
     }
 }
 
@@ -68,23 +72,32 @@ pub struct Space {
 impl Space {
     /// The start of every diagram's object name.
     pub fn folder(&self) -> String {
-        todo!()
+        match self.prefix.is_empty() {
+            true => "diagrams/".to_string(),
+            false => format!("{}/diagrams/", self.prefix),
+        }
     }
 
     /// The object that holds diagram `id`.
     pub fn object_name(&self, id: &str) -> String {
-        todo!()
+        format!("{}{id}.json", self.folder())
     }
 
     /// The diagram id in an object's name, unless the object is misnamed.
     pub fn id_of(&self, object_name: &str) -> Option<String> {
-        todo!()
+        object_name
+            .strip_prefix(&self.folder())?
+            .strip_suffix(".json")
+            .filter(|id| is_ulid(id))
+            .map(str::to_string)
     }
 
     /// A short name for this bucket and prefix. Clients send it back, so a
     /// daemon whose settings changed cannot write somewhere else unnoticed.
     pub fn tag(&self) -> String {
-        todo!()
+        let mut tag = sha256_hex(&format!("{}\0{}", self.bucket, self.prefix));
+        tag.truncate(16);
+        tag
     }
 }
 
@@ -98,28 +111,31 @@ pub struct LockToken {
 impl LockToken {
     /// A token for `space` around `secret`, 64 random hex digits.
     pub fn new(space: &Space, secret: String) -> Self {
-        todo!()
+        LockToken {
+            space: space.tag(),
+            secret,
+        }
     }
 
     /// Whether this token was made for `space`.
     pub fn is_for(&self, space: &Space) -> bool {
-        todo!()
+        self.space == space.tag()
     }
 
     /// What the object stores instead of the token.
     pub fn hash(&self) -> String {
-        todo!()
+        sha256_hex(&self.reveal())
     }
 
     /// The token as its holder sends it. Never log or store it in the bucket.
     pub fn reveal(&self) -> String {
-        todo!()
+        format!("{}.{}", self.space, self.secret)
     }
 }
 
 impl fmt::Debug for LockToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!()
+        f.write_str("LockToken(redacted)")
     }
 }
 
@@ -127,7 +143,14 @@ impl FromStr for LockToken {
     type Err = ();
 
     fn from_str(text: &str) -> Result<Self, ()> {
-        todo!()
+        let (space, secret) = text.split_once('.').ok_or(())?;
+        match is_lower_hex(space, 16) && is_lower_hex(secret, 64) {
+            true => Ok(LockToken {
+                space: space.to_string(),
+                secret: secret.to_string(),
+            }),
+            false => Err(()),
+        }
     }
 }
 
@@ -144,7 +167,11 @@ pub struct Lock {
 
 impl fmt::Debug for Lock {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        todo!()
+        f.debug_struct("Lock")
+            .field("lock_id", &self.lock_id)
+            .field("holder", &self.holder)
+            .field("started_at", &self.started_at)
+            .finish_non_exhaustive()
     }
 }
 
@@ -164,7 +191,18 @@ pub struct NewerFormat;
 
 /// The lock in `metadata`.
 pub fn lock_state(metadata: &Metadata) -> Result<LockState, NewerFormat> {
-    todo!()
+    let has_lock_key = LOCK_KEYS.iter().any(|key| metadata.contains_key(*key));
+    match format_of(metadata) {
+        Format::Newer => Err(NewerFormat),
+        Format::Invalid => Ok(LockState::Malformed),
+        Format::Absent if has_lock_key => Ok(LockState::Malformed),
+        Format::Absent => Ok(LockState::Unlocked),
+        Format::Known if !has_lock_key => Ok(LockState::Unlocked),
+        Format::Known => Ok(match read_lock(metadata) {
+            Some(lock) => LockState::Locked(lock),
+            None => LockState::Malformed,
+        }),
+    }
 }
 
 enum Format {
@@ -175,41 +213,86 @@ enum Format {
 }
 
 fn format_of(metadata: &Metadata) -> Format {
-    todo!()
+    let Some(text) = metadata.get(FORMAT) else {
+        return Format::Absent;
+    };
+    let is_number = text.bytes().all(|b| b.is_ascii_digit()) && !text.starts_with('0');
+    match text.parse::<u64>() {
+        Ok(REMOTE_FORMAT) if is_number => Format::Known,
+        // Digits too long for a u64 are still a later format.
+        _ if is_number && !text.is_empty() => Format::Newer,
+        _ => Format::Invalid,
+    }
 }
 
 fn read_lock(metadata: &Metadata) -> Option<Lock> {
-    todo!()
+    let field = |key: &str| metadata.get(key).cloned();
+    let lock = Lock {
+        lock_id: field(LOCK_ID)?,
+        token_sha256: field(LOCK_TOKEN)?,
+        holder: field(LOCK_HOLDER)?,
+        started_at: field(LOCK_STARTED)?,
+    };
+    let valid = is_ulid(&lock.lock_id)
+        && is_lower_hex(&lock.token_sha256, 64)
+        && (1..=MAX_HOLDER_BYTES).contains(&lock.holder.len())
+        && !lock.holder.chars().any(is_unsafe_char)
+        && lock.started_at.ends_with('Z')
+        && DateTime::parse_from_rfc3339(&lock.started_at).is_ok();
+    valid.then_some(lock)
 }
 
 /// The metadata of a new, unlocked diagram.
 pub fn for_new(save_id: &str) -> Metadata {
-    todo!()
+    Metadata::from([
+        (FORMAT.to_string(), REMOTE_FORMAT.to_string()),
+        (SAVE_ID.to_string(), save_id.to_string()),
+    ])
 }
 
 /// `metadata` with `lock` added.
 pub fn with_lock(metadata: &Metadata, lock: &Lock) -> Metadata {
-    todo!()
+    let mut changed = metadata.clone();
+    for (key, value) in [
+        (FORMAT, &REMOTE_FORMAT.to_string()),
+        (LOCK_ID, &lock.lock_id),
+        (LOCK_TOKEN, &lock.token_sha256),
+        (LOCK_HOLDER, &lock.holder),
+        (LOCK_STARTED, &lock.started_at),
+    ] {
+        changed.insert(key.to_string(), value.clone());
+    }
+    changed
 }
 
 /// `metadata` without its lock, whole or damaged.
 pub fn without_lock(metadata: &Metadata) -> Metadata {
-    todo!()
+    let mut changed = metadata.clone();
+    for key in LOCK_KEYS {
+        changed.remove(key);
+    }
+    changed.insert(FORMAT.to_string(), REMOTE_FORMAT.to_string());
+    changed
 }
 
 /// `metadata` naming the save that wrote the content sent with it.
 pub fn with_save(metadata: &Metadata, save_id: &str) -> Metadata {
-    todo!()
+    let mut changed = metadata.clone();
+    changed.insert(SAVE_ID.to_string(), save_id.to_string());
+    changed
 }
 
 /// `metadata` without its lock, remembering the force unlock that did it.
 pub fn with_force_unlock(metadata: &Metadata, operation_id: &str) -> Metadata {
-    todo!()
+    let mut changed = without_lock(metadata);
+    let ids = unlock_ids(metadata).and(operation_id);
+    changed.insert(UNLOCK_IDS.to_string(), ids);
+    changed
 }
 
 /// The save that wrote the content.
 pub fn save_id(metadata: &Metadata) -> Option<&str> {
-    todo!()
+    metadata.get(SAVE_ID).map(String::as_str)
 }
 
 /// The force unlocks an object remembers.
@@ -221,24 +304,42 @@ pub struct UnlockIds {
 
 /// The force unlocks in `metadata`.
 pub fn unlock_ids(metadata: &Metadata) -> UnlockIds {
-    todo!()
+    let entries: Vec<&str> = match metadata.get(UNLOCK_IDS) {
+        None => Vec::new(),
+        Some(text) => text.split(',').collect(),
+    };
+    let ids: Vec<String> = entries
+        .iter()
+        .filter(|e| is_ulid(e))
+        .map(|e| e.to_string())
+        .collect();
+    let whole = ids.len() == entries.len() && ids.len() <= MAX_UNLOCK_IDS;
+    UnlockIds { ids, whole }
 }
 
 impl UnlockIds {
     /// Whether operation `id` took effect.
     pub fn contains(&self, id: &str) -> bool {
-        todo!()
+        self.ids.iter().any(|known| known == id)
     }
 
     /// Whether an id missing here never took effect: the list is undamaged
     /// and has never been full enough to drop one.
     pub fn is_complete(&self) -> bool {
-        todo!()
+        self.whole && self.ids.len() < MAX_UNLOCK_IDS
     }
 
     /// The stored list with `id` added and the oldest dropped.
     fn and(&self, id: &str) -> String {
-        todo!()
+        let oldest = (self.ids.len() + 1).saturating_sub(MAX_UNLOCK_IDS);
+        let marker = (!self.whole).then_some(DAMAGED);
+        let kept = self.ids[oldest..].iter().map(String::as_str);
+        marker
+            .into_iter()
+            .chain(kept)
+            .chain([id])
+            .collect::<Vec<_>>()
+            .join(",")
     }
 }
 
@@ -246,22 +347,46 @@ impl UnlockIds {
 /// machine alone. Characters that could disguise the text are dropped, and a
 /// long name is cut before the machine is.
 pub fn holder_label(display_name: &str, machine: &str) -> String {
-    todo!()
+    let machine = match plain(machine, MAX_HOLDER_BYTES / 2) {
+        name if name.is_empty() => "unknown machine".to_string(),
+        name => name,
+    };
+    let room = MAX_HOLDER_BYTES - machine.len() - " ()".len();
+    match plain(display_name, room) {
+        name if name.is_empty() => machine,
+        name => format!("{name} ({machine})"),
+    }
 }
 
 /// `text` without unsafe characters, trimmed and at most `max` bytes long.
 fn plain(text: &str, max: usize) -> String {
-    todo!()
+    let safe: String = text.chars().filter(|c| !is_unsafe_char(*c)).collect();
+    let safe = safe.trim();
+    let mut end = safe.len().min(max);
+    while !safe.is_char_boundary(end) {
+        end -= 1;
+    }
+    safe[..end].trim_end().to_string()
 }
 
 /// Control, invisible format and bidirectional characters: they can hide or
 /// reorder the text around them.
 pub fn is_unsafe_char(c: char) -> bool {
-    todo!()
+    c.is_control()
+        || matches!(c,
+            '\u{00AD}' | '\u{0600}'..='\u{0605}' | '\u{061C}' | '\u{06DD}' | '\u{070F}'
+            | '\u{0890}'..='\u{0891}' | '\u{08E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}' | '\u{110BD}' | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}' | '\u{1BCA0}'..='\u{1BCA3}'
+            | '\u{1D173}'..='\u{1D17A}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
 }
 
 fn is_lower_hex(text: &str, len: usize) -> bool {
-    todo!()
+    text.len() == len
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 #[cfg(test)]
