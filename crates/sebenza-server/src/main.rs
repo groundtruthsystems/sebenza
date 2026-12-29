@@ -21,6 +21,8 @@ mod operator_routes;
 mod project_review_e2e_tests;
 #[cfg(test)]
 mod remote_diagram_e2e_tests;
+#[cfg(test)]
+mod remote_diagram_gcs_test;
 mod remote_diagram_routes;
 mod review_run_routes;
 mod server;
