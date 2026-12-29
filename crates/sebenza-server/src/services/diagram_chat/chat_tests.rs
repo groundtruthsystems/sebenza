@@ -66,7 +66,7 @@ pub(crate) fn test_service(
         library,
         roles: Arc::new(roles),
         factory,
-        host: HelperHost::new(env, base.join("helper-managed")),
+        host: HelperHost::new(env, base.join("helper-managed"), "linux"),
         audit: Arc::new(audit::TracingChatAudit),
     }))
 }
@@ -947,6 +947,31 @@ async fn ts30_a_helper_that_cannot_run_is_refused_before_anything_is_stored() {
     assert!(err.to_string().contains("2.1.358"), "{err}");
     assert!(!rig.machine.dir.join("diagram-chat").exists());
     assert!(rig.recorded("prompt").is_empty());
+}
+
+#[tokio::test]
+async fn ts30_an_unproven_system_is_refused_before_anything_is_stored() {
+    let machine = Machine::new();
+    let host = machine.host_on("macos");
+    let rig = Rig::on(machine, host, None);
+    // Neither the environment nor Sebenza's settings can allow it.
+    let settings = "factory:\n  diagrams:\n    helper: { timeout_secs: 60 }\n";
+    std::fs::write(rig.machine.dir.join("sebenza.yaml"), settings).unwrap();
+    let picked = rig.diagram("Intake", ACTIVITY);
+    let text = rig.steered("Hi", &answer("x"));
+    let err = rig.send(about(&text, &picked)).await.unwrap_err();
+    assert_eq!(err.code(), "agent_refused");
+    assert!(err.to_string().contains("operating system"), "{err}");
+    assert!(!rig.machine.dir.join("diagram-chat").exists());
+    assert_eq!(rig.turn_folders(), 0);
+    assert!(rig.recorded("prompt").is_empty());
+
+    // The panel is told why, and the diagrams can still be changed.
+    let view = rig.chat.view().unwrap();
+    assert_eq!(view.provider, None);
+    assert_eq!(view.provider_problem, Some(err.to_string()));
+    let edited = ACTIVITY.replace("Treat", "Refer");
+    assert_eq!(rig.edit(&picked, &edited).fields.body, edited);
 }
 
 #[tokio::test]

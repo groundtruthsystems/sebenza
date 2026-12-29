@@ -16,6 +16,11 @@ use std::path::{Path, PathBuf};
 /// The first `claude` proven to stay inside one folder (TS-39).
 pub const MIN_VERSION: (u64, u64, u64) = (2, 1, 358);
 
+/// The operating systems, as [`std::env::consts::OS`] names them, on which
+/// TS-39 has passed. Any other refuses every message, and no setting changes
+/// that: run TS-39 on a system before adding it.
+const PROVEN_SYSTEMS: &[&str] = &["linux"];
+
 /// Provider and sign-in variables the helper's child receives on top of the
 /// ones every agent child does.
 const HELPER_ENV: &[&str] = &[
@@ -65,6 +70,11 @@ const CREDENTIALS: &[&str] = &[
 /// a value from a settings file.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HelperRefusal {
+    #[error(
+        "The helper does not run on this operating system yet: it is proven to stay inside its \
+         folder on Linux only."
+    )]
+    UnprovenSystem,
     #[error("claude is not installed. Install version {} or later.", min_version())]
     NotInstalled,
     #[error(
@@ -115,6 +125,7 @@ pub struct HelperReady {
 pub struct HelperHost {
     env: Vec<(String, String)>,
     managed_dir: PathBuf,
+    system: &'static str,
 }
 
 impl HelperHost {
@@ -124,12 +135,21 @@ impl HelperHost {
             true => "/Library/Application Support/ClaudeCode",
             false => "/etc/claude-code",
         };
-        Self::new(std::env::vars().collect(), managed.into())
+        Self::new(
+            std::env::vars().collect(),
+            managed.into(),
+            std::env::consts::OS,
+        )
     }
 
-    /// A host with this environment and administrator settings folder.
-    pub fn new(env: Vec<(String, String)>, managed_dir: PathBuf) -> Self {
-        Self { env, managed_dir }
+    /// A host with this environment, administrator settings folder and
+    /// operating system.
+    pub fn new(env: Vec<(String, String)>, managed_dir: PathBuf, system: &'static str) -> Self {
+        Self {
+            env,
+            managed_dir,
+            system,
+        }
     }
 
     fn var(&self, name: &str) -> Option<&str> {
@@ -164,6 +184,9 @@ impl HelperHost {
     }
 
     fn checked_provider(&self, env: &HashMap<String, String>) -> Result<String, HelperRefusal> {
+        if !PROVEN_SYSTEMS.contains(&self.system) {
+            return Err(HelperRefusal::UnprovenSystem);
+        }
         let managed = self.managed_env()?;
         for name in UNSUPPORTED {
             if self.var(name).is_some_and(truthy) || managed.get(*name).is_some_and(|v| truthy(v)) {
@@ -406,7 +429,12 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn host(&self) -> HelperHost {
-            HelperHost::new(self.env.clone(), self.dir.join("managed"))
+            self.host_on("linux")
+        }
+
+        /// The same machine under another operating system.
+        pub(crate) fn host_on(&self, system: &'static str) -> HelperHost {
+            HelperHost::new(self.env.clone(), self.dir.join("managed"), system)
         }
     }
 
@@ -583,6 +611,20 @@ pub(crate) mod tests {
 
     // TS-30: missing and old programs are refused, and the program checked is
     // the one run even when the link is moved afterwards.
+    #[tokio::test]
+    async fn ts30_only_a_proven_system_is_accepted() {
+        let m = Machine::new();
+        assert!(m.host_on("linux").ready().await.is_ok());
+        for system in ["macos", "windows", "freebsd", "android", "Linux", ""] {
+            let host = m.host_on(system);
+            assert_eq!(host.provider(), Err(HelperRefusal::UnprovenSystem));
+            let refused = host.ready().await.unwrap_err();
+            assert_eq!(refused, HelperRefusal::UnprovenSystem, "{system:?}");
+        }
+        // The daemon's own host is judged by the system it was built for.
+        assert_eq!(HelperHost::from_process().system, std::env::consts::OS);
+    }
+
     #[tokio::test]
     async fn ts30_the_program_is_checked_and_pinned() {
         let mut m = Machine::new();
