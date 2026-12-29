@@ -658,7 +658,7 @@
     {
       "id": "phase-7",
       "name": "CLI flows",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -700,7 +700,7 @@
           "id": "phase-7-task-3",
           "name": "Execute the CLI scenarios",
           "description": "Run the CLI side of the scenarios with CLI evidence.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/sebenza-cli/src/diagrams.rs",
             "crates/sebenza-cli/src/diagrams/",
@@ -734,27 +734,30 @@
             "TS-75",
             "TS-79",
             "TS-83"
-          ]
+          ],
+          "commit_sha": "8572540"
         },
         {
           "id": "phase-7-task-4",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: CLI tests and command help.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "8572540"
         }
-      ]
+      ],
+      "checkpoint_sha": "8572540"
     },
     {
       "id": "phase-8",
       "name": "Web flows",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-8-task-1",
           "name": "Write tests for listing, viewing and locking",
           "description": "Write failing tests for the Local/Remote switch, lock state, read-only editors, lock, release and force unlock.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "frontend/src/lib/diagram/shared/",
             "frontend/src/lib/diagram/bpmn/",
