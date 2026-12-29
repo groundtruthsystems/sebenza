@@ -136,7 +136,7 @@
           "id": "phase-2-task-4",
           "name": "Implement the force-unlock journal",
           "description": "Implement the journal's record types, safe append and fold over the durable log helpers.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs",
@@ -145,13 +145,14 @@
           "depends_on": [
             "phase-2-task-1",
             "phase-1-task-3"
-          ]
+          ],
+          "commit_sha": "748b725"
         },
         {
           "id": "phase-2-task-5",
           "name": "Execute test scenarios TS-49 and TS-69",
           "description": "Run the format, settings, fake and journal unit tests and fix any gap they show.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/domain/",
             "crates/common/src/adapters/",
