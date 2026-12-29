@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Btn from "../../Btn";
 import NavRail from "../../NavRail";
 import PhiNotice from "../../PhiNotice";
@@ -15,7 +15,7 @@ import DiagramChatPanel from "./DiagramChatPanel";
 import DiagramFinder from "./DiagramFinder";
 import { LazySharedBpmnEditor, LazySharedUmlEditor } from "./LazySharedEditors";
 import SharedPreview from "./SharedPreview";
-import { useSharedDiagram, useSharedDiagrams } from "./useSharedDiagrams";
+import { readSharedDiagram, useSharedDiagram, useSharedDiagrams } from "./useSharedDiagrams";
 import { useSharedWrite } from "./useSharedWrite";
 import WriteNotices from "./WriteNotices";
 
@@ -29,6 +29,8 @@ export default function SharedDiagramsPage() {
   const one = useSharedDiagram(chosen);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [isUnsaved, setUnsaved] = useState(false);
+  /** As `isUnsaved`, for what finishes later than it began. */
+  const unsaved = useRef(false);
   const [helper, setHelper] = useState<"unopened" | "open" | "hidden">("unopened");
   const projectBase = useProjectBase();
 
@@ -38,15 +40,31 @@ export default function SharedDiagramsPage() {
     list.reload();
     if (id === chosen) one.reload();
   };
+  /** Start the editor open on `id` again, from what is stored now. Edits made
+   *  while that was read stay; saving them offers theirs or mine. */
+  const reopen = async (id: string) => {
+    const stored = await readSharedDiagram(id).catch(() => null);
+    if (unsaved.current) return;
+    setEditing((open) => {
+      if (open?.diagram?.id !== id) return open;
+      return stored && { type: stored.type, diagram: stored };
+    });
+  };
   const target = {
     diagram: editing?.diagram,
-    onunsaved: setUnsaved,
+    onunsaved: (now: boolean) => {
+      unsaved.current = now;
+      setUnsaved(now);
+    },
     onclose: () => setEditing(null),
     onsaved: (saved: SharedDiagram) => {
       setEditing(null);
       show(saved.id);
     },
   };
+
+  // An editor reads its diagram once, when it starts.
+  const editorKey = editing?.diagram && `${editing.diagram.id} ${editing.diagram.revision}`;
 
   return (
     <div className="h-dvh flex bg-surface text-primary">
@@ -65,7 +83,7 @@ export default function SharedDiagramsPage() {
         <PhiNotice className="px-4 py-1 border-b border-edge bg-sidebar" />
         {editing?.type === "diagram" ? (
           <div className="flex-1 min-h-0 overflow-y-auto">
-            <LazySharedBpmnEditor {...target} />
+            <LazySharedBpmnEditor key={editorKey} {...target} />
           </div>
         ) : (
           <div className="flex-1 min-h-0 flex">
@@ -100,7 +118,7 @@ export default function SharedDiagramsPage() {
           </div>
         )}
         {editing?.type === "uml" && (
-          <LazySharedUmlEditor {...target} onbpmn={() => setEditing({ type: "diagram" })} />
+          <LazySharedUmlEditor key={editorKey} {...target} onbpmn={() => setEditing({ type: "diagram" })} />
         )}
       </main>
       {helper !== "unopened" && (
@@ -111,8 +129,7 @@ export default function SharedDiagramsPage() {
             selectedId={editing ? (editing.diagram?.id ?? null) : chosen}
             unsavedId={editing && isUnsaved ? editing.diagram?.id : undefined}
             onapplied={(id) => {
-              // The editor is open on the text from before.
-              if (editing?.diagram?.id === id) setEditing(null);
+              if (editing?.diagram?.id === id) void reopen(id);
               show(id);
             }}
             onopen={setChosen}

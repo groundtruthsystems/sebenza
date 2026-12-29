@@ -30,6 +30,7 @@ beforeAll(async () => {
   installSvgShims();
   await preloadViewerChunk();
   await import("./SharedUmlEditor");
+  await import("./SharedBpmnEditor");
   await import("../bpmn/staging");
 });
 afterEach(() => {
@@ -278,6 +279,78 @@ describe("deciding (TS-20)", () => {
     await user.click(screen.getByRole("button", { name: "Helper" }));
     await user.click(screen.getByRole("button", { name: "Helper" }));
     expect(panel().getByLabelText("Message")).toHaveValue("Later");
+  });
+
+  const assessed = SAVED_PROCESS.replace('name="Triage"', 'name="Assess"');
+  it.each([
+    { type: "uml" as const, before: UML_BODY, after: UML_BODY.replace("Van", "Truck"), old: "Van", now: "Truck", save: /Truck/ },
+    { type: "diagram" as const, before: SAVED_PROCESS, after: assessed, old: "Triage", now: "Assess", save: /Assess/ },
+  ])("keeps the $type editor open, on what was applied", async ({ type, before, after, old, now, save }) => {
+    const stored = shared({ id: "d1", type, body: before });
+    const { space, user } = await open([stored], chatWith(proposal({ type, body: after, parts: [] })));
+    await choose(user, "Dispatch");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByLabelText("Diagram title");
+    const main = within(screen.getByRole("main"));
+    await waitFor(() => expect(main.getAllByText(old).length).toBeGreaterThan(0));
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+
+    space.change({ ...stored, title: "Dispatch two", body: after, revision: "r2" });
+    await user.click(applyButton());
+    await waitFor(() => expect(screen.getByLabelText("Diagram title")).toHaveValue("Dispatch two"));
+    await waitFor(() => expect(main.getAllByText(now).length).toBeGreaterThan(0));
+    expect(panel().getByText("About: Dispatch two")).toBeInTheDocument();
+
+    // Nothing is unsaved, and the next save replaces what was applied.
+    await user.type(screen.getByLabelText("Description"), "!");
+    await user.click(screen.getByRole("button", { name: "Save diagram" }));
+    await waitFor(() => expect(space.writes()).toHaveLength(1));
+    expect(space.writes()[0].body).toMatchObject({ title: "Dispatch two", expectedRevision: "r2" });
+    expect(String(space.writes()[0].body?.body)).toMatch(save);
+  });
+
+  it("keeps an edit made while a proposal is being applied", async () => {
+    const stored = shared({ id: "d1" });
+    const { space, user } = await open([stored], chatWith(proposal({ parts: [] })));
+    await choose(user, "Dispatch");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const title = await screen.findByLabelText("Diagram title");
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+
+    // Hold the answers back until the edit is made.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const answer = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      await held;
+      return answer(...args);
+    };
+    space.change({ ...stored, body: UML_BODY.replace("Van", "Truck"), revision: "r2" });
+    await user.click(applyButton());
+    await user.type(title, " mine");
+    release();
+    await waitFor(() => expect(card().getByText("Applied")).toBeInTheDocument());
+    await waitFor(() => expect(space.calls.filter((c) => c.url === "/api/diagrams/d1").length).toBeGreaterThan(1));
+    expect(screen.getByLabelText("Diagram title")).toHaveValue("Dispatch mine");
+    await user.click(screen.getByRole("button", { name: "Save diagram" }));
+    expect(await screen.findByText(/changed since you opened it/)).toBeInTheDocument();
+    globalThis.fetch = answer;
+  });
+
+  it("closes the editor when what was applied cannot be read", async () => {
+    let gone = false;
+    const { user } = await open([shared({ id: "d1" })], chatWith(proposal({ parts: [] })), (c) =>
+      gone && c.url === "/api/diagrams/d1" ? refused(500, "diagrams_unavailable") : undefined,
+    );
+    await choose(user, "Dispatch");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByLabelText("Diagram title");
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+    gone = true;
+    await user.click(applyButton());
+    await waitFor(() => expect(screen.queryByLabelText("Diagram title")).toBeNull());
+    const shown = within(screen.getByRole("region", { name: "Diagram" }));
+    expect(await shown.findByRole("alert")).toBeInTheDocument();
   });
 
   const address = "https://evil.invalid/x";
