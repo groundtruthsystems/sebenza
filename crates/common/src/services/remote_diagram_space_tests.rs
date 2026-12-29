@@ -4,6 +4,8 @@
 
 #[path = "remote_diagram_space/locks_tests.rs"]
 mod locks;
+#[path = "remote_diagram_space/lost_tests.rs"]
+mod lost;
 
 use crate::adapters::fake_object_store::{FakeObjectStore, Fault, Op};
 use crate::adapters::remote_object_store::{Privacy, StoreError};

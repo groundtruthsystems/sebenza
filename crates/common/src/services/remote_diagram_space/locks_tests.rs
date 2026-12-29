@@ -5,18 +5,18 @@ use super::*;
 use std::sync::Mutex;
 
 /// Shares what a paused operation's rival did with the test.
-type Slot<T> = Arc<Mutex<Option<T>>>;
+pub(super) type Slot<T> = Arc<Mutex<Option<T>>>;
 
-fn stored(store: &FakeObjectStore, id: &str) -> (Metadata, Vec<u8>) {
+pub(super) fn stored(store: &FakeObjectStore, id: &str) -> (Metadata, Vec<u8>) {
     let (info, bytes) = store.object(&name_of(id)).unwrap();
     (info.metadata, bytes)
 }
 
-fn token(m: &Machine, id: &str) -> String {
+pub(super) fn token(m: &Machine, id: &str) -> String {
     m.svc.lock(id).unwrap().token.reveal()
 }
 
-fn save(
+pub(super) fn save(
     m: &Machine,
     d: &RemoteDiagram,
     token: &str,
@@ -26,7 +26,7 @@ fn save(
     m.svc.save(id, Some(token), &revision, uml(title), false)
 }
 
-fn holder(view: LockView) -> format::Holder {
+pub(super) fn holder(view: LockView) -> format::Holder {
     match view {
         LockView::Locked(holder) => holder,
         other => panic!("not locked: {other:?}"),
@@ -34,7 +34,7 @@ fn holder(view: LockView) -> format::Holder {
 }
 
 /// Clear the lock outside the service, as a force unlock would.
-fn clear_lock(store: &FakeObjectStore, id: &str) {
+pub(super) fn clear_lock(store: &FakeObjectStore, id: &str) {
     store.edit_directly(&name_of(id), |o| {
         o.metadata = format::with_force_unlock(&o.metadata, &random_ulid());
     });
