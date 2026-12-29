@@ -79,6 +79,8 @@ const messageOf = (err: unknown) => (err instanceof Error ? err.message : String
 function useModeler(host: RefObject<HTMLDivElement | null>, xml: string) {
   const modeler = useRef<Modeler | null>(null);
   const [dirty, setDirty] = useState(false);
+  /** A name is being typed on the canvas; it is not in the diagram yet. */
+  const [naming, setNaming] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -89,6 +91,8 @@ function useModeler(host: RefObject<HTMLDivElement | null>, xml: string) {
     m.on<{ trigger?: string }>("commandStack.changed", (e) => {
       if (e.trigger !== "clear") setDirty(true);
     });
+    m.on("directEditing.activate", () => setNaming(true));
+    m.on("directEditing.deactivate", () => setNaming(false));
     m.importXML(xml)
       .then(() => fit(m, container))
       .catch((err: unknown) => setError(messageOf(err)));
@@ -107,7 +111,7 @@ function useModeler(host: RefObject<HTMLDivElement | null>, xml: string) {
     setDirty(asEdit);
   };
 
-  return { modeler, dirty, setDirty, error, load };
+  return { modeler, dirty, setDirty, naming, error, load };
 }
 
 /** Close at once, or ask first when there are unsaved changes. */
@@ -263,8 +267,8 @@ export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose }: 
   const changed = canvas.dirty || saving.changed || (savedTitle !== undefined && title !== savedTitle);
   const { onunsaved } = saving;
   useEffect(() => {
-    onunsaved?.(changed);
-  }, [changed, onunsaved]);
+    onunsaved?.(changed || canvas.naming);
+  }, [changed, canvas.naming, onunsaved]);
 
   const stored = () => canvas.setDirty(false);
   const save = async (against?: string) => {

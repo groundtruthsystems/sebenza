@@ -31,6 +31,7 @@ export default function SharedDiagramsPage() {
   const [isUnsaved, setUnsaved] = useState(false);
   /** As `isUnsaved`, for what finishes later than it began. */
   const unsaved = useRef(false);
+  const main = useRef<HTMLElement>(null);
   const [helper, setHelper] = useState<"unopened" | "open" | "hidden">("unopened");
   const projectBase = useProjectBase();
 
@@ -43,7 +44,12 @@ export default function SharedDiagramsPage() {
   /** Start the editor open on `id` again, from what is stored now. Edits made
    *  while that was read stay; saving them offers theirs or mine. */
   const reopen = async (id: string) => {
-    const stored = await readSharedDiagram(id).catch(() => null);
+    let stored: SharedDiagram | null;
+    do {
+      // Some fields report their text only once they are left.
+      while (isTyping(main.current)) await new Promise((resolve) => setTimeout(resolve, 100));
+      stored = await readSharedDiagram(id).catch(() => null);
+    } while (isTyping(main.current));
     if (unsaved.current) return;
     setEditing((open) => {
       if (open?.diagram?.id !== id) return open;
@@ -70,7 +76,7 @@ export default function SharedDiagramsPage() {
     <div className="h-dvh flex bg-surface text-primary">
       <NavRail active="diagrams" projectBase={projectBase} />
       {/* Contained while the helper is open, so that the full-screen editor covers this part only. */}
-      <main className={`flex-1 min-w-0 flex flex-col overflow-hidden ${helper === "open" ? "[contain:layout]" : ""}`}>
+      <main ref={main} className={`flex-1 min-w-0 flex flex-col overflow-hidden ${helper === "open" ? "[contain:layout]" : ""}`}>
         <header className="flex items-center gap-3 px-4 py-2 border-b border-edge bg-topbar">
           <h1 className="m-0 flex-1 text-sm font-semibold">Diagrams</h1>
           <Btn small variant="cta" disabled={editing !== null} onClick={() => setEditing({ type: "uml" })}>
@@ -138,6 +144,12 @@ export default function SharedDiagramsPage() {
       )}
     </div>
   );
+}
+
+/** Whether a text field inside `area` has the focus. */
+function isTyping(area: HTMLElement | null): boolean {
+  const focused = document.activeElement;
+  return !!area?.contains(focused) && !!focused?.matches("input, textarea, [contenteditable]");
 }
 
 /** As in the inbox: Worktrees points at the first registered project. */

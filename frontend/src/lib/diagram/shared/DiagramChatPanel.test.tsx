@@ -1,13 +1,13 @@
 // The helper's panel on the Diagrams page: TS-13 (positions), TS-20, TS-22
 // (picking components) and TS-35 (plain text).
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DiagramChat, SharedDiagram } from "../../api";
 import { installSvgShims } from "../bpmn/svgShim";
-import { preloadViewerChunk, resetFakeDaemon, SAVED_PROCESS, type Answer, type Call } from "../bpmn/testHarness";
+import { mouse, paletteCreate, preloadViewerChunk, resetFakeDaemon, SAVED_PROCESS, type Answer, type Call } from "../bpmn/testHarness";
 import { resetDiagramLibrary } from "../useDiagramLibrary";
 import SharedDiagramsPage from "./SharedDiagramsPage";
 import { fakeChat, message, part, proposal, PROVIDER } from "./testChat";
@@ -161,6 +161,20 @@ describe("sending", () => {
     expect(panel().getByText("claude is not installed.")).toBeInTheDocument();
     expect(panel().getByRole("button", { name: "Send" })).toBeDisabled();
   });
+
+  it("TS-30 leaves the rest of the page working where the helper does not run", async () => {
+    const why = "The helper does not run on this operating system yet.";
+    const { space, user, sent } = await open([shared()], { provider: null, providerProblem: why });
+    expect(panel().getByText(why)).toBeInTheDocument();
+    await choose(user, "Dispatch");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.type(await screen.findByLabelText("Diagram title"), " two");
+    await user.click(screen.getByRole("button", { name: "Save diagram" }));
+    const shown = within(screen.getByRole("region", { name: "Diagram" }));
+    expect(await shown.findByRole("heading", { name: "Dispatch two" })).toBeInTheDocument();
+    expect(space.writes()).toHaveLength(1);
+    expect(sent("")).toHaveLength(0);
+  });
 });
 
 describe("consent", () => {
@@ -307,6 +321,105 @@ describe("deciding (TS-20)", () => {
     await waitFor(() => expect(space.writes()).toHaveLength(1));
     expect(space.writes()[0].body).toMatchObject({ title: "Dispatch two", expectedRevision: "r2" });
     expect(String(space.writes()[0].body?.body)).toMatch(save);
+  });
+
+  const UNSAVED = "Save or discard your changes to this diagram first.";
+  const typeLabel = async () => {
+    const task = await waitFor(() => {
+      const found = document.querySelector('main [data-element-id="Task_1"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    mouse("dblclick", task, 240, 118);
+    const label = document.querySelector<HTMLElement>("main .djs-direct-editing-content")!;
+    label.innerText = "Half typed";
+    return label;
+  };
+
+  it.each([
+    { type: "uml" as const, body: "classDiagram\n  class Parcel\n", edit: (user: User) => user.click(screen.getByRole("button", { name: "+ Class" })) },
+    { type: "diagram" as const, body: SAVED_PROCESS, edit: async () => paletteCreate(document.querySelector("main")!, "create.task", 420, 310) },
+  ])("does not apply over a $type drawing with unsaved edits", async ({ type, body, edit }) => {
+    // Its own preview need not draw: unsaved edits are named first.
+    const { sent, user } = await open([shared({ id: "d1", type, body })], chatWith(proposal({ type, body, parts: [] })));
+    await choose(user, "Dispatch");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByLabelText("Diagram title");
+    if (type === "uml") await screen.findByRole("button", { name: "+ Class" });
+    else await waitFor(() => expect(document.querySelector('main [data-element-id="Task_1"]')).not.toBeNull());
+    expect(reason()).not.toBe(UNSAVED);
+    await edit(user);
+    await waitFor(() => expect(reason()).toBe(UNSAVED));
+    await user.click(applyButton());
+    expect(sent("/apply")).toHaveLength(0);
+    expect(screen.getByLabelText("Diagram title")).toBeInTheDocument();
+  });
+
+  it("does not apply while a BPMN name is being typed", async () => {
+    const after = assessed;
+    const { sent, user } = await open(
+      [shared({ id: "d1", type: "diagram", body: SAVED_PROCESS })],
+      chatWith(proposal({ type: "diagram", body: after, parts: [] })),
+    );
+    await choose(user, "Dispatch");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByLabelText("Diagram title");
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+    const label = await typeLabel();
+    await waitFor(() => expect(reason()).toBe(UNSAVED));
+    await user.click(applyButton());
+    expect(sent("/apply")).toHaveLength(0);
+    expect(document.querySelector("main .djs-direct-editing-content")).toBe(label);
+
+    // Escape gives the name up, and Apply is offered again.
+    label.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 27, bubbles: true } as KeyboardEventInit));
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+  });
+
+  it("waits for a UML name being typed before it shows what was applied", async () => {
+    const stored = shared({ id: "d1" });
+    const { space, user } = await open([stored], chatWith(proposal({ parts: [] })));
+    await choose(user, "Dispatch");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByLabelText("Diagram title");
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+    const answer = globalThis.fetch;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    globalThis.fetch = async (...args) => {
+      await held;
+      return answer(...args);
+    };
+    space.change({ ...stored, body: UML_BODY.replace("Van", "Truck"), revision: "r2" });
+    await user.click(applyButton());
+    fireEvent.doubleClick(within(screen.getByRole("dialog", { name: "Diagram editor" })).getByText("Parcel"));
+    const name = screen.getByLabelText("Node label");
+    await user.clear(name);
+    await user.type(name, "Crate");
+    release();
+    await waitFor(() => expect(card().getByText("Applied")).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(screen.getByLabelText("Node label")).toHaveValue("Crate");
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Save diagram" }));
+    expect(await screen.findByText(/changed since you opened it/)).toBeInTheDocument();
+    expect(String(space.writes()[0].body?.body)).toMatch(/Crate/);
+    globalThis.fetch = answer;
+  });
+
+  it("shows what was applied once a field is left unchanged", async () => {
+    const stored = shared({ id: "d1" });
+    const { space, user } = await open([stored], chatWith(proposal({ parts: [] })));
+    await choose(user, "Dispatch");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await screen.findByLabelText("Diagram title");
+    await waitFor(() => expect(applyButton()).toBeEnabled());
+    space.change({ ...stored, title: "Dispatch two", revision: "r2" });
+    applyButton().click();
+    await user.click(screen.getByLabelText("Diagram title"));
+    await waitFor(() => expect(card().getByText("Applied")).toBeInTheDocument());
+    await user.tab();
+    await waitFor(() => expect(screen.getByLabelText("Diagram title")).toHaveValue("Dispatch two"));
   });
 
   it("keeps an edit made while a proposal is being applied", async () => {
