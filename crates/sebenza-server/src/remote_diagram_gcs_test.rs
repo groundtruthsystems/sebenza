@@ -109,12 +109,13 @@ fn check(store_a: Arc<dyn RemoteObjectStore>, store_b: Arc<dyn RemoteObjectStore
     let a = machine(store_a, &space, "Machine A");
     let b = machine(store_b, &space, "Machine B");
 
+    // AC-03: the second machine reads exactly what the first one stored.
     let made = a.svc.create(&space.tag(), parcel("Parcel"), false).unwrap();
     let id = made.remote.diagram.id.clone();
     assert_eq!(b.svc.list().unwrap().entries.len(), 1);
     assert_eq!(b.svc.get(&id).unwrap(), made.remote);
 
-    // AC-03: a lock for one, and the other cannot save.
+    // AC-07: a lock for one, and the other cannot save.
     let (lock, a_won) = race(&a, &b, &id);
     let (holder, other) = if a_won { (&a, &b) } else { (&b, &a) };
     let token = lock.token.reveal();
@@ -133,7 +134,7 @@ fn check(store_a: Arc<dyn RemoteObjectStore>, store_b: Arc<dyn RemoteObjectStore
     let revision = saved.remote.diagram.revision();
     assert_eq!(other.svc.get(&id).unwrap().diagram.fields.title, "First");
 
-    // AC-07: after a force unlock the old token saves nothing.
+    // AC-12: after a force unlock the old token saves nothing.
     other
         .svc
         .force_unlock(&id, &Confirmation::Lock(lock.lock_id.clone()))

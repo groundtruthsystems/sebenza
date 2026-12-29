@@ -255,14 +255,8 @@ fn rig(endpoint: &str, answers: Vec<Answer>) -> Rig {
         })
     });
     let mut store = GcsStore::with_connect(runtime.handle().clone(), "synthetic-bucket", connect);
-    let short = Duration::from_millis(400);
-    store.limits = TimeLimits {
-        sign_in: Duration::from_secs(5),
-        metadata: short,
-        page: short,
-        download: short,
-        upload: short,
-    };
+    // Ample, so that a busy machine does not fail a call that is answered.
+    store.limits = limits(Duration::from_secs(20));
     Rig {
         store,
         control,
@@ -271,11 +265,27 @@ fn rig(endpoint: &str, answers: Vec<Answer>) -> Rig {
     }
 }
 
+fn limits(each: Duration) -> TimeLimits {
+    TimeLimits {
+        sign_in: Duration::from_secs(20),
+        metadata: each,
+        page: each,
+        download: each,
+        upload: each,
+    }
+}
+
 fn answered(answers: Vec<Answer>) -> Rig {
     rig("http://127.0.0.1:9", answers)
 }
 
 impl Rig {
+    /// Gives up soon, for a Google that never answers.
+    fn impatient(mut self) -> Self {
+        self.store.limits = limits(Duration::from_millis(400));
+        self
+    }
+
     fn asked(&self) -> Vec<Request> {
         let asked = self.control.asked.lock().unwrap();
         asked.iter().map(|(request, _)| request.clone()).collect()
@@ -436,8 +446,11 @@ fn ts15_only_a_failure_before_sending_proves_a_write_did_nothing() {
 
 #[test]
 fn ts15_an_upload_to_an_unreachable_server_was_certainly_not_sent() {
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
-    let rig = rig(&format!("http://{}", closed.unwrap()), vec![]);
+    // Bound but never listening, so the port stays closed.
+    let closed = tokio::net::TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let address = closed.local_addr().unwrap();
+    let rig = rig(&format!("http://{address}"), vec![]);
     let put = rig.store.create(NAME, b"x", &meta("a"));
     assert_eq!(put, Err(StoreError::Unavailable));
 }
@@ -453,7 +466,7 @@ fn ts66_an_upload_without_a_clear_answer_is_sent_once_and_counts_as_lost() {
         Reply::Stalls(Vec::new()),
     ] {
         let server = Server::start(reply);
-        let rig = rig(&server.endpoint, vec![]);
+        let rig = rig(&server.endpoint, vec![]).impatient();
         let put = rig.store.replace(NAME, AT, b"x", &meta("a"));
         assert_eq!(put, Err(StoreError::ResponseLost));
         // Long enough for a second try to show.
@@ -574,7 +587,7 @@ fn ts68_a_download_stops_at_the_byte_limit_whatever_size_is_reported() {
 #[test]
 fn ts68_a_call_that_takes_too_long_is_given_up() {
     let started = Instant::now();
-    let answers = answered(vec![Answer::Never, Answer::Never]);
+    let answers = answered(vec![Answer::Never, Answer::Never]).impatient();
     assert_eq!(answers.store.stat(NAME), Err(StoreError::Unavailable));
     assert_eq!(
         answers.store.delete(NAME, AT),
@@ -583,7 +596,7 @@ fn ts68_a_call_that_takes_too_long_is_given_up() {
 
     let half = http("200 OK", DOWNLOAD, &[b'x'; 50]);
     let server = Server::start(Reply::Stalls(half[..half.len() - 25].to_vec()));
-    let rig = rig(&server.endpoint, vec![]);
+    let rig = rig(&server.endpoint, vec![]).impatient();
     assert_eq!(rig.store.read(NAME, 7, 100), Err(StoreError::Unavailable));
     assert_eq!(server.requests().len(), 1);
     assert!(started.elapsed() < Duration::from_secs(5));
