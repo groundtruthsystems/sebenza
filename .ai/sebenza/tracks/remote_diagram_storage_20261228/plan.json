@@ -118,7 +118,7 @@
           "id": "phase-2-task-3",
           "name": "Implement the port and the fake",
           "description": "Implement the remote object port and a fake that enforces GCS version rules and injects every documented fault.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/adapters/remote_object_store.rs",
             "crates/common/src/adapters/fake_object_store.rs",
@@ -129,13 +129,14 @@
           ],
           "depends_on": [
             "phase-2-task-1"
-          ]
+          ],
+          "commit_sha": "94af568"
         },
         {
           "id": "phase-2-task-4",
           "name": "Implement the force-unlock journal",
           "description": "Implement the journal's record types, safe append and fold over the durable log helpers.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/adapters/unlock_journal.rs",
             "crates/common/src/adapters/durable_log.rs",
