@@ -446,7 +446,10 @@ mod tests {
             span.in_scope(|| tracing::trace!("shown"));
         });
         let written = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
-        assert!(written.contains("shown") && !written.contains("hidden"), "{written}");
+        assert!(
+            written.contains("shown") && !written.contains("hidden"),
+            "{written}"
+        );
     }
 
     #[test]
