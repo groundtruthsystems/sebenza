@@ -4,4 +4,5 @@ pub use common::adapters::{
     inbox_store, instance_registry, projects_registry, session_discovery, tmux,
 };
 
+mod gcs_store;
 pub mod terminal;

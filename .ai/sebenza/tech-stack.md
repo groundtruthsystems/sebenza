@@ -67,6 +67,17 @@ the old figure was out of date; the diagram library's cross-process lock uses it
 packages. `common::adapters::json_dir_store` holds the one-JSON-file-per-entry storage (lock,
 bounded reads, atomic writes) that the component library and the shared diagrams both use.
 
+**Google Cloud Storage client (2026-12-28, track `remote_diagram_storage_20261228`).** Only
+`sebenza-server` depends on Google's `google-cloud-storage` 1.6, for the opt-in remote diagram
+space. Its companion crates `google-cloud-gax` (retry policies and errors), `google-cloud-auth`
+(Application Default Credentials) and `google-cloud-wkt` (field masks) are direct dependencies because
+the storage crate does not re-export those types; all three were already in its tree. It was chosen
+because every read and write takes generation and metageneration preconditions and retries can be
+turned off per request, which the lock design depends on. All four are pinned exactly: 1.6.0 does not
+compile with newer companion crates, and `gcs_store.rs` tests the single-send behaviour of exactly
+these versions. An upgrade moves all four together. It adds 68 crates to the lockfile.
+`common` keeps a synchronous port, so it and `sebenza-cli` stay free of the client.
+
 ## External dependencies
 
 - **Required:** `git`, `tmux`.

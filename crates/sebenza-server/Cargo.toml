@@ -26,6 +26,10 @@ chrono = { workspace = true }
 futures-util = { workspace = true }
 portable-pty = { workspace = true }
 rust-embed = { workspace = true }
+google-cloud-storage = { workspace = true }
+google-cloud-gax = { workspace = true }
+google-cloud-auth = { workspace = true }
+google-cloud-wkt = { workspace = true }
 
 [dev-dependencies]
 tokio-tungstenite = { workspace = true }
