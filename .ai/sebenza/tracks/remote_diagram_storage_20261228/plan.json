@@ -918,7 +918,7 @@
           "id": "phase-9-task-3",
           "name": "Execute test scenarios TS-61 and TS-63",
           "description": "Check the guide against each duty, the audit, the dependency tree and Rust 1.89, asking the operator before pushing for the release build.",
-          "status": "blocked",
+          "status": "doing",
           "files": [
             "docs/remote-diagrams.md",
             "README.md",
@@ -932,10 +932,9 @@
             "phase-9-task-1",
             "phase-9-task-2"
           ],
-          "blocked_reason": "The three-target release build needs this branch on GitHub; waiting for the operator to allow or skip the push.",
           "request": {
             "request_id": "01MB03F2342J2PXFQ2M394P0SK",
-            "status": "open",
+            "status": "resolved",
             "raised_at": "2026-12-29T05:13:14Z"
           }
         },
@@ -1057,7 +1056,7 @@
           "id": "phase-10-task-2",
           "name": "Close traceability and coverage gaps",
           "description": "Confirm every acceptance criterion has a passing test and new code exceeds 80% coverage, adding tests where it does not.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/",
             "crates/sebenza-server/src/",
@@ -1065,7 +1064,8 @@
             "frontend/src/lib/",
             "docs/remote-diagrams.md",
             "README.md"
-          ]
+          ],
+          "commit_sha": "eda5e3a"
         },
         {
           "id": "phase-10-task-3",
