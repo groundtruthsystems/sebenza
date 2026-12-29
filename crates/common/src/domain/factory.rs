@@ -1049,13 +1049,15 @@ mod tests {
         }
         assert!(parsed("diagrams:\n  helper: { timeout_secs: 1 }\n").is_ok());
         // The API path does not parse YAML, so saving checks it too.
-        let mut cfg = FactoryConfig::default();
-        cfg.diagrams = Some(DiagramProfiles {
-            helper: Some(HelperSettings {
-                model: None,
-                timeout_secs: Some(601),
+        let cfg = FactoryConfig {
+            diagrams: Some(DiagramProfiles {
+                helper: Some(HelperSettings {
+                    model: None,
+                    timeout_secs: Some(601),
+                }),
             }),
-        });
+            ..FactoryConfig::default()
+        };
         assert!(cfg.validate().is_err());
     }
 }
