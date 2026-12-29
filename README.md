@@ -248,6 +248,11 @@ by an opaque id rather than its title, so renaming never moves the file. They ar
 ordinary files: edit them in the dashboard or in your own editor, and the dashboard
 notices an external change rather than overwriting it.
 
+The list shows active items. Closed solutions and dropped items are left out until you turn
+on **Show completed**, or pass `--all` to `sebenza-cli inbox ls`; they are then marked
+Closed or Dropped. Nothing is deleted: a link to a completed item still opens it, and a search
+with no active match says how many completed items match.
+
 > **Do not put PHI in the inbox.** Drafts, comments and requests are stored in plaintext
 > and, when the system agent is enabled, sent to its model provider. The editor and the
 > comment box say so permanently; the scan described under [Warnings](#warnings) is a
@@ -427,6 +432,50 @@ sebenza-cli diagrams delete <id> --expected-revision <revision>
 - The daemon keeps one JSON file per diagram in `~/.ai/sebenza/diagrams/`. Nothing else holds a
   copy, so include that folder in your backups. A file that cannot be used is listed with the
   reason and left as it is.
+
+### Diagram helper
+
+**Helper** on the Diagrams page opens a chat about the shared diagrams. Ask a question, or ask
+for a change to the chosen diagram, to others you pick, or for a new one, and attach library
+components for it to use. The helper cannot save anything: each change comes back as a proposal
+with a preview and a list of what it adds, changes and removes. Tick the changes you accept and
+choose **Apply**, or **Ignore** it.
+
+```bash
+sebenza-cli diagrams chat say 'Rename the first step to Triage' --diagram <id>
+sebenza-cli diagrams chat log                       # add --json for scripts
+```
+
+- It runs on Linux only: its confinement is not proven on other systems yet, so there it refuses
+  each message. The rest of the Diagrams page works everywhere.
+- It needs the `claude` CLI, version 2.1.358 or later, whatever agent your other roles use. The
+  helper can read only copies made for that message, in a private folder that is deleted
+  afterwards.
+- Chatting is operator-only: run `sebenza-cli login` first. Proposals are applied, and permission
+  to send sensitive text is given, only on the web page.
+- **What leaves your machine:** your messages, the conversation so far, and the shared diagrams
+  and components go to the provider shown in the panel, which keeps them on its own terms. **Do
+  not enter patient information.** Text that looks like a secret or PHI is held back until you
+  allow that one item, but the check misses names and ordinary clinical prose. What was sent
+  cannot be recalled.
+- **What is kept:** the newest 200 messages stay, unencrypted, in `~/.ai/sebenza/diagram-chat/`
+  until you choose **Clear**; they do not expire. A proposal you do not decide on expires after
+  7 days. If the daemon is killed during a message, the copies stay in the temporary folder
+  (`TMPDIR`, else `/tmp`) until the next message or start.
+- `TMPDIR` must not be inside a folder closed to agents, such as `~/.ai`, or the helper does not
+  run.
+
+Settings are optional, in `~/.ai/sebenza.yaml`:
+
+```yaml
+factory:
+  diagrams:
+    helper:
+      model: claude-opus-5-6   # default: the Coordinator's model if it runs claude
+      timeout_secs: 180        # per attempt (1-600)
+```
+
+Remove the `diagrams` block before you go back to an older Sebenza, which refuses to read it.
 
 ### Diagram library
 

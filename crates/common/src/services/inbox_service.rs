@@ -221,12 +221,46 @@ pub fn awaits_operator(status: RequestStatus) -> bool {
     )
 }
 
-/// Listing filters. The default hides `Dropped`.
-#[derive(Debug, Clone, Default)]
+/// Which items a listing covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListScope {
+    /// Neither dropped items nor closed solutions: what the operator still
+    /// works on.
+    Active,
+    /// Everything but dropped items. The open-request count and the system
+    /// agent use this, so closed solutions stay in their view.
+    Working,
+    /// Every item.
+    All,
+}
+
+impl ListScope {
+    fn covers(self, status: DraftStatus, closed: bool) -> bool {
+        match self {
+            Self::Active => status != DraftStatus::Dropped && !closed,
+            Self::Working => status != DraftStatus::Dropped,
+            Self::All => true,
+        }
+    }
+}
+
+/// Listing filters. There is no default scope, so each caller says which
+/// items it means.
+#[derive(Debug, Clone)]
 pub struct ListQuery {
     /// Case-insensitive match over title and body.
     pub search: Option<String>,
-    pub include_dropped: bool,
+    pub scope: ListScope,
+}
+
+impl ListQuery {
+    /// Every item in `scope`, with no search.
+    pub fn in_scope(scope: ListScope) -> Self {
+        Self {
+            search: None,
+            scope,
+        }
+    }
 }
 
 /// What kind of entry a comment-thread row is. Requests, advice, proposals
@@ -691,8 +725,33 @@ impl InboxService {
         }
     }
 
-    /// Drafts by priority, then newest first (`inbox_order`), `Dropped`
-    /// hidden unless asked for, filtered by `search` over title and body.
+    /// When the item was closed as a solution, while it still is. An
+    /// unreadable event log counts as open, so the item stays reachable.
+    pub fn closed_at(&self, id: &str) -> Option<String> {
+        self.store
+            .read_events(id)
+            .ok()
+            .and_then(|e| crate::domain::inbox_events::closed_at(&e))
+    }
+
+    /// [`closed_at`](Self::closed_at) for listing an item that does not parse:
+    /// `None` too if a damaged line after the last close may be a reopen.
+    fn surely_closed_at(&self, id: &str) -> Option<String> {
+        let lines = self.store.read_event_lines(id).ok()?;
+        let is_close = |e: &InboxEvent| matches!(e.kind, InboxEventKind::SolutionClosed { .. });
+        let after_close = lines
+            .iter()
+            .rev()
+            .take_while(|line| !line.as_ref().is_some_and(is_close));
+        if after_close.into_iter().any(Option::is_none) {
+            return None;
+        }
+        let events: Vec<InboxEvent> = lines.into_iter().flatten().collect();
+        crate::domain::inbox_events::closed_at(&events)
+    }
+
+    /// Drafts in `query.scope` by priority, then newest first
+    /// (`inbox_order`), filtered by `search` over title and body.
     pub fn list(&self, query: &ListQuery) -> Result<Vec<DraftSummary>, InboxServiceError> {
         let needle = query.search.as_ref().map(|s| s.to_lowercase());
         let mut views = self.store.list()?;
@@ -701,9 +760,6 @@ impl InboxService {
         for view in views {
             let summary = match &view {
                 InboxDraftView::Parsed(draft) => {
-                    if draft.frontmatter.status == DraftStatus::Dropped && !query.include_dropped {
-                        continue;
-                    }
                     if let Some(needle) = &needle {
                         let hit = draft.frontmatter.title.to_lowercase().contains(needle)
                             || draft.body.to_lowercase().contains(needle);
@@ -711,11 +767,13 @@ impl InboxService {
                             continue;
                         }
                     }
-                    let closed_at = self
-                        .store
-                        .read_events(&draft.id)
-                        .ok()
-                        .and_then(|e| crate::domain::inbox_events::closed_at(&e));
+                    let closed_at = self.closed_at(&draft.id);
+                    if !query
+                        .scope
+                        .covers(draft.frontmatter.status, closed_at.is_some())
+                    {
+                        continue;
+                    }
                     // A closed solution's requests wait for reopen (FR-06).
                     let requests = if closed_at.is_some() {
                         vec![]
@@ -743,12 +801,17 @@ impl InboxService {
                     }
                 }
                 // A draft we cannot parse has no title, status or project to
-                // filter on. It lists regardless so it stays reachable — and
-                // therefore fixable — rather than vanishing from the UI.
+                // filter on. It lists unless its event log says it is closed,
+                // so it stays reachable, and therefore fixable, rather than
+                // vanishing from the UI.
                 InboxDraftView::Raw { id, raw_text, .. } => {
                     if let Some(needle) = &needle
                         && !raw_text.to_lowercase().contains(needle)
                     {
+                        continue;
+                    }
+                    let closed_at = self.surely_closed_at(id);
+                    if !query.scope.covers(DraftStatus::Draft, closed_at.is_some()) {
                         continue;
                     }
                     DraftSummary {
@@ -763,7 +826,7 @@ impl InboxService {
                         flagged: false,
                         open_request_count: 0,
                         is_raw: true,
-                        closed_at: None,
+                        closed_at,
                     }
                 }
             };
@@ -780,7 +843,7 @@ impl InboxService {
     /// operator across every item that is not dropped.
     pub fn summary(&self) -> Result<InboxSummary, InboxServiceError> {
         let open_requests = self
-            .list(&ListQuery::default())?
+            .list(&ListQuery::in_scope(ListScope::Working))?
             .iter()
             .map(|s| s.open_request_count)
             .sum();
@@ -3417,7 +3480,9 @@ mod tests {
     fn create_then_list_returns_the_draft() {
         let s = service();
         let draft = s.create("Inbox notes").expect("create");
-        let listed = s.list(&ListQuery::default()).expect("list");
+        let listed = s
+            .list(&ListQuery::in_scope(ListScope::Active))
+            .expect("list");
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, draft.id);
         assert_eq!(listed[0].title, "Inbox notes");
@@ -3433,7 +3498,9 @@ mod tests {
         let gone = s.create("Drop me").expect("create");
         s.drop_draft(&gone.id).expect("drop");
 
-        let default = s.list(&ListQuery::default()).expect("list");
+        let default = s
+            .list(&ListQuery::in_scope(ListScope::Active))
+            .expect("list");
         let ids: Vec<_> = default.iter().map(|d| d.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -3442,10 +3509,7 @@ mod tests {
         );
 
         let all = s
-            .list(&ListQuery {
-                include_dropped: true,
-                ..Default::default()
-            })
+            .list(&ListQuery::in_scope(ListScope::All))
             .expect("list all");
         assert_eq!(all.len(), 2);
         let dropped = all.iter().find(|d| d.id == gone.id).expect("dropped row");
@@ -3465,7 +3529,7 @@ mod tests {
         let hits = s
             .list(&ListQuery {
                 search: Some("postgres".into()),
-                ..Default::default()
+                scope: ListScope::Active,
             })
             .expect("search");
         let mut ids: Vec<_> = hits.iter().map(|d| d.id.clone()).collect();
@@ -3512,7 +3576,9 @@ mod tests {
             "a broken link must degrade, never block the draft"
         );
 
-        let listed = s.list(&ListQuery::default()).expect("list");
+        let listed = s
+            .list(&ListQuery::in_scope(ListScope::Active))
+            .expect("list");
         assert_eq!(listed[0].project, link, "listing resolves the same way");
     }
 
@@ -3538,7 +3604,9 @@ mod tests {
             "the id is the filename; it must not move"
         );
         assert_eq!(renamed.frontmatter.title, "After");
-        let listed = s.list(&ListQuery::default()).expect("list");
+        let listed = s
+            .list(&ListQuery::in_scope(ListScope::Active))
+            .expect("list");
         assert_eq!(listed[0].title, "After");
     }
 
@@ -3576,7 +3644,11 @@ mod tests {
         let s = service();
         let draft = s.create("Just a note").expect("create");
         s.delete(&draft.id, false).expect("delete");
-        assert!(s.list(&ListQuery::default()).expect("list").is_empty());
+        assert!(
+            s.list(&ListQuery::in_scope(ListScope::Active))
+                .expect("list")
+                .is_empty()
+        );
     }
 
     #[test]
@@ -3589,7 +3661,9 @@ mod tests {
         )
         .expect("write malformed");
 
-        let listed = s.list(&ListQuery::default()).expect("list");
+        let listed = s
+            .list(&ListQuery::in_scope(ListScope::Active))
+            .expect("list");
         assert_eq!(listed.len(), 2, "one bad draft must not hide the rest");
         assert!(listed.iter().any(|d| d.id == good.id && !d.is_raw));
         assert!(listed.iter().any(|d| d.is_raw));
@@ -4167,7 +4241,10 @@ mod collaboration_tests {
             .set_priority(&older, Some(Priority::P0), None)
             .expect("set");
 
-        let listed = f.svc.list(&ListQuery::default()).expect("list");
+        let listed = f
+            .svc
+            .list(&ListQuery::in_scope(ListScope::Active))
+            .expect("list");
         assert_eq!(listed[0].id, older);
         assert_eq!(listed[0].priority, Priority::P0);
         assert_eq!(listed[0].priority_source, PrioritySource::Operator);
@@ -4489,7 +4566,7 @@ mod collaboration_tests {
 
         let listed: Vec<(String, usize)> = f
             .svc
-            .list(&ListQuery::default())
+            .list(&ListQuery::in_scope(ListScope::Active))
             .expect("list")
             .into_iter()
             .map(|s| (s.id, s.open_request_count))
@@ -5375,7 +5452,7 @@ mod resolution_tests {
         let (id, rid) = with_request(&f, "Which loader?");
         let row = |f: &Fixture| {
             f.svc
-                .list(&ListQuery::default())
+                .list(&ListQuery::in_scope(ListScope::Active))
                 .unwrap()
                 .into_iter()
                 .find(|d| d.id == id)
@@ -6454,6 +6531,268 @@ mod resolution_tests {
             .unwrap();
         assert_eq!(f.svc.dispatch_due_notices(far_future()).unwrap(), 1);
         assert!(f.pane.sent().last().unwrap().1.contains(&format!("{rid}:dismissal")));
+    }
+
+    // TS-02 (inbox_completed_filter): the navigation count leaves out dropped
+    // items and closed solutions. The expected value was taken before the
+    // inbox list learned to hide closed items.
+    #[test]
+    fn ts02_the_open_request_count_is_unchanged() {
+        use crate::domain::solution::CredentialClass;
+        let f = fixture();
+        let (_draft, _) = with_request(&f, "draft");
+        let (promoted, _) = with_request(&f, "promoted");
+        f.store
+            .merge_frontmatter(
+                &promoted,
+                FrontmatterAuthor::Job,
+                FrontmatterPatch {
+                    status: Some(DraftStatus::Promoted),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let (closed, _) = with_request(&f, "closed");
+        f.store
+            .append_event(
+                &closed,
+                EventAuthor::operator(),
+                None,
+                InboxEventKind::SolutionClosed {
+                    credential: CredentialClass::OperatorSession,
+                    note: None,
+                    warnings: vec![],
+                },
+            )
+            .unwrap();
+        let (dropped, _) = with_request(&f, "dropped");
+        f.svc.drop_draft(&dropped).unwrap();
+        std::fs::write(
+            f.store.dir().join("01ARZ3NDEKTSV4RRFFQ69G5FAV.md"),
+            "---\nstatus: [unterminated\n---\nbody\n",
+        )
+        .unwrap();
+
+        assert_eq!(f.svc.summary().unwrap().open_requests, 2);
+    }
+
+    const RAW_ITEM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    const RAW_CLOSED_ITEM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+
+    fn write_unparseable(f: &Fixture, id: &str) {
+        std::fs::create_dir_all(f.store.dir()).unwrap();
+        std::fs::write(
+            f.store.dir().join(format!("{id}.md")),
+            "---\nstatus: [unterminated\n---\nunreadable body\n",
+        )
+        .unwrap();
+    }
+
+    fn close(f: &Fixture, id: &str) {
+        f.store
+            .append_event(
+                id,
+                EventAuthor::operator(),
+                None,
+                InboxEventKind::SolutionClosed {
+                    credential: crate::domain::solution::CredentialClass::OperatorSession,
+                    note: None,
+                    warnings: vec![],
+                },
+            )
+            .unwrap();
+    }
+
+    fn ids_in(f: &Fixture, scope: ListScope) -> Vec<String> {
+        let rows = f.svc.list(&ListQuery::in_scope(scope)).unwrap();
+        let mut ids: Vec<_> = rows.into_iter().map(|r| r.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn sorted(ids: &[&str]) -> Vec<String> {
+        let mut ids: Vec<_> = ids.iter().map(|s| s.to_string()).collect();
+        ids.sort();
+        ids
+    }
+
+    // TS-03 (inbox_completed_filter): each scope returns exactly its items.
+    #[test]
+    fn ts03_each_scope_lists_exactly_its_items() {
+        let f = fixture();
+        let draft = f.svc.create("Draft").unwrap().id;
+        let promoted = f.svc.create("Promoted").unwrap().id;
+        f.store
+            .merge_frontmatter(
+                &promoted,
+                FrontmatterAuthor::Job,
+                FrontmatterPatch {
+                    status: Some(DraftStatus::Promoted),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let closed = f.svc.create("Closed").unwrap().id;
+        let dropped = f.svc.create("Dropped").unwrap().id;
+        f.svc.drop_draft(&dropped).unwrap();
+        // Closing needs a readable item; it becomes unparseable afterwards.
+        write_unparseable(&f, RAW_ITEM);
+        std::fs::copy(
+            f.store.dir().join(format!("{closed}.md")),
+            f.store.dir().join(format!("{RAW_CLOSED_ITEM}.md")),
+        )
+        .unwrap();
+        close(&f, &closed);
+        close(&f, RAW_CLOSED_ITEM);
+        write_unparseable(&f, RAW_CLOSED_ITEM);
+
+        assert_eq!(
+            ids_in(&f, ListScope::Active),
+            sorted(&[&draft, &promoted, RAW_ITEM])
+        );
+        assert_eq!(
+            ids_in(&f, ListScope::Working),
+            sorted(&[&draft, &promoted, RAW_ITEM, &closed, RAW_CLOSED_ITEM])
+        );
+        assert_eq!(
+            ids_in(&f, ListScope::All),
+            sorted(&[
+                &draft,
+                &promoted,
+                RAW_ITEM,
+                &closed,
+                RAW_CLOSED_ITEM,
+                &dropped
+            ])
+        );
+        let all = f.svc.list(&ListQuery::in_scope(ListScope::All)).unwrap();
+        let with_date: Vec<_> = all.iter().filter(|r| r.closed_at.is_some()).collect();
+        assert_eq!(with_date.len(), 2, "both closed rows carry closed_at");
+    }
+
+    // TS-03 (inbox_completed_filter): an item that does not parse is hidden only
+    // if it is known to be closed.
+    #[test]
+    fn ts03_an_unparseable_item_that_may_be_open_is_listed() {
+        type Damage = fn(&std::path::Path);
+        let cases: [(&str, Damage); 4] = [
+            ("missing", |log| std::fs::remove_file(log).unwrap()),
+            ("unreadable", |log| {
+                std::fs::remove_file(log).unwrap();
+                std::fs::create_dir(log).unwrap();
+            }),
+            ("not text", |log| std::fs::write(log, [0xff, 0xfe]).unwrap()),
+            ("cut short", |log| {
+                let text = std::fs::read_to_string(log).unwrap();
+                std::fs::write(log, &text[..text.len() / 2]).unwrap();
+            }),
+        ];
+        for (name, damage) in cases {
+            let f = fixture();
+            write_unparseable(&f, RAW_ITEM);
+            close(&f, RAW_ITEM);
+            assert!(ids_in(&f, ListScope::Active).is_empty(), "{name}");
+            damage(&f.store.dir().join(format!("{RAW_ITEM}.events.jsonl")));
+            for scope in [ListScope::Active, ListScope::Working, ListScope::All] {
+                let rows = f.svc.list(&ListQuery::in_scope(scope)).unwrap();
+                assert_eq!(rows.len(), 1, "{name}");
+                assert!(rows[0].is_raw && rows[0].closed_at.is_none(), "{name}");
+            }
+        }
+    }
+
+    fn reopen(f: &Fixture, id: &str) {
+        let kind = InboxEventKind::SolutionReopened {
+            credential: crate::domain::solution::CredentialClass::OperatorSession,
+        };
+        f.store
+            .append_event(id, EventAuthor::operator(), None, kind)
+            .unwrap();
+    }
+
+    /// A line of the event log that cannot be read, as a crash leaves it.
+    fn damage(f: &Fixture, id: &str) {
+        let log = f.store.dir().join(format!("{id}.events.jsonl"));
+        let mut text = std::fs::read_to_string(&log).unwrap_or_default();
+        text.push_str("{\"type\":\"solution_reop\n");
+        std::fs::write(&log, text).unwrap();
+    }
+
+    // TS-03 (inbox_completed_filter): a damaged line after the last "closed"
+    // could be a reopen, so an item that does not parse is then listed.
+    #[test]
+    fn ts03_a_damaged_line_after_a_close_lists_an_unparseable_item() {
+        type Step = fn(&Fixture, &str);
+        let cases: [(&str, &[Step], bool); 6] = [
+            ("closed, damaged", &[close, damage], true),
+            ("damaged, closed", &[damage, close], false),
+            ("closed, damaged, closed", &[close, damage, close], false),
+            ("closed, reopened", &[close, reopen], true),
+            ("closed, damaged, reopened", &[close, damage, reopen], true),
+            ("closed, reopened, closed", &[close, reopen, close], false),
+        ];
+        for (name, steps, is_listed) in cases {
+            let f = fixture();
+            write_unparseable(&f, RAW_ITEM);
+            steps.iter().for_each(|step| step(&f, RAW_ITEM));
+            let listed = !ids_in(&f, ListScope::Active).is_empty();
+            assert_eq!(listed, is_listed, "{name}");
+            for scope in [ListScope::Working, ListScope::All] {
+                let rows = f.svc.list(&ListQuery::in_scope(scope)).unwrap();
+                assert_eq!(rows.len(), 1, "{name}");
+                assert_eq!(rows[0].closed_at.is_none(), is_listed, "{name}");
+            }
+            assert_eq!(f.svc.summary().unwrap().open_requests, 0, "{name}");
+        }
+    }
+
+    // TS-02, TS-03 (inbox_completed_filter): an item that parses stays closed,
+    // and refuses saves, whatever follows its close.
+    #[test]
+    fn ts03_a_damaged_line_after_a_close_leaves_a_parsed_item_closed() {
+        let f = fixture();
+        let (open, _) = with_request(&f, "open");
+        let (closed, _) = with_request(&f, "closed");
+        close(&f, &closed);
+        let count = f.svc.summary().unwrap().open_requests;
+        damage(&f, &closed);
+        write_unparseable(&f, RAW_ITEM);
+        close(&f, RAW_ITEM);
+        damage(&f, RAW_ITEM);
+
+        assert_eq!(f.svc.summary().unwrap().open_requests, count);
+        assert_eq!(count, 1);
+        assert_eq!(ids_in(&f, ListScope::Active), sorted(&[&open, RAW_ITEM]));
+        assert!(f.svc.closed_at(&closed).is_some());
+        let (InboxDraftView::Parsed(draft), _) = f.svc.get(&closed).unwrap() else {
+            panic!("expected a parsed draft");
+        };
+        let hash = crate::domain::model::FileRevision::of_body(&draft.body).body_hash;
+        assert!(f.svc.save_body(&closed, &hash, "changed").is_err());
+    }
+
+    // TS-04 (inbox_completed_filter): an item whose event log cannot be read
+    // stays listed as open, but nothing can be written to it.
+    #[test]
+    fn ts04_an_unreadable_event_log_keeps_the_item_listed_and_unwritable() {
+        let f = fixture();
+        let id = f.svc.create("Idea").unwrap().id;
+        let log = f.store.dir().join(format!("{id}.events.jsonl"));
+        let _ = std::fs::remove_file(&log);
+        std::fs::create_dir(&log).unwrap();
+        let file = f.store.dir().join(format!("{id}.md"));
+        let before = std::fs::read(&file).unwrap();
+        let (InboxDraftView::Parsed(draft), _) = f.svc.get(&id).unwrap() else {
+            panic!("expected a parsed draft");
+        };
+
+        let rows = f.svc.list(&ListQuery::in_scope(ListScope::Active)).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].closed_at, None);
+        assert_eq!(f.svc.closed_at(&id), None);
+        let hash = crate::domain::model::FileRevision::of_body(&draft.body).body_hash;
+        assert!(f.svc.save_body(&id, &hash, "changed").is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), before);
     }
 
     // TS-33: notice outcomes never change request status.

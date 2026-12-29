@@ -463,3 +463,24 @@ fn ts45_listing_500_maximum_size_diagrams() {
         eprintln!("TS-45 listing: {} ms", started.elapsed().as_millis());
     }
 }
+
+#[test]
+fn a_diagram_can_be_created_once_under_a_given_id() {
+    let fx = Fx::new();
+    let id = crate::util::id::random_ulid();
+    let create = |id: &str, title: &str| fx.svc.create_with_id(id, uml(title), false);
+    let saved = create(&id, "First").unwrap().diagram;
+    assert_eq!(saved.id, id);
+    let taken = create(&id, "Second");
+    assert!(matches!(taken, Err(DiagramSpaceError::StaleRevision(now)) if *now == saved));
+    assert!(matches!(
+        create("../x", "Out"),
+        Err(DiagramSpaceError::InvalidId)
+    ));
+    std::fs::write(fx.file(&id), "{").unwrap();
+    assert!(matches!(
+        create(&id, "Third"),
+        Err(DiagramSpaceError::Unreadable(_))
+    ));
+    assert_eq!(fx.svc.ids().unwrap(), [id]);
+}

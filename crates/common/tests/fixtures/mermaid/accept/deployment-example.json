@@ -1,0 +1,58 @@
+{
+  "kind": "deployment",
+  "direction": "LR",
+  "elements": [
+    {
+      "id": "n1",
+      "shape": "node",
+      "label": "Clinic server",
+      "properties": [
+        "os: Linux"
+      ]
+    },
+    {
+      "id": "e1",
+      "shape": "environment",
+      "label": "Container runtime",
+      "parent": "n1"
+    },
+    {
+      "id": "c1",
+      "shape": "component",
+      "label": "Visit service",
+      "parent": "e1"
+    },
+    {
+      "id": "b1",
+      "shape": "database",
+      "label": "Visits",
+      "parent": "n1"
+    },
+    {
+      "id": "n2",
+      "shape": "device",
+      "label": "Tablet",
+      "stereotype": "android"
+    },
+    {
+      "id": "r1",
+      "shape": "artifact",
+      "label": "app.apk",
+      "parent": "n2"
+    }
+  ],
+  "connections": [
+    {
+      "source": "n2",
+      "target": "n1",
+      "rel": "path",
+      "label": "HTTPS"
+    },
+    {
+      "source": "c1",
+      "target": "b1",
+      "rel": "use",
+      "label": ""
+    }
+  ]
+}

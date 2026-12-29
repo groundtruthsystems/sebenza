@@ -23,6 +23,10 @@ use crate::inbox_diagram::Tokens;
 /// The members of a diagram that a save sends.
 const SAVED_FIELDS: &[&str] = &["type", "title", "description", "tags", "body"];
 
+mod chat;
+
+use chat::ChatCommand;
+
 /// One `diagrams` subcommand.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiagramsCommand {
@@ -39,6 +43,8 @@ pub enum DiagramsCommand {
     },
     /// Copy a diagram into an inbox item as a new note.
     Import(ImportArgs),
+    /// Talk to the diagram helper.
+    Chat(ChatCommand),
 }
 
 /// `put`: a new diagram, or over `id`.
@@ -76,16 +82,24 @@ pub fn usage() -> &'static str {
                                           Delete a diagram; imported copies stay
   sebenza-cli diagrams import <id> <item-id> [--title T] [--confirm-sensitive]
                                           Copy a diagram into an inbox item as a new note
+  sebenza-cli diagrams chat say <message> [--diagram <id>] [--targets <id>,<id>]
+                                          Ask the diagram helper about a diagram, or for a
+                                          change to it or to the --targets
+  sebenza-cli diagrams chat log [--json]  Show the conversation and its proposals, which
+                                          are applied on the web page
 
-put and delete need the operator (`sebenza-cli login`), and so does keeping
-text that looks sensitive with --confirm-sensitive."
+put, delete and chat need the operator (`sebenza-cli login`), and so does
+keeping text that looks sensitive with --confirm-sensitive."
 }
 
 /// Parse the arguments after `diagrams`.
 pub fn parse(args: &[String]) -> Result<DiagramsCommand> {
     let (sub, rest) = args
         .split_first()
-        .ok_or_else(|| anyhow!("Missing a command: list, get, put, delete or import"))?;
+        .ok_or_else(|| anyhow!("Missing a command: list, get, put, delete, import or chat"))?;
+    if sub == "chat" {
+        return chat::parse(rest).map(DiagramsCommand::Chat);
+    }
     let mut given = Options::parse(rest, &["--id", "--expected-revision", "--title"])?;
     let command = match sub.as_str() {
         "list" => DiagramsCommand::List {
@@ -145,7 +159,12 @@ pub async fn execute(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> i32 {
+    let mut explain: fn(&anyhow::Error) -> String = describe;
     let result = match command {
+        DiagramsCommand::Chat(command) => {
+            explain = chat::explain;
+            chat::execute(command, http, tokens, out).await
+        }
         DiagramsCommand::List { json } => list(http, json, out).await,
         DiagramsCommand::Get { id, json } => get(http, &id, json, out).await,
         DiagramsCommand::Put(put) => save(http, tokens, &put, out, err).await,
@@ -159,7 +178,7 @@ pub async fn execute(
         Ok(()) => 0,
         Err(e) => {
             // Nothing better can be done when even stderr is gone.
-            let _ = writeln!(err, "{}", describe(&e));
+            let _ = writeln!(err, "{}", explain(&e));
             1
         }
     }
@@ -324,6 +343,8 @@ fn is_sensitive(e: &anyhow::Error) -> bool {
     code(e) == Some("sensitive_content")
 }
 
+#[cfg(test)]
+mod chat_tests;
 #[cfg(test)]
 mod fake_space;
 #[cfg(test)]

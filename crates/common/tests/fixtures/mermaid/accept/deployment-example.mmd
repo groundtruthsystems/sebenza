@@ -1,0 +1,15 @@
+flowchart LR
+  %% sebenza:kind deployment
+  %% sebenza:format 1
+  subgraph n1 ["«node» Clinic server"]
+    subgraph e1 ["«environment» Container runtime"]
+      c1["«component» Visit service"]
+    end
+    b1[("«database» Visits")]
+  end
+  subgraph n2 ["«device, android» Tablet"]
+    r1["«artifact» app.apk"]
+  end
+  n2 ---|"HTTPS"| n1
+  c1 -.->|"«use»"| b1
+  %% sebenza:element n1 {"properties":["os: Linux"]}

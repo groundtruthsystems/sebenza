@@ -114,6 +114,9 @@ pub enum OutputError {
     TooLarge(&'static str),
     #[error("an agreed verdict cannot carry problems")]
     AgreedWithProblems,
+    /// A caller's own parser refused it (the diagram helper).
+    #[error("the reply was refused: {0}")]
+    Refused(String),
     #[error("the reply looks like it contains personal data ({0}); nothing was kept")]
     LikelyPhi(String),
 }
@@ -131,11 +134,11 @@ impl OutputError {
 
 /// The reply's JSON object, read from its `{` to its own closing `}`, so
 /// prose or a Markdown fence around it, and any fence inside its strings, do
-/// not matter. Small objects quoted in the prose before it (no `role`) are
+/// not matter. Small objects quoted in the prose before it (no `key`) are
 /// passed over. Once an object with keys starts, it must parse: nothing
 /// nested in a broken or cut-off reply is ever used in its place.
-fn extract_json(text: &str) -> Result<serde_json::Value, OutputError> {
-    let mut roleless = None;
+pub(crate) fn extract_json(text: &str, key: &str) -> Result<serde_json::Value, OutputError> {
+    let mut keyless = None;
     let mut at = 0;
     while let Some(open) = text[at..].find('{') {
         let start = at + open;
@@ -148,18 +151,18 @@ fn extract_json(text: &str) -> Result<serde_json::Value, OutputError> {
             serde_json::Deserializer::from_str(&text[start..]).into_iter::<serde_json::Value>();
         match values.next() {
             Some(Ok(value)) => {
-                if value.get("role").is_some() {
+                if value.get(key).is_some() {
                     return Ok(value);
                 }
                 at = start + values.byte_offset();
-                roleless.get_or_insert(value);
+                keyless.get_or_insert(value);
             }
             Some(Err(e)) if e.is_eof() => return Err(OutputError::CutOff),
             Some(Err(e)) => return Err(OutputError::NotJson(e.to_string())),
             None => break,
         }
     }
-    roleless.ok_or_else(|| OutputError::NotJson("no JSON object".into()))
+    keyless.ok_or_else(|| OutputError::NotJson("no JSON object".into()))
 }
 
 /// Document names a role may write: the solution documents, or one handover
@@ -202,7 +205,7 @@ pub fn parse_role_output(
     if text.len() > MAX_REPLY_BYTES {
         return Err(OutputError::TooLarge("reply"));
     }
-    let value = extract_json(text)?;
+    let value = extract_json(text, "role")?;
     let mut out: RoleOutput =
         serde_json::from_value(value).map_err(|e| OutputError::Shape(e.to_string()))?;
     if out.role != role.as_str() {
@@ -232,6 +235,8 @@ fn check_fields(role: Role, o: &RoleOutput) -> Result<(), OutputError> {
     ];
     let allowed: &[&str] = match role {
         Role::Coordinator => &["reply", "note_proposals", "problem_resolutions"],
+        // Its replies have their own form and never come through here.
+        Role::DiagramHelper => &[],
         Role::SystemAnalyst | Role::SolutionsArchitect => &["documents"],
         Role::SolutionReviewer | Role::ProjectReviewer => &["problems", "verdict"],
     };
@@ -241,7 +246,7 @@ fn check_fields(role: Role, o: &RoleOutput) -> Result<(), OutputError> {
         }
     }
     let required: &[&'static str] = match role {
-        Role::Coordinator => &["reply"],
+        Role::Coordinator | Role::DiagramHelper => &["reply"],
         Role::SystemAnalyst | Role::SolutionsArchitect => &["documents"],
         Role::SolutionReviewer | Role::ProjectReviewer => &["verdict"],
     };

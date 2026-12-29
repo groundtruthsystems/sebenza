@@ -663,3 +663,29 @@ fn ts49_sensitive_text_in_any_field_needs_confirming() {
         f.svc.delete(&saved.id, &saved.revision()).unwrap();
     }
 }
+
+#[test]
+fn nothing_changes_the_library_while_it_is_held() {
+    let fx = Fx::new();
+    let saved = fx.create(fields("node", "Server")).unwrap();
+    let base = fx.base.clone();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = done.clone();
+    let writer = fx
+        .svc
+        .held(|library| {
+            assert_eq!(library.components, std::slice::from_ref(&saved));
+            let writer = std::thread::spawn(move || {
+                service(&base)
+                    .create(fields("node", "Other"), false)
+                    .unwrap();
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            });
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            assert!(!done.load(std::sync::atomic::Ordering::SeqCst));
+            writer
+        })
+        .unwrap();
+    writer.join().unwrap();
+    assert_eq!(fx.svc.list().unwrap().components.len(), 2);
+}

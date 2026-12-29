@@ -1,0 +1,25 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "l1",
+      "shape": "swimlane",
+      "label": "L [1]"
+    },
+    {
+      "id": "a1",
+      "shape": "action",
+      "label": "f(x) | y",
+      "parent": "l1"
+    }
+  ],
+  "connections": [
+    {
+      "source": "a1",
+      "target": "a1",
+      "rel": "control",
+      "label": "[a|b]"
+    }
+  ]
+}

@@ -19,6 +19,15 @@ export function mayLoadRemote(source: string): boolean {
   return NODE_SETTINGS.test(source) && IMAGE_SETTING.test(source);
 }
 
+/** Whether BPMN text gives an element a colour that is an address. bpmn-js
+ *  passes such colours on to the drawing as they are. */
+export function bpmnLoadsRemote(xml: string): boolean {
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  return [...doc.querySelectorAll("*")].some((el) =>
+    [...el.attributes].some(({ localName, value }) => /fill|stroke|color/i.test(localName) && STYLE_LOADS.test(value)),
+  );
+}
+
 const STYLE_LOADS = /url\(\s*["']?\s*(?!["'\s#])|@import|image-set|\\/i;
 
 /** Whether a drawn SVG loads anything from outside itself. Links are not followed until clicked. */

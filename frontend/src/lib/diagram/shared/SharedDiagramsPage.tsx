@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Btn from "../../Btn";
 import NavRail from "../../NavRail";
 import PhiNotice from "../../PhiNotice";
@@ -11,10 +11,11 @@ import {
 } from "../../api";
 import FailureNotice from "../bpmn/FailureNotice";
 import { copyTitle, TYPE_LABELS } from "./details";
+import DiagramChatPanel from "./DiagramChatPanel";
 import DiagramFinder from "./DiagramFinder";
 import { LazySharedBpmnEditor, LazySharedUmlEditor } from "./LazySharedEditors";
 import SharedPreview from "./SharedPreview";
-import { useSharedDiagram, useSharedDiagrams } from "./useSharedDiagrams";
+import { readSharedDiagram, useSharedDiagram, useSharedDiagrams } from "./useSharedDiagrams";
 import { useSharedWrite } from "./useSharedWrite";
 import WriteNotices from "./WriteNotices";
 
@@ -27,6 +28,16 @@ export default function SharedDiagramsPage() {
   const [chosen, setChosen] = useState<string | null>(null);
   const one = useSharedDiagram(chosen);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [isUnsaved, setUnsaved] = useState(false);
+  /** As `isUnsaved`, for what finishes later than it began. */
+  const unsaved = useRef(false);
+  const main = useRef<HTMLElement>(null);
+  const fullscreen = useRef(false);
+  useEffect(() => {
+    // The next editor starts at its usual size.
+    if (!editing) fullscreen.current = false;
+  }, [editing]);
+  const [helper, setHelper] = useState<"unopened" | "open" | "hidden">("unopened");
   const projectBase = useProjectBase();
 
   /** Show `id` as it is stored now, beside the list as it is now. */
@@ -35,8 +46,28 @@ export default function SharedDiagramsPage() {
     list.reload();
     if (id === chosen) one.reload();
   };
+  /** Start the editor open on `id` again, from what is stored now. Edits made
+   *  while that was read stay; saving them offers theirs or mine. */
+  const reopen = async (id: string) => {
+    let stored: SharedDiagram | null;
+    do {
+      // Some fields report their text only once they are left.
+      while (isTyping(main.current)) await new Promise((resolve) => setTimeout(resolve, 100));
+      stored = await readSharedDiagram(id).catch(() => null);
+    } while (isTyping(main.current));
+    if (unsaved.current) return;
+    setEditing((open) => {
+      if (open?.diagram?.id !== id) return open;
+      return stored && { type: stored.type, diagram: stored };
+    });
+  };
   const target = {
     diagram: editing?.diagram,
+    fullscreen,
+    onunsaved: (now: boolean) => {
+      unsaved.current = now;
+      setUnsaved(now);
+    },
     onclose: () => setEditing(null),
     onsaved: (saved: SharedDiagram) => {
       setEditing(null);
@@ -44,20 +75,27 @@ export default function SharedDiagramsPage() {
     },
   };
 
+  // An editor reads its diagram once, when it starts.
+  const editorKey = editing?.diagram && `${editing.diagram.id} ${editing.diagram.revision}`;
+
   return (
     <div className="h-dvh flex bg-surface text-primary">
       <NavRail active="diagrams" projectBase={projectBase} />
-      <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+      {/* Contained while the helper is open, so that the full-screen editor covers this part only. */}
+      <main ref={main} className={`flex-1 min-w-0 flex flex-col overflow-hidden ${helper === "open" ? "[contain:layout]" : ""}`}>
         <header className="flex items-center gap-3 px-4 py-2 border-b border-edge bg-topbar">
           <h1 className="m-0 flex-1 text-sm font-semibold">Diagrams</h1>
           <Btn small variant="cta" disabled={editing !== null} onClick={() => setEditing({ type: "uml" })}>
             New diagram
           </Btn>
+          <Btn small aria-pressed={helper === "open"} onClick={() => setHelper(helper === "open" ? "hidden" : "open")}>
+            Helper
+          </Btn>
         </header>
         <PhiNotice className="px-4 py-1 border-b border-edge bg-sidebar" />
         {editing?.type === "diagram" ? (
           <div className="flex-1 min-h-0 overflow-y-auto">
-            <LazySharedBpmnEditor {...target} />
+            <LazySharedBpmnEditor key={editorKey} {...target} />
           </div>
         ) : (
           <div className="flex-1 min-h-0 flex">
@@ -92,11 +130,32 @@ export default function SharedDiagramsPage() {
           </div>
         )}
         {editing?.type === "uml" && (
-          <LazySharedUmlEditor {...target} onbpmn={() => setEditing({ type: "diagram" })} />
+          <LazySharedUmlEditor key={editorKey} {...target} onbpmn={() => setEditing({ type: "diagram" })} />
         )}
       </main>
+      {helper !== "unopened" && (
+        // Hidden rather than removed: it keeps what was typed and ticked.
+        <div className={helper === "open" ? "flex min-h-0" : "hidden"}>
+          <DiagramChatPanel
+            diagrams={list.value?.entries ?? []}
+            selectedId={editing ? (editing.diagram?.id ?? null) : chosen}
+            unsavedId={editing && isUnsaved ? editing.diagram?.id : undefined}
+            onapplied={(id) => {
+              if (editing?.diagram?.id === id) void reopen(id);
+              show(id);
+            }}
+            onopen={setChosen}
+          />
+        </div>
+      )}
     </div>
   );
+}
+
+/** Whether a text field inside `area` has the focus. */
+function isTyping(area: HTMLElement | null): boolean {
+  const focused = document.activeElement;
+  return !!area?.contains(focused) && !!focused?.matches("input, textarea, [contenteditable]");
 }
 
 /** As in the inbox: Worktrees points at the first registered project. */

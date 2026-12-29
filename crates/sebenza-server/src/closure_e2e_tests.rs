@@ -580,7 +580,7 @@ async fn ts39_ts53_closed_solutions_leave_the_rail_for_the_archive() {
     assert!(list(&d, "active").await.is_empty());
     let summary = get(&d, "/api/inbox/summary").await;
     assert_eq!(summary["openRequests"].as_u64().unwrap(), before - 2);
-    let drafts = get(&d, "/api/inbox").await;
+    let drafts = get(&d, "/api/inbox?includeCompleted=true").await;
     let row = drafts["drafts"]
         .as_array()
         .unwrap()
@@ -595,6 +595,141 @@ async fn ts39_ts53_closed_solutions_leave_the_rail_for_the_archive() {
     assert_eq!(archived.len(), 2);
     assert_eq!(archived[0]["id"], b, "newest close first");
     assert!(archived.iter().all(|r| r["closedAt"].is_string()));
+}
+
+async fn inbox_ids(d: &Daemon, query: &str) -> Vec<String> {
+    let mut ids: Vec<String> = get(d, &format!("/api/inbox{query}")).await["drafts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn sorted(ids: &[&String]) -> Vec<String> {
+    let mut ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+    ids.sort();
+    ids
+}
+
+// TS-05 (inbox_completed_filter): the default list and the item's closedAt
+// follow a close, a reopen and a drop.
+#[tokio::test]
+async fn filter_ts05_the_inbox_list_follows_close_reopen_and_drop() {
+    let d = Daemon::start().await;
+    let op = d.operator_token().await;
+    let id = accepted(&d, "Shipped").await;
+    let note = d.state.inbox.create("Idea").unwrap().id;
+    assert_eq!(inbox_ids(&d, "").await, sorted(&[&id, &note]));
+
+    assert_eq!(close(&d, &id, &op, json!({})).await.0, 200);
+    assert_eq!(inbox_ids(&d, "").await, sorted(&[&note]));
+    let item = get(&d, &format!("/api/inbox/{id}")).await;
+    assert!(item["closedAt"].is_string(), "{item}");
+
+    let (code, v) = post(
+        &d,
+        &format!("/api/inbox/{id}/solution/reopen"),
+        &op,
+        json!({}),
+    )
+    .await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(inbox_ids(&d, "").await, sorted(&[&id, &note]));
+    let item = get(&d, &format!("/api/inbox/{id}")).await;
+    assert!(item.get("closedAt").is_none(), "{item}");
+
+    d.state.inbox.drop_draft(&note).unwrap();
+    assert_eq!(inbox_ids(&d, "").await, sorted(&[&id]));
+}
+
+// TS-06 (inbox_completed_filter): either flag lists everything.
+#[tokio::test]
+async fn filter_ts06_either_flag_lists_completed_items() {
+    let d = Daemon::start().await;
+    let op = d.operator_token().await;
+    let closed = accepted(&d, "Shipped").await;
+    let active = d.state.inbox.create("Idea").unwrap().id;
+    let dropped = d.state.inbox.create("Never mind").unwrap().id;
+    d.state.inbox.drop_draft(&dropped).unwrap();
+    assert_eq!(close(&d, &closed, &op, json!({})).await.0, 200);
+
+    let all = sorted(&[&closed, &active, &dropped]);
+    for (query, want) in [
+        ("", sorted(&[&active])),
+        ("?includeCompleted=true", all.clone()),
+        ("?includeDropped=true", all.clone()),
+        ("?includeCompleted=true&includeDropped=true", all.clone()),
+        ("?includeDropped=false", sorted(&[&active])),
+    ] {
+        assert_eq!(inbox_ids(&d, query).await, want, "{query}");
+    }
+}
+
+// TS-06 (inbox_completed_filter): the page and `inbox ls` hide an item that
+// does not parse only while it is a closed solution.
+#[tokio::test]
+async fn filter_ts06_unparseable_items_are_hidden_only_when_closed() {
+    let d = Daemon::start().await;
+    let op = d.operator_token().await;
+    let closed = accepted(&d, "Shipped").await;
+    assert_eq!(close(&d, &closed, &op, json!({})).await.0, 200);
+    let open = d.state.inbox.create("Idea").unwrap().id;
+    for id in [&closed, &open] {
+        let file = d.store.dir().join(format!("{id}.md"));
+        std::fs::write(file, "---\nstatus: [unterminated\n---\nbody\n").unwrap();
+    }
+    assert_eq!(inbox_ids(&d, "").await, sorted(&[&open]));
+    let page = "?includeCompleted=true";
+    let ls_all = "?includeCompleted=true&includeDropped=true";
+    for query in [page, ls_all] {
+        assert_eq!(inbox_ids(&d, query).await, sorted(&[&closed, &open]));
+    }
+
+    // A damaged line after the close may have been a reopen.
+    let log = d.store.dir().join(format!("{closed}.events.jsonl"));
+    let mut text = std::fs::read_to_string(&log).unwrap();
+    text.push_str("{\"type\":\"solution_reop\n");
+    std::fs::write(&log, text).unwrap();
+    for query in ["", page, ls_all] {
+        assert_eq!(inbox_ids(&d, query).await, sorted(&[&closed, &open]));
+    }
+}
+
+// TS-07 (inbox_completed_filter): search keeps to the scope.
+#[tokio::test]
+async fn filter_ts07_search_keeps_to_the_scope() {
+    let d = Daemon::start().await;
+    let op = d.operator_token().await;
+    let by_title = d.state.inbox.create("Billing export").unwrap().id;
+    let by_body = d.state.inbox.create("Other").unwrap().id;
+    let empty = common::domain::model::FileRevision::of_body("").body_hash;
+    d.state
+        .inbox
+        .save_body(&by_body, &empty, "about BILLING")
+        .unwrap();
+    d.state.inbox.create("Unrelated").unwrap();
+    let raw_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV".to_string();
+    std::fs::write(
+        d.store.dir().join(format!("{raw_id}.md")),
+        "---\nstatus: [unterminated\n---\nbilling\n",
+    )
+    .unwrap();
+    let closed = accepted(&d, "Billing shipped").await;
+    assert_eq!(close(&d, &closed, &op, json!({})).await.0, 200);
+    let dropped = d.state.inbox.create("Billing idea").unwrap().id;
+    d.state.inbox.drop_draft(&dropped).unwrap();
+
+    assert_eq!(
+        inbox_ids(&d, "?search=billing").await,
+        sorted(&[&by_title, &by_body, &raw_id])
+    );
+    assert_eq!(
+        inbox_ids(&d, "?search=billing&includeCompleted=true").await,
+        sorted(&[&by_title, &by_body, &raw_id, &closed, &dropped])
+    );
 }
 
 // TS-10: the rail's list stays fast with 200 items and touches no project.

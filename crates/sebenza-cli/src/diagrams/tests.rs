@@ -13,13 +13,13 @@ const UNKNOWN: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const SECRET: &str = "sk-TEST-0000000000000000000000";
 const BPMN: &str = include_str!("../../../common/tests/fixtures/bpmn/minimal.bpmn");
 
-struct Run {
-    code: i32,
-    out: String,
-    err: String,
+pub struct Run {
+    pub code: i32,
+    pub out: String,
+    pub err: String,
 }
 
-async fn run_as(d: &FakeSpace, operator: Option<&str>, args: &[&str]) -> Run {
+pub async fn run_as(d: &FakeSpace, operator: Option<&str>, args: &[&str]) -> Run {
     let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let tokens = Tokens {
         control: Ok(CONTROL.into()),
@@ -35,11 +35,11 @@ async fn run_as(d: &FakeSpace, operator: Option<&str>, args: &[&str]) -> Run {
     }
 }
 
-async fn run(d: &FakeSpace, args: &[&str]) -> Run {
+pub async fn run(d: &FakeSpace, args: &[&str]) -> Run {
     run_as(d, Some(OPERATOR), args).await
 }
 
-async fn ok(d: &FakeSpace, args: &[&str]) -> Run {
+pub async fn ok(d: &FakeSpace, args: &[&str]) -> Run {
     let r = run(d, args).await;
     assert_eq!(r.code, 0, "{args:?}: {}", r.err);
     r
@@ -69,7 +69,7 @@ async fn with(name: &str, diagram: &Value) -> (FakeSpace, String, String) {
     (d, saved.id, revision)
 }
 
-fn assert_refused(r: &Run, code: &str) {
+pub fn assert_refused(r: &Run, code: &str) {
     assert_ne!(r.code, 0, "{code}");
     assert!(r.err.contains(&format!("[{code}]")), "{code}: {}", r.err);
     assert!(r.out.is_empty(), "{code}: {}", r.out);

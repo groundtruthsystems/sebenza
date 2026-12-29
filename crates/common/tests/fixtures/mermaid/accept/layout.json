@@ -1,0 +1,28 @@
+{
+  "kind": "deployment",
+  "direction": "LR",
+  "elements": [
+    {
+      "id": "n1",
+      "shape": "node",
+      "label": "N",
+      "position": [
+        10,
+        20,
+        300,
+        200
+      ]
+    },
+    {
+      "id": "c1",
+      "shape": "component",
+      "label": "C",
+      "parent": "n1",
+      "position": [
+        5,
+        6
+      ]
+    }
+  ],
+  "connections": []
+}

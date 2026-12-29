@@ -1,0 +1,101 @@
+{
+  "shapes": [
+    {
+      "elementId": "Start_1",
+      "x": 57,
+      "y": 52,
+      "width": 36,
+      "height": 36
+    },
+    {
+      "elementId": "Sub_1",
+      "x": 175,
+      "y": 30,
+      "width": 550,
+      "height": 220,
+      "expanded": true
+    },
+    {
+      "elementId": "End_1",
+      "x": 807,
+      "y": 52,
+      "width": 36,
+      "height": 36
+    },
+    {
+      "elementId": "Sub_Start",
+      "x": 282,
+      "y": 122,
+      "width": 36,
+      "height": 36
+    },
+    {
+      "elementId": "Sub_Task",
+      "x": 400,
+      "y": 100,
+      "width": 100,
+      "height": 80
+    },
+    {
+      "elementId": "Sub_End",
+      "x": 582,
+      "y": 122,
+      "width": 36,
+      "height": 36
+    }
+  ],
+  "edges": [
+    {
+      "elementId": "F1",
+      "points": [
+        {
+          "x": 93,
+          "y": 70
+        },
+        {
+          "x": 175,
+          "y": 70
+        }
+      ]
+    },
+    {
+      "elementId": "F2",
+      "points": [
+        {
+          "x": 725,
+          "y": 70
+        },
+        {
+          "x": 807,
+          "y": 70
+        }
+      ]
+    },
+    {
+      "elementId": "SF1",
+      "points": [
+        {
+          "x": 318,
+          "y": 140
+        },
+        {
+          "x": 400,
+          "y": 140
+        }
+      ]
+    },
+    {
+      "elementId": "SF2",
+      "points": [
+        {
+          "x": 500,
+          "y": 140
+        },
+        {
+          "x": 582,
+          "y": 140
+        }
+      ]
+    }
+  ]
+}

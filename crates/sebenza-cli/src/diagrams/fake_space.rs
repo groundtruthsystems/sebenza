@@ -22,6 +22,8 @@ pub const LIST_HASH: &str = "list-hash-1";
 struct Shared {
     space: Option<DiagramSpaceService>,
     requests: Mutex<Vec<Recorded>>,
+    /// What every diagram chat route answers.
+    chat: Mutex<(u16, Value)>,
 }
 
 /// A running fake daemon; it stops with the test's runtime.
@@ -52,6 +54,7 @@ impl FakeSpace {
         let shared = Arc::new(Shared {
             space: supported.then(|| DiagramSpaceService::new(store)),
             requests: Mutex::default(),
+            chat: Mutex::default(),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -69,6 +72,11 @@ impl FakeSpace {
         self.shared.requests.lock().unwrap().clone()
     }
 
+    /// Answer the diagram chat routes with this from now on.
+    pub fn answer_chat(&self, status: u16, body: Value) {
+        *self.shared.chat.lock().unwrap() = (status, body);
+    }
+
     /// The stored diagrams, whole.
     pub fn diagrams(&self) -> Vec<SharedDiagram> {
         let space = self.shared.space.as_ref().unwrap();
@@ -84,6 +92,10 @@ async fn answer(mut stream: TcpStream, shared: Arc<Shared>) {
     shared.requests.lock().unwrap().push(req.clone());
     let (status, kind, text) = match &shared.space {
         None => (200, "text/html", SPA_HTML.to_string()),
+        Some(_) if req.path.starts_with("/api/diagram-chat") => {
+            let (status, body) = shared.chat.lock().unwrap().clone();
+            (status, "application/json", body.to_string())
+        }
         Some(space) => match route(space, &req) {
             (204, _) => (204, "application/json", String::new()),
             (status, body) => (status, "application/json", body.to_string()),

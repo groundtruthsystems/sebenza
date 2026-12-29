@@ -1,0 +1,24 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "d1",
+      "shape": "decision",
+      "label": ""
+    },
+    {
+      "id": "a1",
+      "shape": "action",
+      "label": ""
+    }
+  ],
+  "connections": [
+    {
+      "source": "a1",
+      "target": "d1",
+      "rel": "control",
+      "label": ""
+    }
+  ]
+}

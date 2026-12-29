@@ -1,4 +1,4 @@
-import { useCallback, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import Btn from "../Btn";
 import MermaidPreview from "./MermaidPreview";
@@ -105,6 +105,8 @@ export interface DiagramHost {
   changed: boolean;
   /** Offer the component library on the kinds it covers. */
   library: boolean;
+  /** Told when unsaved changes appear or are gone. */
+  onunsaved?: (isUnsaved: boolean) => void;
 }
 
 export interface DiagramEditorProps {
@@ -127,6 +129,10 @@ export default function DiagramEditor({ initialSource, onSave, onCancel, kinds =
 
   const present = history?.present ?? null;
   const dirty = (present !== null && present.source !== (initialSource ?? "")) || !!host?.changed;
+  const onunsaved = host?.onunsaved;
+  useEffect(() => {
+    onunsaved?.(dirty);
+  }, [dirty, onunsaved]);
 
   const onDocChange = useCallback((doc: AnyDoc, opts?: ChangeOpts) => {
     setHistory((h) => (h ? commit(h, fromDoc(doc), opts) : h));

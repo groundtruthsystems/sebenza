@@ -9,6 +9,8 @@
 //!     reviewer:    { agent: codex }
 //!   project:
 //!     reviewer:    { agent: claude, model: claude-fable-5-2 }
+//!   diagrams:
+//!     helper:      { model: claude-opus-5-5, timeout_secs: 180 }
 //! ```
 //!
 //! A per-item `factory:` override in the draft frontmatter wins over this
@@ -164,6 +166,38 @@ pub struct ProjectProfiles {
     pub reviewer: Option<AgentProfile>,
 }
 
+/// The diagram helper's time limit per attempt when the file sets none.
+pub const DEFAULT_HELPER_TIMEOUT_SECS: u64 = 180;
+/// The longest time limit the diagram helper may be given.
+pub const MAX_HELPER_TIMEOUT_SECS: u64 = 600;
+
+/// `diagrams.helper`: the Diagrams page's chat helper. It names no agent
+/// because the helper always runs `claude`.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct HelperSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+}
+
+/// The `diagrams:` block.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct DiagramProfiles {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helper: Option<HelperSettings>,
+}
+
+/// What the diagram helper runs with, defaults filled in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelperProfile {
+    /// `None` leaves the choice to the CLI.
+    pub model: Option<String>,
+    pub timeout_secs: u64,
+}
+
 /// The global role profiles. Round limits are constants
 /// ([`super::solution::MAX_REVIEW_ROUNDS`]), not configuration.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, Default)]
@@ -173,6 +207,10 @@ pub struct FactoryConfig {
     pub solution: SolutionProfiles,
     #[serde(default)]
     pub project: ProjectProfiles,
+    /// Left out when unset, so a file that never named it stays readable by
+    /// an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagrams: Option<DiagramProfiles>,
     /// `<level>.<role>` -> settings, from the file's role entries.
     #[serde(skip)]
     pub settings: BTreeMap<String, RoleSettings>,
@@ -215,7 +253,46 @@ impl FactoryConfig {
     /// agent, and every configured reviewer is independent where that can be
     /// judged now. See [`validate_profiles`].
     pub fn validate(&self) -> Result<(), FactoryConfigError> {
+        self.check_helper()?;
         validate_profiles(&self.resolve(None))
+    }
+
+    fn check_helper(&self) -> Result<(), FactoryConfigError> {
+        let Some(helper) = self.diagrams.as_ref().and_then(|d| d.helper.as_ref()) else {
+            return Ok(());
+        };
+        if helper.model.as_ref().is_some_and(|m| m.trim().is_empty()) {
+            return Err(FactoryConfigError::Invalid(
+                "diagrams.helper.model must not be empty".into(),
+            ));
+        }
+        if helper
+            .timeout_secs
+            .is_some_and(|t| !(1..=MAX_HELPER_TIMEOUT_SECS).contains(&t))
+        {
+            return Err(FactoryConfigError::Invalid(format!(
+                "diagrams.helper.timeout_secs must be from 1 to {MAX_HELPER_TIMEOUT_SECS}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The diagram helper's model and limit. Without its own model it uses
+    /// the Coordinator's, when that also runs `claude`.
+    pub fn diagram_helper(&self) -> HelperProfile {
+        let own = self
+            .diagrams
+            .as_ref()
+            .and_then(|d| d.helper.clone())
+            .unwrap_or_default();
+        let coordinator = self.resolve(None).coordinator;
+        HelperProfile {
+            model: own.model.or(match coordinator.agent.as_str() {
+                "claude" => coordinator.model,
+                _ => None,
+            }),
+            timeout_secs: own.timeout_secs.unwrap_or(DEFAULT_HELPER_TIMEOUT_SECS),
+        }
     }
 
     /// The settings of role `key` (`solution.designer`, `project.reviewer`,
@@ -489,6 +566,7 @@ pub fn parse_factory_config(
             }
         }
     }
+    config.check_helper()?;
     let p = config.resolve(None);
     for (role, profile) in [
         ("solution.coordinator", config.solution.coordinator.as_ref()),
@@ -924,5 +1002,62 @@ mod tests {
         assert!(model_tier("sonnet") < model_tier("opus"));
         assert!(model_tier("opus") < model_tier("claude-fable-5-2"));
         assert_eq!(model_tier("gpt-5"), None);
+    }
+
+    fn parsed(yaml: &str) -> Result<FactoryConfig, FactoryConfigError> {
+        parse_factory_config(Some(&serde_yaml::from_str(yaml).unwrap()))
+    }
+
+    // TS-33: an older file means what it did, and is written back without the
+    // new key, so an older daemon can still read it.
+    #[test]
+    fn ts33_a_file_without_the_helper_is_unchanged() {
+        let cfg = parsed("solution:\n  coordinator: { agent: claude, model: opus }\n").unwrap();
+        assert_eq!(cfg.diagrams, None);
+        assert!(!serde_yaml::to_string(&cfg).unwrap().contains("diagrams"));
+    }
+
+    // TS-33: the model is the helper's own, else a claude Coordinator's, else
+    // the CLI's choice.
+    #[test]
+    fn ts33_the_helper_takes_its_model_only_from_a_claude_coordinator() {
+        let model = |yaml: &str| parsed(yaml).unwrap().diagram_helper();
+        let helper = |model: Option<&str>, timeout_secs| HelperProfile {
+            model: model.map(str::to_string),
+            timeout_secs,
+        };
+        assert_eq!(FactoryConfig::default().diagram_helper(), helper(None, 180));
+        let claude = "solution:\n  coordinator: { agent: claude, model: opus }\n";
+        assert_eq!(model(claude), helper(Some("opus"), 180));
+        let codex = "solution:\n  coordinator: { agent: codex, model: gpt-5 }\n";
+        assert_eq!(model(codex), helper(None, 180));
+        let own = format!("{claude}diagrams:\n  helper: {{ model: haiku, timeout_secs: 600 }}\n");
+        assert_eq!(model(&own), helper(Some("haiku"), 600));
+    }
+
+    #[test]
+    fn ts33_bad_helper_settings_are_refused() {
+        for bad in [
+            "timeout_secs: 0",
+            "timeout_secs: 601",
+            "timeout_secs: -1",
+            "model: ' '",
+            "agent: codex",
+        ] {
+            let yaml = format!("diagrams:\n  helper: {{ {bad} }}\n");
+            assert!(parsed(&yaml).is_err(), "{bad}");
+        }
+        assert!(parsed("diagrams:\n  helper: { timeout_secs: 1 }\n").is_ok());
+        // The API path does not parse YAML, so saving checks it too.
+        let cfg = FactoryConfig {
+            diagrams: Some(DiagramProfiles {
+                helper: Some(HelperSettings {
+                    model: None,
+                    timeout_secs: Some(601),
+                }),
+            }),
+            ..FactoryConfig::default()
+        };
+        assert!(cfg.validate().is_err());
     }
 }

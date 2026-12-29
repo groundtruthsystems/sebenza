@@ -1,7 +1,7 @@
 // Saving a diagram to the shared diagrams, for both editors. No refusal
 // touches the canvas: a stale save offers the stored diagram or a save over
 // it, and one whose diagram is gone can be saved as a new one.
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import Btn from "../../Btn";
 import { createSharedDiagram, updateSharedDiagram, type SharedDiagram } from "../../api";
 import { detailsOf, sameDetails, tagsOf } from "./details";
@@ -14,6 +14,10 @@ export interface SharedTarget {
   diagram?: SharedDiagram;
   onsaved: (saved: SharedDiagram) => void;
   onclose: () => void;
+  /** Told when unsaved changes appear or are gone. */
+  onunsaved?: (isUnsaved: boolean) => void;
+  /** Whether a BPMN editor is full screen, kept while the page starts it again. */
+  fullscreen?: RefObject<boolean>;
 }
 
 /** In place of a revision: save as a new diagram. */

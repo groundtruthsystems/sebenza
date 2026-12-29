@@ -139,7 +139,8 @@ enum InboxCommand {
 fn usage() -> String {
     [
         "Usage:",
-        "  sebenza-cli inbox ls [--search TEXT] [--all]   List drafts (--all includes dropped)",
+        "  sebenza-cli inbox ls [--search TEXT] [--all]   List active items (--all adds closed",
+        "                                                 solutions and dropped items)",
         "  sebenza-cli inbox show <id>                    Print a draft",
         "  sebenza-cli inbox notes <id>                   Print a draft's notes (JSON)",
         "  sebenza-cli inbox graph <id>                   Print a draft's worktree/task graph (JSON)",
@@ -664,58 +665,75 @@ fn status_of(draft: &Value) -> &str {
     draft.get("status").and_then(Value::as_str).unwrap_or("")
 }
 
-fn print_list(body: &Value) {
+/// Marks a closed solution, whose status alone does not show it. A dropped
+/// item needs no mark: its status column says so.
+fn closed_suffix(d: &Value) -> &'static str {
+    match d.get("closedAt").and_then(Value::as_str) {
+        Some(_) => "  (closed)",
+        None => "",
+    }
+}
+
+/// The lines `inbox ls` prints for a list reply.
+fn list_lines(body: &Value, all: bool) -> Vec<String> {
     let drafts = body
         .get("drafts")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
     if drafts.is_empty() {
-        println!("No drafts. Create one with: sebenza-cli inbox new '<title>'");
-        return;
-    }
-    for d in drafts {
-        let id = d.get("id").and_then(Value::as_str).unwrap_or("");
-        let raw = d.get("isRaw").and_then(Value::as_bool).unwrap_or(false);
-        let title = if raw {
-            "(unparseable)"
+        let text = if all {
+            "No drafts. Create one with: sebenza-cli inbox new '<title>'"
         } else {
-            d.get("title").and_then(Value::as_str).unwrap_or("")
+            "No active items. Use --all to include completed ones."
         };
-        let project = d
-            .get("project")
-            .and_then(|p| {
-                let path = p.get("path").and_then(Value::as_str)?;
-                let resolved = p.get("resolved").and_then(Value::as_bool).unwrap_or(false);
-                Some(if resolved {
-                    format!(
-                        "  [{}]",
-                        p.get("name").and_then(Value::as_str).unwrap_or(path)
-                    )
-                } else {
-                    format!("  [unresolved: {path}]")
-                })
+        return vec![text.to_string()];
+    }
+    drafts.iter().map(list_line).collect()
+}
+
+fn list_line(d: &Value) -> String {
+    let id = d.get("id").and_then(Value::as_str).unwrap_or("");
+    let raw = d.get("isRaw").and_then(Value::as_bool).unwrap_or(false);
+    let title = if raw {
+        "(unparseable)"
+    } else {
+        d.get("title").and_then(Value::as_str).unwrap_or("")
+    };
+    let project = d
+        .get("project")
+        .and_then(|p| {
+            let path = p.get("path").and_then(Value::as_str)?;
+            let resolved = p.get("resolved").and_then(Value::as_bool).unwrap_or(false);
+            Some(if resolved {
+                format!(
+                    "  [{}]",
+                    p.get("name").and_then(Value::as_str).unwrap_or(path)
+                )
+            } else {
+                format!("  [unresolved: {path}]")
             })
-            .unwrap_or_default();
-        let priority = d.get("priority").and_then(Value::as_str).unwrap_or("P2");
-        let pinned = if d.get("prioritySource").and_then(Value::as_str) == Some("operator") {
-            "*"
-        } else {
-            " "
-        };
-        // Mirrors the UI's attention flag: a request's triage or delivery
-        // failed and waits on the operator.
-        let flagged = if d.get("flagged").and_then(Value::as_bool) == Some(true) {
-            "  (needs attention)"
-        } else {
-            ""
-        };
-        let waiting = open_requests_suffix(&d);
-        println!(
-            "{id}  {priority}{pinned} {:<9} {title}{project}{waiting}{flagged}",
-            status_of(&d)
-        );
-    }
+        })
+        .unwrap_or_default();
+    let priority = d.get("priority").and_then(Value::as_str).unwrap_or("P2");
+    let pinned = if d.get("prioritySource").and_then(Value::as_str) == Some("operator") {
+        "*"
+    } else {
+        " "
+    };
+    // Mirrors the UI's attention flag: a request's triage or delivery
+    // failed and waits on the operator.
+    let flagged = if d.get("flagged").and_then(Value::as_bool) == Some(true) {
+        "  (needs attention)"
+    } else {
+        ""
+    };
+    let waiting = open_requests_suffix(d);
+    let closed = closed_suffix(d);
+    format!(
+        "{id}  {priority}{pinned} {:<9} {title}{project}{closed}{waiting}{flagged}",
+        status_of(d)
+    )
 }
 
 /// `  (N open request[s])` when worktree agents are waiting on the operator,
@@ -1032,7 +1050,8 @@ pub async fn run(args: &[String], port: u16) -> i32 {
     let result: Result<()> = async {
         match command {
             InboxCommand::Ls { search, all } => {
-                print_list(&http.inbox_list(search.as_deref(), all).await?);
+                let body = http.inbox_list(search.as_deref(), all).await?;
+                println!("{}", list_lines(&body, all).join("\n"));
             }
             InboxCommand::Notes(id) => {
                 let v = http.inbox_notes(&id).await?;
@@ -1298,6 +1317,43 @@ pub async fn run(args: &[String], port: u16) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TS-16 and TS-17 (inbox_completed_filter).
+    #[test]
+    fn ls_marks_completed_items_and_filters_nothing_itself() {
+        let body = serde_json::json!({"drafts": [
+            {"id": "A", "title": "Active", "status": "Draft"},
+            {"id": "B", "title": "Shipped", "status": "Promoted", "closedAt": "2026-12-20T10:00:00Z"},
+            {"id": "C", "title": "Never mind", "status": "Dropped"},
+            {"id": "D", "title": "", "status": "Draft", "isRaw": true},
+            {"id": "E", "title": "", "status": "Draft", "isRaw": true, "closedAt": "2026-12-20T10:00:00Z"},
+        ]});
+        assert_eq!(
+            list_lines(&body, false),
+            [
+                "A  P2  Draft     Active",
+                "B  P2  Promoted  Shipped  (closed)",
+                "C  P2  Dropped   Never mind",
+                "D  P2  Draft     (unparseable)",
+                "E  P2  Draft     (unparseable)  (closed)",
+            ]
+        );
+    }
+
+    #[test]
+    fn ls_says_how_to_see_completed_items_when_none_are_active() {
+        let empty = serde_json::json!({"drafts": []});
+        assert_eq!(
+            list_lines(&empty, false),
+            ["No active items. Use --all to include completed ones."]
+        );
+        assert_eq!(
+            list_lines(&empty, true),
+            ["No drafts. Create one with: sebenza-cli inbox new '<title>'"]
+        );
+        assert!(usage().contains("--all adds closed"));
+        assert!(!usage().contains("--all includes dropped"));
+    }
 
     // Graph/notes TS-69: CLI parity for the read-only notes and graph views.
     #[test]
