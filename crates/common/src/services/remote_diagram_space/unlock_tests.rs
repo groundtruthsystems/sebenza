@@ -190,6 +190,18 @@ fn damage(store: &FakeObjectStore, id: &str) {
 }
 
 #[test]
+fn a_damaged_lock_that_changed_since_it_was_shown_is_left_alone() {
+    let (store, a, b, d) = two_machines();
+    let id = &d.diagram.id;
+    a.svc.lock(id).unwrap();
+    damage(&store, id);
+    let seen = shown(&b, id);
+    damage(&store, id);
+    changed(b.svc.force_unlock(id, &seen));
+    assert_eq!(b.listed_lock(id), LockView::Malformed);
+}
+
+#[test]
 fn ts43_recovering_a_damaged_lock_never_removes_a_newer_one() {
     let (store, a, b, d) = two_machines();
     let id = d.diagram.id.clone();
@@ -208,13 +220,15 @@ fn ts43_recovering_a_damaged_lock_never_removes_a_newer_one() {
     assert_eq!(outcomes(&b), ["refused"]);
 }
 
+type Damage = Box<dyn Fn(&mut Metadata)>;
+
 #[test]
 fn ts44_every_damaged_lock_blocks_editing_until_it_is_force_unlocked() {
     let set = |key: &'static str, value: &'static str| {
         move |m: &mut Metadata| drop(m.insert(key.into(), value.into()))
     };
     let cut = |key: &'static str| move |m: &mut Metadata| drop(m.remove(key));
-    let damages: Vec<Box<dyn Fn(&mut Metadata)>> = vec![
+    let damages: Vec<Damage> = vec![
         Box::new(cut("sebenza-lock-id")),
         Box::new(cut("sebenza-lock-token-sha256")),
         Box::new(cut("sebenza-lock-holder")),
@@ -275,6 +289,18 @@ fn ts46_a_save_after_a_crash_proves_the_unlock_never_happened() {
     restart(&mut b, &store);
     assert_eq!(outcomes(&b), ["refused"]);
     assert_eq!(holder(b.listed_lock(id)).lock_id, lock.lock_id);
+}
+
+#[test]
+fn a_kept_lock_proves_refusal_even_when_the_unlock_list_is_full() {
+    let (store, a, mut b, d) = two_machines();
+    let id = &d.diagram.id;
+    (0..10).for_each(|_| clear_lock(&store, id));
+    let held = token(&a, id);
+    stopped_after_intent(&b, &store, id);
+    save(&a, &d, &held, "Still mine").unwrap();
+    restart(&mut b, &store);
+    assert_eq!(outcomes(&b), ["refused"]);
 }
 
 #[test]
