@@ -1,12 +1,12 @@
 //! The per-project review log: `~/.ai/sebenza/reviews/<project>/events.jsonl`.
 //!
-//! Append-only and fsynced, like the inbox `events.jsonl`: one `write` of the
-//! whole line, then a data sync, which is the commit point. When the write or
-//! the sync fails, the line is cut off again before the error is returned. Review state is a
-//! fold over the log. A crash mid-write leaves a torn final line; it never
-//! held a committed event, so it is cut off before the next read or append.
+//! Append-only and fsynced, through [`durable_log`]. Review state is a fold
+//! over the log.
 //! Events carry ids and hashes only, never code, tokens or free text.
 
+use crate::adapters::durable_log;
+#[cfg(test)]
+use crate::adapters::durable_log::hooks;
 use crate::domain::review_records::{
     AttemptFailed, ExistingChecksRecorded, FindingDecided, JobBlocked, PlanApproved, RunLeased,
     RunSubmitted, SignedOff,
@@ -14,8 +14,8 @@ use crate::domain::review_records::{
 use crate::util::id::random_ulid;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+#[cfg(test)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// The event schema this binary writes and reads.
@@ -280,118 +280,26 @@ impl ReviewLog {
     /// lasts until it is dropped. `None` when it does not exist and `create`
     /// is false.
     fn locked_file(&self, create: bool) -> std::io::Result<Option<fs::File>> {
-        if create {
-            self.ensure_dir()?;
-        }
-        let existed = self.path.exists();
-        let opened = fs::OpenOptions::new()
-            .read(true)
-            .append(true)
-            .create(create)
-            .mode(0o600)
-            .open(&self.path);
-        let file = match opened {
-            Ok(f) => f,
-            Err(e) if !create && e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e),
-        };
-        file.lock()?;
-        if !existed {
-            sync_parent(&self.path)?;
-        }
-        Ok(Some(file))
-    }
-
-    fn ensure_dir(&self) -> std::io::Result<()> {
-        let Some(dir) = self.path.parent() else {
-            return Ok(());
-        };
-        fs::create_dir_all(dir)?;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+        durable_log::open_locked(&self.path, create)
     }
 }
 
-/// Append `kind` as one stamped line: one write, then a data sync.
+/// Append `kind` as one stamped line, durably.
 fn append_event(file: &mut fs::File, kind: ReviewEventKind) -> std::io::Result<()> {
-    let mut line = serde_json::to_string(&ReviewEvent::new(kind))
+    let line = serde_json::to_string(&ReviewEvent::new(kind))
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    line.push('\n');
-    let before = file.metadata()?.len();
-    match file
-        .write_all(line.as_bytes())
-        .and_then(|()| sync_data(file))
-    {
-        Ok(()) => Ok(()),
-        Err(e) => Err(roll_back(file, before, e)),
-    }
+    durable_log::append_line(file, &line)
 }
 
-/// Cut the file back to `len` after a failed append and return `failed`.
-/// A whole line whose sync failed would otherwise read as committed to
-/// every later fold in this process, though it may never reach the disk.
-fn roll_back(file: &fs::File, len: u64, failed: std::io::Error) -> std::io::Error {
-    match file.set_len(len).and_then(|()| file.sync_data()) {
-        Ok(()) => failed,
-        Err(e) => std::io::Error::other(format!("{failed}; rolling the line back failed: {e}")),
-    }
-}
-
-fn sync_data(file: &fs::File) -> std::io::Result<()> {
-    #[cfg(test)]
-    hooks::injected_sync_failure()?;
-    file.sync_data()
-}
-
-/// Test-only fault injection for the append's data sync.
-#[cfg(test)]
-pub(crate) mod hooks {
-    use std::cell::Cell;
-
-    thread_local! {
-        static FAIL_NEXT_SYNC: Cell<bool> = const { Cell::new(false) };
-    }
-
-    /// Make the next append's data sync on this thread fail.
-    pub(crate) fn fail_next_sync() {
-        FAIL_NEXT_SYNC.with(|f| f.set(true));
-    }
-
-    pub(super) fn injected_sync_failure() -> std::io::Result<()> {
-        if FAIL_NEXT_SYNC.with(|f| f.replace(false)) {
-            return Err(std::io::Error::other("injected sync failure"));
-        }
-        Ok(())
-    }
-}
-
-/// A new log's directory entry must survive a crash too.
-fn sync_parent(path: &Path) -> std::io::Result<()> {
-    match path.parent() {
-        Some(dir) => fs::File::open(dir)?.sync_all(),
-        None => Ok(()),
-    }
-}
-
-/// Read every event, first truncating the file after its last newline so a
-/// torn tail can never merge with the next append.
+/// Every event, after cutting a torn final line.
 fn read_repaired(file: &mut fs::File) -> std::io::Result<Vec<ReviewEvent>> {
-    let mut bytes = Vec::new();
-    file.seek(SeekFrom::Start(0))?;
-    file.read_to_end(&mut bytes)?;
-    let keep = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
-    if keep < bytes.len() {
-        file.set_len(keep as u64)?;
-        file.sync_data()?;
-        bytes.truncate(keep);
-    }
-    Ok(parse_events(&bytes))
+    Ok(parse_events(&durable_log::read_repaired(file)?))
 }
 
 /// Every whole, parseable line. Unknown or damaged lines are skipped rather
 /// than failing the fold.
-fn parse_events(bytes: &[u8]) -> Vec<ReviewEvent> {
-    String::from_utf8_lossy(bytes)
-        .lines()
+fn parse_events(text: &str) -> Vec<ReviewEvent> {
+    text.lines()
         .filter_map(|l| serde_json::from_str::<ReviewEvent>(l).ok())
         .filter(|e| e.schema_version <= REVIEW_LOG_SCHEMA_VERSION)
         .collect()

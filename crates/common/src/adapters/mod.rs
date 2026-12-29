@@ -6,6 +6,7 @@ pub mod control_token;
 pub mod diagram_library_store;
 pub mod diagram_space_store;
 pub mod docker;
+pub mod durable_log;
 pub mod fs;
 pub mod git;
 pub mod grok_session_log;
