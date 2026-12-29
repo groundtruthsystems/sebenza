@@ -332,16 +332,26 @@ fn split_long_lines(text: &str, split: &str) -> String {
     out
 }
 
-/// The earlier messages that may go to `provider`, as one JSON object a line,
-/// oldest first, with the grants they were or are sent under.
-pub fn history(conversation: &Conversation, provider: &str) -> (String, BTreeSet<String>) {
+/// The earlier messages that go with a turn.
+#[derive(Debug, Default)]
+pub struct History {
+    /// One JSON object a line, oldest first.
+    pub lines: String,
+    /// The grants they were or are sent under.
+    pub grants: BTreeSet<String>,
+    /// The ones no provider has been sent before.
+    pub first_sent: BTreeSet<String>,
+}
+
+/// The earlier messages that may go to `provider`.
+pub fn history(conversation: &Conversation, provider: &str) -> History {
     let has_ended = |id: &String| {
         let grant = conversation.grants.iter().find(|g| g.id == *id);
         grant.is_none_or(|g| !g.is_live())
     };
     let mut lines: Vec<String> = Vec::new();
     let mut size = 0;
-    let mut used = BTreeSet::new();
+    let mut history = History::default();
     for message in conversation.messages.iter().rev() {
         let author = match message.author {
             Author::Operator => "operator",
@@ -366,10 +376,14 @@ pub fn history(conversation: &Conversation, provider: &str) -> (String, BTreeSet
         }
         size += line.len();
         lines.push(line);
-        used.extend(grants);
+        history.grants.extend(grants);
+        if message.provider.is_empty() {
+            history.first_sent.insert(message.id.clone());
+        }
     }
     lines.reverse();
-    (lines.concat(), used)
+    history.lines = lines.concat();
+    history
 }
 
 /// The prompt for `message`, given the `history` that goes with it.

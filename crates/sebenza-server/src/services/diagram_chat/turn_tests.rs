@@ -33,7 +33,7 @@ fn grant(id: &str, kind: ItemKind, revision: &str) -> Grant {
 }
 
 fn texts(conversation: &Conversation, provider: &str) -> Vec<String> {
-    let (lines, _) = history(conversation, provider);
+    let lines = history(conversation, provider).lines;
     let text = |line: &str| {
         let value: serde_json::Value = serde_json::from_str(line).unwrap();
         value["text"].as_str().unwrap().to_string()
@@ -75,7 +75,7 @@ fn ts26_a_grant_that_ends_drops_every_message_that_used_it() {
         grants: vec![grant("g", ItemKind::Diagram, "r")],
         ..Conversation::default()
     };
-    let (_, grants) = history(&conversation, "p");
+    let grants = history(&conversation, "p").grants;
     assert_eq!(
         grants.into_iter().collect::<Vec<_>>(),
         ["g"],
@@ -117,7 +117,7 @@ fn ts26_the_newest_whole_messages_within_the_limit_are_sent() {
         ],
         ..Conversation::default()
     };
-    let (lines, _) = history(&conversation, "p");
+    let lines = history(&conversation, "p").lines;
     assert!(lines.len() <= MAX_HISTORY_BYTES);
     let starts: Vec<String> = texts(&conversation, "p")
         .iter()

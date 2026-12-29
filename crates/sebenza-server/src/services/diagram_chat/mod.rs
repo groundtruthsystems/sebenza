@@ -227,9 +227,37 @@ impl DiagramChatService {
         self.open(|chat| {
             if turn.is_some() {
                 self.settle_turn(chat);
+                if let Ok(provider) = self.host.provider() {
+                    self.end_stale_grants(&mut chat.conversation, &provider);
+                }
             }
             Ok(chat.save(self.now())?)
         })
+    }
+
+    /// The conversation with every grant that no longer fits ended, for good:
+    /// what was seen to change must not count again once it is back.
+    fn read_settled(&self) -> Result<Conversation, ChatStoreError> {
+        let mut conversation = self.store.read()?;
+        let Ok(provider) = self.host.provider() else {
+            return Ok(conversation);
+        };
+        let before = conversation.grants.clone();
+        if before.iter().any(Grant::is_live) {
+            self.end_stale_grants(&mut conversation, &provider);
+        }
+        if conversation.grants == before {
+            return Ok(conversation);
+        }
+        // A running turn has the grants to itself, and settles them as well.
+        if let Some(_turn) = self.store.try_turn()? {
+            return self.open(|chat| {
+                self.end_stale_grants(&mut chat.conversation, &provider);
+                chat.save(self.now())?;
+                Ok(chat.conversation.clone())
+            });
+        }
+        Ok(conversation)
     }
 
     /// Run `change` on the conversation, once any Apply that a stopped daemon

@@ -182,8 +182,8 @@ impl DiagramChatService {
         conversation.messages.retain(|m| m.id != message.id);
         // An item may have changed since the message was accepted.
         self.end_stale_grants(&mut conversation, provider);
-        let (history, used) = turn::history(&conversation, provider);
-        copied.grants_used.extend(used);
+        let history = turn::history(&conversation, provider);
+        copied.grants_used.extend(history.grants.iter().cloned());
 
         if self.host.provider().as_ref() != Ok(provider) {
             return Err(TurnFailure::ProviderChanged);
@@ -193,7 +193,10 @@ impl DiagramChatService {
             c.withheld = copied.withheld.clone();
             // No grant is added or ended elsewhere while a turn runs.
             c.grants = conversation.grants.clone();
-            if let Some(m) = c.messages.iter_mut().find(|m| m.id == message.id) {
+            // An earlier message that is only sent now belongs to this turn too.
+            let is_sent =
+                |m: &&mut Message| m.id == message.id || history.first_sent.contains(&m.id);
+            for m in c.messages.iter_mut().filter(is_sent) {
                 m.provider = provider.clone();
                 m.grants_used = copied.grants_used.iter().cloned().collect();
             }
@@ -201,7 +204,7 @@ impl DiagramChatService {
         };
         self.open(record).map_err(storage)?;
         Ok(Prepared {
-            prompt: turn::prompt(message, &history, &copied.split),
+            prompt: turn::prompt(message, &history.lines, &copied.split),
             copied,
         })
     }

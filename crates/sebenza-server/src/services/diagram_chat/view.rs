@@ -67,7 +67,7 @@ pub struct PartView {
 impl DiagramChatService {
     /// Everything there is to show.
     pub fn view(&self) -> Result<ChatView, ChatStoreError> {
-        let conversation = self.store.read()?;
+        let conversation = self.read_settled()?;
         let provider = self.host.provider();
         let proposals = conversation.proposals.iter();
         let turn = |t: &TurnMarker| TurnView {

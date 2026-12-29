@@ -730,6 +730,99 @@ async fn ts26_granting_ends_stale_grants_without_a_message_between() {
 }
 
 #[tokio::test]
+async fn ts26_a_change_only_seen_by_the_page_or_at_startup_ends_grants() {
+    type Look = fn(&Rig);
+    let looks: [(&str, Look); 2] = [
+        ("page", |rig| {
+            let shown = rig.chat.view().unwrap().grants;
+            assert_eq!(shown[0].ended_why, Some(GrantEnd::Provider));
+        }),
+        ("startup", |rig| rig.chat.settle().unwrap()),
+    ];
+    for (name, look) in looks {
+        let (mut rig, id) = talked_about(ItemKind::Diagram).await;
+        rig.machine
+            .set("ANTHROPIC_BASE_URL", "https://proxy.example");
+        rig.restart();
+        look(&rig);
+        rig.machine.env.retain(|(k, _)| k != "ANTHROPIC_BASE_URL");
+        rig.restart();
+        rig.ask(say("after"), answer("y")).await;
+        assert!(!is_sent(&rig), "{name}");
+        let turn = files(rig.recorded("turn").last().unwrap());
+        assert!(!turn.values().any(|t| t.contains(&id)), "{name}");
+        let grant = &rig.read().grants[0];
+        assert_eq!(grant.ended_why, Some(GrantEnd::Provider), "{name}");
+    }
+
+    // So does a text that was there when the page looked.
+    let (rig, id) = talked_about(ItemKind::Diagram).await;
+    let d = rig.chat.diagrams.get(&id).unwrap();
+    rig.edit(&d, &format!("{ACTIVITY}  a2 --> a1\n"));
+    let shown = rig.chat.view().unwrap().grants;
+    assert_eq!(shown[0].ended_why, Some(GrantEnd::Changed));
+    rig.edit(&d, ACTIVITY);
+    rig.ask(say("after"), answer("y")).await;
+    assert!(!is_sent(&rig));
+}
+
+#[tokio::test]
+async fn ts26_looking_changes_nothing_while_a_turn_runs_or_when_nothing_ended() {
+    let (mut rig, _) = talked_about(ItemKind::Diagram).await;
+    let before = rig.read();
+    assert_eq!(rig.chat.view().unwrap().grants, before.grants);
+    assert_eq!(rig.read(), before);
+    rig.machine
+        .set("ANTHROPIC_BASE_URL", "https://proxy.example");
+    rig.restart();
+    let turn = rig.chat.store.try_turn().unwrap().unwrap();
+    assert!(!rig.chat.view().unwrap().grants[0].is_live());
+    assert_eq!(rig.read(), before, "the turn owns the grants");
+    drop(turn);
+    rig.chat.view().unwrap();
+    assert!(!rig.read().grants[0].is_live());
+}
+
+#[tokio::test]
+async fn ts26_a_message_first_sent_as_history_stays_with_that_provider() {
+    let mut rig = Rig::new();
+    let flagged = rig.diagram(FLAGGED, ACTIVITY);
+    rig.ask(say("first"), answer("x")).await;
+    // It is stored, and its turn ends before anything is sent.
+    let ready = rig.chat.host.ready().await.unwrap();
+    let caller = CredentialClass::OperatorSession;
+    let accepted = rig.chat.accept(say("UNSENT"), ready, caller).unwrap();
+    std::fs::create_dir_all(&accepted.directory).unwrap();
+    rig.chat.clone().run_turn(accepted).await;
+    let provider_of = |rig: &Rig| {
+        let messages = rig.read().messages;
+        let found = messages.iter().find(|m| m.text == "UNSENT").unwrap();
+        (found.provider.clone(), found.grants_used.clone())
+    };
+    assert_eq!(provider_of(&rig), (String::new(), vec![]));
+
+    // Another turn sends it, under what that turn was allowed.
+    rig.allow(&rig.read().withheld[0]).unwrap();
+    rig.ask(say("to A"), answer("x")).await;
+    assert!(rig.last_prompt().contains("UNSENT"));
+    let grant = rig.read().grants[0].id.clone();
+    let provider = rig.chat.host.provider().unwrap();
+    assert_eq!(provider_of(&rig), (provider, vec![grant]));
+
+    rig.machine
+        .set("ANTHROPIC_BASE_URL", "https://proxy.example");
+    rig.restart();
+    rig.ask(say("to B"), answer("x")).await;
+    assert!(!rig.last_prompt().contains("UNSENT"));
+    rig.machine.env.retain(|(k, _)| k != "ANTHROPIC_BASE_URL");
+    rig.restart();
+    rig.ask(say("to A again"), answer("x")).await;
+    assert!(!rig.last_prompt().contains("UNSENT"), "its grant has ended");
+    assert!(rig.last_prompt().contains("first"));
+    assert!(rig.chat.diagrams.get(&flagged.id).is_ok());
+}
+
+#[tokio::test]
 async fn ts26_a_grant_must_match_what_is_there_now() {
     let rig = Rig::new();
     let flagged = rig.diagram(FLAGGED, ACTIVITY);
