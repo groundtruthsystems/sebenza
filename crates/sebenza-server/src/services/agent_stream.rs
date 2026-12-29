@@ -137,6 +137,10 @@ pub struct ToolPolicy {
     /// disables every built-in tool (the handover chat). `None` (every other
     /// caller) emits nothing, so their argv is unchanged.
     pub builtin: Option<String>,
+    /// claude only: confine the file tools to the working directory, load no
+    /// user, project or local configuration, and save no session (the diagram
+    /// helper). A CLI that does not know these flags refuses to start.
+    pub confined: bool,
 }
 
 /// How a run ended, for callers that await it rather than stream it.
@@ -653,6 +657,11 @@ pub fn claude_args(input: &StartRunInput) -> Vec<String> {
         if let Some(builtin) = &tools.builtin {
             args.push("--tools".into());
             args.push(builtin.clone());
+        }
+        if tools.confined {
+            args.push("--restricted".into());
+            args.push("--safe-mode".into());
+            args.push("--no-session-persistence".into());
         }
         if tools.strict_mcp {
             args.push("--strict-mcp-config".into());

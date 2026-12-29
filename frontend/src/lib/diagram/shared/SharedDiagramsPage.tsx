@@ -21,11 +21,9 @@ export default function SharedDiagramsPage() {
   return (
     <div className="h-dvh flex bg-surface text-primary">
       <NavRail active="diagrams" projectBase={projectBase} />
-      {choice?.place === "remote" ? (
-        <RemoteDiagrams choice={choice} status={status} />
-      ) : (
-        <LocalDiagrams choice={choice} remote={remote} />
-      )}
+      {/* Kept while remote diagrams are shown: its helper holds what was typed and ticked. */}
+      <LocalDiagrams shown={place === "local"} choice={choice} remote={remote} />
+      {choice?.place === "remote" && <RemoteDiagrams choice={choice} status={status} />}
     </div>
   );
 }

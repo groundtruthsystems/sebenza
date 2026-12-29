@@ -1,0 +1,79 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "l1",
+      "shape": "swimlane",
+      "label": "Reception"
+    },
+    {
+      "id": "i1",
+      "shape": "initial",
+      "label": "",
+      "parent": "l1"
+    },
+    {
+      "id": "a1",
+      "shape": "action",
+      "label": "Register visit",
+      "parent": "l1"
+    },
+    {
+      "id": "l2",
+      "shape": "swimlane",
+      "label": "Nurse",
+      "stereotype": "clinical"
+    },
+    {
+      "id": "d1",
+      "shape": "decision",
+      "label": "Urgent?",
+      "parent": "l2"
+    },
+    {
+      "id": "a2",
+      "shape": "action",
+      "label": "Assess",
+      "parent": "l2"
+    },
+    {
+      "id": "f1",
+      "shape": "final",
+      "label": "",
+      "parent": "l2"
+    }
+  ],
+  "connections": [
+    {
+      "source": "i1",
+      "target": "a1",
+      "rel": "control",
+      "label": ""
+    },
+    {
+      "source": "a1",
+      "target": "d1",
+      "rel": "control",
+      "label": ""
+    },
+    {
+      "source": "d1",
+      "target": "a2",
+      "rel": "control",
+      "label": "[yes]"
+    },
+    {
+      "source": "d1",
+      "target": "f1",
+      "rel": "control",
+      "label": "[no]"
+    },
+    {
+      "source": "a2",
+      "target": "f1",
+      "rel": "control",
+      "label": ""
+    }
+  ]
+}

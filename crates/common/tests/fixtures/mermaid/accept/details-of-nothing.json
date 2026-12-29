@@ -1,0 +1,12 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "a1",
+      "shape": "action",
+      "label": "Assess"
+    }
+  ],
+  "connections": []
+}

@@ -1,0 +1,12 @@
+{
+  "kind": "deployment",
+  "direction": "LR",
+  "elements": [
+    {
+      "id": "n1",
+      "shape": "node",
+      "label": "B"
+    }
+  ],
+  "connections": []
+}

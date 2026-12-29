@@ -2,7 +2,14 @@
 // one line naming its code, plus the daemon's detail and schema reasons.
 // Category and location name a sensitive hit; the matched text is never
 // sent, so it is never shown.
-import { LibraryRefused, NoteRefused, RemoteDiagramRefused, SharedDiagramRefused, type NoteRefusal } from "../../api";
+import {
+  DiagramChatRefused,
+  LibraryRefused,
+  NoteRefused,
+  RemoteDiagramRefused,
+  SharedDiagramRefused,
+  type NoteRefusal,
+} from "../../api";
 import { isOperatorRequired, OPERATOR_REQUIRED_MESSAGE } from "../../operator";
 
 /** A failure as the UI shows it. */
@@ -71,6 +78,23 @@ const REMOTE_TEXT: Record<string, string> = {
   diagrams_unavailable: "Something went wrong in Sebenza.",
 };
 
+/** Where a refusal of the diagram helper needs words of its own. The rest say
+ *  enough themselves. */
+const CHAT_TEXT: Record<string, string> = {
+  too_large: "The message is over the 16 KiB limit.",
+  turn_running: "The helper is still answering the last message.",
+  needs_grant: "Something here looks sensitive. Nothing was sent.",
+  stale_grant: "The item or the provider changed. Look at it again before you allow it.",
+  not_pending: "This proposal was already decided, or it expired.",
+  hash_mismatch: "This is not the proposal you were shown. It was read again.",
+  stale_revision: "The diagram changed since the helper read it. Ask again.",
+  approval_required: "Some changes are not ticked yet.",
+  unrequested_target: "You did not pick this diagram. Confirm that it may be changed.",
+  component_changed: "A shared component it uses was changed or deleted. Ask again.",
+  space_full: SHARED_TEXT.space_full,
+  invalid: "The daemon refused it.",
+};
+
 function sensitiveText(refusal: NoteRefusal): string {
   const where = [refusal.category, refusal.location].filter(Boolean).join(", ");
   return `This looks like sensitive content${where ? ` (${where})` : ""}.`;
@@ -99,6 +123,11 @@ export function describeFailure(err: unknown): Failure {
   if (err instanceof LibraryRefused) return reworded(describeRefusal(err.refusal), LIBRARY_TEXT);
   if (err instanceof RemoteDiagramRefused) return reworded(describeRefusal(err.refusal), REMOTE_TEXT);
   if (err instanceof SharedDiagramRefused) return reworded(describeRefusal(err.refusal), SHARED_TEXT);
+  if (err instanceof DiagramChatRefused) {
+    const failure = describeRefusal(err.refusal);
+    const own = failure.code === "sensitive_content" ? failure.text : CHAT_TEXT[failure.code ?? ""];
+    return { ...failure, text: own ?? err.refusal.error };
+  }
   if (isOperatorRequired(err)) return { code: "operator_required", text: OPERATOR_REQUIRED_MESSAGE, reasons: [] };
   return { text: err instanceof Error ? err.message : String(err), reasons: [] };
 }

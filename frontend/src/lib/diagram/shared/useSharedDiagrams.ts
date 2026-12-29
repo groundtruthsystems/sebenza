@@ -55,13 +55,13 @@ function useRead<T>(key: string | null, read: (key: string) => Promise<T>): Read
 
 // Parsed, since an older daemon answers any path with the dashboard's HTML.
 const readList = async (): Promise<SharedDiagrams> => SharedDiagramsSchema.parse(await fetchSharedDiagrams());
-const readOne = async (id: string): Promise<SharedDiagram> => SharedDiagramSchema.parse(await fetchSharedDiagram(id));
+export const readSharedDiagram = async (id: string): Promise<SharedDiagram> => SharedDiagramSchema.parse(await fetchSharedDiagram(id));
 
 /** Every shared diagram, without bodies. */
 export const useSharedDiagrams = () => useRead("all", readList);
 
 /** The chosen diagram, whole. */
-export const useSharedDiagram = (id: string | null) => useRead(id, readOne);
+export const useSharedDiagram = (id: string | null) => useRead(id, readSharedDiagram);
 
 const readStatus = async () => RemoteDiagramStatusSchema.parse(await fetchRemoteDiagramStatus());
 const readRemoteList = async () => RemoteDiagramsSchema.parse(await fetchRemoteDiagrams());

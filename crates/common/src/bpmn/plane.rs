@@ -23,13 +23,13 @@ use roxmltree::{Document, Node};
 
 use super::Rejection;
 
-const MODEL: &str = "http://www.omg.org/spec/BPMN/20100524/MODEL";
-const BPMNDI: &str = "http://www.omg.org/spec/BPMN/20100524/DI";
-const DC: &str = "http://www.omg.org/spec/DD/20100524/DC";
-const DI: &str = "http://www.omg.org/spec/DD/20100524/DI";
+pub(super) const MODEL: &str = "http://www.omg.org/spec/BPMN/20100524/MODEL";
+pub(super) const BPMNDI: &str = "http://www.omg.org/spec/BPMN/20100524/DI";
+pub(super) const DC: &str = "http://www.omg.org/spec/DD/20100524/DC";
+pub(super) const DI: &str = "http://www.omg.org/spec/DD/20100524/DI";
 
 /// Model elements a `BPMNShape` may draw.
-const SHAPE_KINDS: &[&str] = &[
+pub(super) const SHAPE_KINDS: &[&str] = &[
     // events
     "startEvent",
     "endEvent",
@@ -70,7 +70,7 @@ const SHAPE_KINDS: &[&str] = &[
 ];
 
 /// Model elements a `BPMNEdge` may draw.
-const EDGE_KINDS: &[&str] = &[
+pub(super) const EDGE_KINDS: &[&str] = &[
     "sequenceFlow",
     "messageFlow",
     "association",
@@ -112,26 +112,24 @@ const REF_ATTRIBUTES: &[&str] = &[
 const REF_ELEMENTS: &[&str] = &["incoming", "outgoing", "flowNodeRef"];
 
 /// Sub-process kinds whose contents may sit on the plane when expanded.
-const CONTAINER_KINDS: &[&str] = &["subProcess", "adHocSubProcess", "transaction"];
+pub(super) const CONTAINER_KINDS: &[&str] = &["subProcess", "adHocSubProcess", "transaction"];
 
-fn is(node: &Node<'_, '_>, ns: &str, name: &str) -> bool {
+pub(super) fn is(node: &Node<'_, '_>, ns: &str, name: &str) -> bool {
     node.is_element() && node.tag_name().namespace() == Some(ns) && node.tag_name().name() == name
 }
 
-fn model_kind<'a>(node: &Node<'a, '_>) -> Option<&'a str> {
+pub(super) fn model_kind<'a>(node: &Node<'a, '_>) -> Option<&'a str> {
     (node.is_element() && node.tag_name().namespace() == Some(MODEL))
         .then(|| node.tag_name().name())
 }
 
 /// The local part of a QName attribute value (`bpmn:Task_1` → `Task_1`).
-fn local(qname: &str) -> &str {
+pub(super) fn local(qname: &str) -> &str {
     qname.rsplit_once(':').map_or(qname, |(_, l)| l)
 }
 
-/// Checks the plane rules on a document that already passed the XSD.
-pub(super) fn check(doc: &Document<'_>) -> Result<(), Rejection> {
-    let root = doc.root_element();
-
+/// Every element by its id. Ids must be unique and model references resolve.
+fn checked_ids<'a, 'i>(doc: &'a Document<'i>) -> Result<HashMap<&'a str, Node<'a, 'i>>, Rejection> {
     let mut ids: HashMap<&str, Node<'_, '_>> = HashMap::new();
     for node in doc.descendants().filter(Node::is_element) {
         if let Some(id) = node.attribute("id")
@@ -142,8 +140,33 @@ pub(super) fn check(doc: &Document<'_>) -> Result<(), Rejection> {
             )));
         }
     }
-
     dangling_model_refs(doc, &ids)?;
+    Ok(ids)
+}
+
+/// Checks a document without a layout that one can be made for: one process,
+/// without pools or lanes.
+pub(super) fn check_model(doc: &Document<'_>) -> Result<(), Rejection> {
+    checked_ids(doc)?;
+    let root = doc.root_element();
+    let any = |ns, name| doc.descendants().any(|n| is(&n, ns, name));
+    if any(BPMNDI, "BPMNDiagram") {
+        return Err(Rejection::DiUnsupportedPlane(
+            "the diagram already has a layout".to_string(),
+        ));
+    }
+    if any(MODEL, "collaboration") || any(MODEL, "lane") {
+        return Err(Rejection::DiMissing(
+            "a diagram with pools or lanes needs its layout (BPMNDiagram)".to_string(),
+        ));
+    }
+    expected_plane_target(root).map(|_| ())
+}
+
+/// Checks the plane rules on a document that already passed the XSD.
+pub(super) fn check(doc: &Document<'_>) -> Result<(), Rejection> {
+    let root = doc.root_element();
+    let ids = checked_ids(doc)?;
 
     let diagrams: Vec<Node<'_, '_>> = root
         .children()

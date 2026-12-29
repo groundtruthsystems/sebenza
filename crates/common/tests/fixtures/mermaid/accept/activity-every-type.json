@@ -1,0 +1,109 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "l1",
+      "shape": "swimlane",
+      "label": "Nurse",
+      "stereotype": "clinical"
+    },
+    {
+      "id": "i1",
+      "shape": "initial",
+      "label": "",
+      "parent": "l1"
+    },
+    {
+      "id": "a1",
+      "shape": "action",
+      "label": "Assess",
+      "parent": "l1"
+    },
+    {
+      "id": "o1",
+      "shape": "object",
+      "label": "Chart",
+      "parent": "l1"
+    },
+    {
+      "id": "s1",
+      "shape": "send",
+      "label": "Page doctor",
+      "parent": "l1"
+    },
+    {
+      "id": "r1",
+      "shape": "receive",
+      "label": "Reply",
+      "parent": "l1"
+    },
+    {
+      "id": "d1",
+      "shape": "decision",
+      "label": "Urgent?",
+      "parent": "l1"
+    },
+    {
+      "id": "m1",
+      "shape": "merge",
+      "label": "",
+      "parent": "l1"
+    },
+    {
+      "id": "k1",
+      "shape": "fork",
+      "label": "",
+      "parent": "l1"
+    },
+    {
+      "id": "j1",
+      "shape": "join",
+      "label": "",
+      "parent": "l1"
+    },
+    {
+      "id": "f1",
+      "shape": "final",
+      "label": "",
+      "parent": "l1"
+    },
+    {
+      "id": "x1",
+      "shape": "flow-final",
+      "label": "",
+      "parent": "l1"
+    },
+    {
+      "id": "n1",
+      "shape": "note",
+      "label": "Ask twice"
+    }
+  ],
+  "connections": [
+    {
+      "source": "a1",
+      "target": "o1",
+      "rel": "object",
+      "label": "chart"
+    },
+    {
+      "source": "a1",
+      "target": "s1",
+      "rel": "object",
+      "label": ""
+    },
+    {
+      "source": "n1",
+      "target": "a1",
+      "rel": "anchor",
+      "label": ""
+    },
+    {
+      "source": "d1",
+      "target": "m1",
+      "rel": "control",
+      "label": "[yes]"
+    }
+  ]
+}

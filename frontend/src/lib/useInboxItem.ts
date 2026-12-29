@@ -14,6 +14,27 @@ export const AUTOSAVE_MS = 800;
 export const CLOSED_STATUS =
   "This solution was closed as complete; your text was not saved. Reopen it to keep editing.";
 
+/** Calls `onReturn` when the page is looked at again: its tab becomes visible,
+ *  or a Back restores it as it was left. */
+export function useOnReturn(onReturn: () => void) {
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") onReturn();
+    };
+    const onRestored = (e: PageTransitionEvent) => {
+      if (e.persisted) onReturn();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onRestored);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onRestored);
+    };
+  }, [onReturn]);
+}
+
+export const LEFT_UNSAVED_STATUS = "The last change to the item you left was not saved.";
+
 export interface DraftConflict {
   theirs: string;
   theirHash: string;
@@ -48,12 +69,25 @@ export function useDraftEditor({
   /** A save found the item closed: the typing is kept, nothing more is sent. */
   const [closed, setClosed] = useState(false);
   const loadedRef = useRef<DraftLike>({ body: "", bodyHash: "" });
+  const bodyRef = useRef(body);
+  bodyRef.current = body;
   const debouncer = useMemo(() => createDebouncer(AUTOSAVE_MS), []);
+  /** Counts what the editor was given to edit. A save that ends in a later
+   *  one says nothing about the text now shown. */
+  const editing = useRef(0);
 
   useEffect(() => () => debouncer.cancel(), [debouncer]);
 
+  /** Stop editing the item: whatever is still being saved no longer counts. */
+  const leave = useCallback(() => {
+    debouncer.cancel();
+    editing.current++;
+    setConflict(null);
+  }, [debouncer]);
+
   /** Show `d` as loaded: the body and the token its next save checks. */
   const load = useCallback((d: DraftLike) => {
+    editing.current++;
     setClosed(false);
     setBody(d.body);
     loadedRef.current = { body: d.body, bodyHash: d.bodyHash };
@@ -62,7 +96,13 @@ export function useDraftEditor({
   const persist = useCallback(
     async (next: string) => {
       if (!id) return;
+      const started = editing.current;
       const outcome = await saveDraftBody(draftSaveDeps(id), loadedRef.current, next);
+      if (started !== editing.current) {
+        if (outcome.kind === "saved") onSaved();
+        else if (outcome.kind !== "unchanged") setStatus(LEFT_UNSAVED_STATUS);
+        return;
+      }
       switch (outcome.kind) {
         case "saved":
           loadedRef.current = { body: next, bodyHash: outcome.bodyHash };
@@ -86,6 +126,22 @@ export function useDraftEditor({
     },
     [id, onSaved, setStatus],
   );
+
+  /** A save made outside this editor found the item closed. */
+  const markClosed = () => {
+    setClosed(true);
+    setStatus(CLOSED_STATUS);
+  };
+
+  /** The item is open again: make it editable and, with `saveTyped`, save the
+   *  text a refused save left behind. Its hash is still checked, so a body
+   *  that moved meanwhile surfaces as a conflict. */
+  const reopen = (saveTyped: boolean) => {
+    if (!closed) return;
+    setClosed(false);
+    setStatus("");
+    if (saveTyped && bodyRef.current !== loadedRef.current.body) void persist(bodyRef.current);
+  };
 
   const onBodyChange = (next: string) => {
     setBody(next);
@@ -119,8 +175,12 @@ export function useDraftEditor({
     setConflict,
     loadedRef,
     debouncer,
+    editing,
+    leave,
     load,
     persist,
+    markClosed,
+    reopen,
     onBodyChange,
     takeTheirs,
     keepMine,

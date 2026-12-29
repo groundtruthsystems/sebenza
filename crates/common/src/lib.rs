@@ -8,6 +8,8 @@
 pub mod adapters;
 pub mod bpmn;
 pub mod config;
+pub mod diagram_change;
 pub mod domain;
+pub mod mermaid;
 pub mod services;
 pub mod util;

@@ -829,6 +829,19 @@ fn keep_role_settings(old: Option<&serde_yaml::Value>, new: &mut serde_yaml::Val
     }
 }
 
+/// Keep the file's `diagrams:` block when the block being saved has none: the
+/// dashboard's form does not show it.
+fn keep_diagrams(old: Option<&serde_yaml::Value>, new: &mut serde_yaml::Value) {
+    let Some(diagrams) = old.and_then(|o| o.get("diagrams")) else {
+        return;
+    };
+    if let Some(new) = new.as_mapping_mut()
+        && !new.contains_key("diagrams")
+    {
+        new.insert("diagrams".into(), diagrams.clone());
+    }
+}
+
 pub fn save_factory_config_to(
     path: &Path,
     config: &crate::domain::factory::FactoryConfig,
@@ -859,6 +872,7 @@ pub fn save_factory_config_to(
     let mut value =
         serde_yaml::to_value(config).map_err(|e| FactoryConfigError::Invalid(e.to_string()))?;
     keep_role_settings(map.get("factory"), &mut value);
+    keep_diagrams(map.get("factory"), &mut value);
     map.insert("factory".into(), value);
     let text =
         serde_yaml::to_string(&doc).map_err(|e| FactoryConfigError::Invalid(e.to_string()))?;
@@ -1270,6 +1284,32 @@ mod factory_config_tests {
             (budget.context_window, budget.max_output),
             (200_000, 32_000)
         );
+    }
+
+    // TS-33: the dashboard's form does not show the diagram helper, so a save
+    // without it keeps the block, and one that names it replaces it.
+    #[test]
+    fn ts33_save_keeps_the_diagrams_block() {
+        let path = temp("diagrams");
+        fs::write(
+            &path,
+            "factory:\n  diagrams:\n    helper: { model: opus, timeout_secs: 60 }\n",
+        )
+        .unwrap();
+        let mut cfg = FactoryConfig::default();
+        cfg.solution.reviewer = Some(AgentProfile::new("codex", None));
+        save_factory_config_to(&path, &cfg).unwrap();
+        let mut kept = load_factory_config_from(&path).unwrap();
+        assert_eq!(kept.solution, cfg.solution);
+        let helper = kept.diagram_helper();
+        assert_eq!(
+            (helper.model.as_deref(), helper.timeout_secs),
+            (Some("opus"), 60)
+        );
+        kept.diagrams = Some(Default::default());
+        save_factory_config_to(&path, &kept).unwrap();
+        let replaced = load_factory_config_from(&path).unwrap();
+        assert_eq!(replaced.diagram_helper().timeout_secs, 180);
     }
 
     #[test]

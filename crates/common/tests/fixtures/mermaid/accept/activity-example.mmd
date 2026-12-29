@@ -1,0 +1,17 @@
+flowchart TB
+  %% sebenza:kind activity
+  %% sebenza:format 1
+  subgraph l1 ["«swimlane» Reception"]
+    i1(("«initial»"))
+    a1("«action» Register visit")
+  end
+  subgraph l2 ["«swimlane, clinical» Nurse"]
+    d1{"Urgent?"}
+    a2("«action» Assess")
+    f1(("«final»"))
+  end
+  i1 --> a1
+  a1 --> d1
+  d1 -->|"[yes]"| a2
+  d1 -->|"[no]"| f1
+  a2 --> f1

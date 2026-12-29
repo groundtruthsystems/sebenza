@@ -689,6 +689,50 @@ pub fn routes() -> Vec<Route> {
             Open,
             crate::remote_diagram_routes::force_unlock.layer(note_body_limit()),
         ),
+        r(
+            GET,
+            "/api/diagram-chat",
+            Open,
+            crate::diagram_chat_routes::get_conversation,
+        ),
+        r(
+            DELETE,
+            "/api/diagram-chat",
+            Open,
+            crate::diagram_chat_routes::clear_chat,
+        ),
+        r(
+            POST,
+            "/api/diagram-chat/messages",
+            Open,
+            crate::diagram_chat_routes::send_message
+                .layer(crate::diagram_chat_routes::body_limit()),
+        ),
+        r(
+            POST,
+            "/api/diagram-chat/grants",
+            Open,
+            crate::diagram_chat_routes::allow_item.layer(crate::diagram_chat_routes::body_limit()),
+        ),
+        r(
+            DELETE,
+            "/api/diagram-chat/grants/{id}",
+            Open,
+            crate::diagram_chat_routes::revoke_grant,
+        ),
+        r(
+            POST,
+            "/api/diagram-chat/proposals/{id}/apply",
+            Open,
+            crate::diagram_chat_routes::apply_proposal
+                .layer(crate::diagram_chat_routes::body_limit()),
+        ),
+        r(
+            POST,
+            "/api/diagram-chat/proposals/{id}/ignore",
+            Open,
+            crate::diagram_chat_routes::ignore_proposal,
+        ),
         r(GET, "/{prefix}/api/config", Open, get_config),
         r(GET, "/{prefix}/api/branches", Open, get_branches),
         r(GET, "/{prefix}/api/base-branches", Open, get_base_branches),

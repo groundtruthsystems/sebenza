@@ -1,0 +1,35 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "a1",
+      "shape": "action",
+      "label": "A"
+    },
+    {
+      "id": "a2",
+      "shape": "action",
+      "label": "B"
+    },
+    {
+      "id": "a3",
+      "shape": "action",
+      "label": "C"
+    }
+  ],
+  "connections": [
+    {
+      "source": "a1",
+      "target": "a2",
+      "rel": "control",
+      "label": ""
+    },
+    {
+      "source": "a2",
+      "target": "a3",
+      "rel": "control",
+      "label": "go"
+    }
+  ]
+}

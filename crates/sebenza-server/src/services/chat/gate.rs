@@ -94,6 +94,7 @@ pub fn chat_run_input(run: ChatRun) -> StartRunInput {
             settings: Some(serde_json::json!({ "disableAllHooks": true }).to_string()),
             max_turns: None,
             builtin: Some(String::new()),
+            confined: false,
         }),
         isolated: true,
         timeout: Some(run.timeout),

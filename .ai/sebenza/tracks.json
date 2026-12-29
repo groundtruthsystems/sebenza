@@ -96,7 +96,7 @@
       },
       "request": {
         "request_id": "01MB1HK605PPBMRQ7ECKD3KKSC",
-        "status": "open",
+        "status": "resolved",
         "raised_at": "2026-12-29T18:39:24Z"
       },
       "spec_path": "./tracks/remote_diagram_storage_20261228/spec.md",

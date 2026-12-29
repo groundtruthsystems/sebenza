@@ -126,6 +126,7 @@ pub fn settings_key(role: super::Role) -> &'static str {
         Role::SystemAnalyst | Role::SolutionsArchitect => "solution.designer",
         Role::SolutionReviewer => "solution.reviewer",
         Role::ProjectReviewer => "project.reviewer",
+        Role::DiagramHelper => "diagrams.helper",
     }
 }
 

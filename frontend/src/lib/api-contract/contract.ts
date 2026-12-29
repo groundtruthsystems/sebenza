@@ -95,6 +95,14 @@ import {
   DiagramLibrarySchema,
   LibraryComponentSchema,
   LibraryRefusalSchema,
+  AppliedProposalSchema,
+  ApplyProposalRequestSchema,
+  ChatGrantSchema,
+  DiagramChatRefusalSchema,
+  DiagramChatSchema,
+  DiagramProposalSchema,
+  GrantRequestSchema,
+  SendChatMessageRequestSchema,
   SharedDiagramRefusalSchema,
   SharedDiagramSchema,
   SharedDiagramsSchema,
@@ -218,6 +226,13 @@ export const apiPaths = {
   lockRemoteDiagram: "/api/remote-diagrams/:id/lock",
   releaseRemoteDiagram: "/api/remote-diagrams/:id/lock",
   forceUnlockRemoteDiagram: "/api/remote-diagrams/:id/force-unlock",
+  fetchDiagramChat: "/api/diagram-chat",
+  clearDiagramChat: "/api/diagram-chat",
+  sendDiagramChatMessage: "/api/diagram-chat/messages",
+  allowDiagramChatItem: "/api/diagram-chat/grants",
+  revokeDiagramChatGrant: "/api/diagram-chat/grants/:id",
+  applyDiagramProposal: "/api/diagram-chat/proposals/:id/apply",
+  ignoreDiagramProposal: "/api/diagram-chat/proposals/:id/ignore",
   fetchInboxNoteVersions: "/api/inbox/:id/notes/:nid/versions",
   fetchInboxNoteVersion: "/api/inbox/:id/notes/:nid/versions/:n",
   fetchInboxDeletedNotes: "/api/inbox/:id/deleted-notes",
@@ -312,6 +327,17 @@ const remoteDiagramErrors = {
   502: RemoteDiagramRefusalSchema,
   503: RemoteDiagramRefusalSchema,
   504: RemoteDiagramRefusalSchema,
+};
+
+const diagramChatErrors = {
+  400: DiagramChatRefusalSchema,
+  401: DiagramChatRefusalSchema,
+  403: DiagramChatRefusalSchema,
+  404: DiagramChatRefusalSchema,
+  409: DiagramChatRefusalSchema,
+  413: DiagramChatRefusalSchema,
+  422: DiagramChatRefusalSchema,
+  500: DiagramChatRefusalSchema,
 };
 
 export const apiContract = c.router(
@@ -716,7 +742,7 @@ export const apiContract = c.router(
       path: apiPaths.fetchInboxDrafts,
       query: z.object({
         search: z.string().optional(),
-        includeDropped: z.boolean().optional(),
+        includeCompleted: z.boolean().optional(),
       }),
       responses: { 200: InboxDraftListSchema, 500: ErrorResponseSchema },
     },
@@ -1072,6 +1098,47 @@ export const apiContract = c.router(
       path: apiPaths.forceUnlockRemoteDiagram,
       body: ForceUnlockRequestSchema,
       responses: { ...remoteDiagramErrors, 200: ForceUnlockedSchema },
+    },
+    fetchDiagramChat: {
+      method: "GET",
+      path: apiPaths.fetchDiagramChat,
+      responses: { ...diagramChatErrors, 200: DiagramChatSchema },
+    },
+    clearDiagramChat: {
+      method: "DELETE",
+      path: apiPaths.clearDiagramChat,
+      body: z.object({}).optional(),
+      responses: { ...diagramChatErrors, 204: z.unknown() },
+    },
+    sendDiagramChatMessage: {
+      method: "POST",
+      path: apiPaths.sendDiagramChatMessage,
+      body: SendChatMessageRequestSchema,
+      responses: { ...diagramChatErrors, 202: z.object({ messageId: z.string() }) },
+    },
+    allowDiagramChatItem: {
+      method: "POST",
+      path: apiPaths.allowDiagramChatItem,
+      body: GrantRequestSchema,
+      responses: { ...diagramChatErrors, 201: ChatGrantSchema },
+    },
+    revokeDiagramChatGrant: {
+      method: "DELETE",
+      path: apiPaths.revokeDiagramChatGrant,
+      body: z.object({}).optional(),
+      responses: { ...diagramChatErrors, 204: z.unknown() },
+    },
+    applyDiagramProposal: {
+      method: "POST",
+      path: apiPaths.applyDiagramProposal,
+      body: ApplyProposalRequestSchema,
+      responses: { ...diagramChatErrors, 200: AppliedProposalSchema },
+    },
+    ignoreDiagramProposal: {
+      method: "POST",
+      path: apiPaths.ignoreDiagramProposal,
+      body: z.object({}).optional(),
+      responses: { ...diagramChatErrors, 200: DiagramProposalSchema },
     },
     fetchInboxNoteVersions: {
       method: "GET",

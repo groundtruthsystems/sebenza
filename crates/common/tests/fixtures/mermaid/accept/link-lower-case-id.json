@@ -1,0 +1,16 @@
+{
+  "kind": "activity",
+  "direction": "TB",
+  "elements": [
+    {
+      "id": "a1",
+      "shape": "action",
+      "label": "Assess",
+      "component": {
+        "id": "01arz3ndektsv4rrffq69g5fav",
+        "valuesRevision": "0123456789abcdef0123456789abcdef01234567"
+      }
+    }
+  ],
+  "connections": []
+}

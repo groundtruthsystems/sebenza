@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Definitions_1" targetNamespace="http://sebenza.local/bpmn">
+  <bpmn:process id="Process_1" isExecutable="false">
+    <bpmn:startEvent id="Start_1" name="Claim arrives" />
+    <bpmn:subProcess id="Sub_1" name="Review">
+      <bpmn:startEvent id="Sub_Start" name="Begin" />
+      <bpmn:task id="Sub_Task" name="Check" />
+      <bpmn:endEvent id="Sub_End" name="End" />
+      <bpmn:sequenceFlow id="SF1" sourceRef="Sub_Start" targetRef="Sub_Task" />
+      <bpmn:sequenceFlow id="SF2" sourceRef="Sub_Task" targetRef="Sub_End" />
+    </bpmn:subProcess>
+    <bpmn:endEvent id="End_1" name="Done" />
+    <bpmn:sequenceFlow id="F1" sourceRef="Start_1" targetRef="Sub_1" />
+    <bpmn:sequenceFlow id="F2" sourceRef="Sub_1" targetRef="End_1" />
+  </bpmn:process>
+</bpmn:definitions>

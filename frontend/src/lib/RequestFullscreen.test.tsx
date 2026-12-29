@@ -6,7 +6,7 @@
 //   text reaches markdown or any innerHTML write.
 // - TS-44: the bpmn.io watermark is shown, unaltered, full screen too.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import RequestFullscreen from "./RequestFullscreen";
 import { fetchInboxDraft, type InboxNote } from "./api";
 import { renderDraftMarkdown } from "./inboxMarkdown";
@@ -138,5 +138,62 @@ describe("RequestFullscreen watermark (TS-44)", () => {
     expect(style).not.toMatch(/display:\s*none|visibility:\s*hidden|opacity:\s*0(\.0*)?(;|$)/);
     expect(mark!.hidden).toBe(false);
     expect(mark!.closest("[hidden], [aria-hidden='true']")).toBeNull();
+  });
+});
+
+// TS-13 (inbox_completed_filter_20261225)
+describe("RequestFullscreen of a closed solution", () => {
+  const show = async (extra: object, doc: string | null = null) => {
+    const request = { id: "01D", title: "Request", body: "Brief text", raw: null, notes: [], ...extra };
+    vi.mocked(fetchInboxDraft).mockResolvedValue(request as never);
+    render(<RequestFullscreen item="01D" doc={doc} onClose={vi.fn()} />);
+    await screen.findByRole("heading", { name: "Brief" });
+    return screen.queryByRole("note", { name: "Closed solution" });
+  };
+  const closedAt = "2026-12-20T10:00:00Z";
+
+  it.each([
+    ["the request", {}, null],
+    ["one document", {}, "brief"],
+    ["an item that does not parse", { raw: { text: "broken", error: "bad yaml" } }, null],
+  ])("says so for %s", async (_, extra, doc) => {
+    expect(await show({ ...extra, closedAt }, doc)).toHaveTextContent(/closed as complete/i);
+  });
+
+  it("says nothing while it is open", async () => {
+    expect(await show({})).toBeNull();
+  });
+
+  // TS-12
+  const comeBack = {
+    visibilitychange: () => document.dispatchEvent(new Event("visibilitychange")),
+    pageshow: () => window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })),
+  };
+  const request = (extra: object) =>
+    ({ id: "01D", title: "Request", body: "Brief text", raw: null, notes: [], ...extra }) as never;
+  const note = () => screen.queryByRole("note", { name: "Closed solution" });
+
+  it.each(["visibilitychange", "pageshow"] as const)("follows a close and a reopen elsewhere on %s", async (event) => {
+    await show({});
+    vi.mocked(fetchInboxDraft).mockResolvedValue(request({ closedAt }));
+    act(() => void comeBack[event]());
+    await waitFor(() => expect(note()).toBeInTheDocument());
+    vi.mocked(fetchInboxDraft).mockResolvedValue(request({}));
+    act(() => void comeBack[event]());
+    await waitFor(() => expect(note()).toBeNull());
+  });
+
+  it("keeps what it shows when a refresh fails or comes back late", async () => {
+    await show({});
+    const replies: ((d: never) => void)[] = [];
+    vi.mocked(fetchInboxDraft).mockImplementation(() => new Promise((resolve) => replies.push(resolve as never)));
+    act(() => void comeBack.visibilitychange());
+    act(() => void comeBack.visibilitychange());
+    await act(async () => replies[1](request({ closedAt })));
+    await act(async () => replies[0](request({})));
+    expect(note()).toBeInTheDocument();
+    vi.mocked(fetchInboxDraft).mockRejectedValue(new Error("offline"));
+    await act(async () => void comeBack.visibilitychange());
+    expect(note()).toBeInTheDocument();
   });
 });

@@ -23,6 +23,12 @@ import type {
   RemoteDiagramsSchema,
   RemoteDiagramStatusSchema,
   RemoteDiagramSummarySchema,
+  ApplyProposalRequestSchema,
+  ChatGrantSchema,
+  DiagramChatRefusalSchema,
+  DiagramChatSchema,
+  DiagramProposalSchema,
+  SendChatMessageRequestSchema,
   SharedDiagramRefusalSchema,
   SharedDiagramSchema,
   SharedDiagramsSchema,
@@ -602,7 +608,8 @@ async function fetchControlToken(): Promise<void> {
 
 export async function fetchInboxDrafts(params?: {
   search?: string;
-  includeDropped?: boolean;
+  /** Also list closed solutions and dropped items. */
+  includeCompleted?: boolean;
 }) {
   return hubApi.fetchInboxDrafts({ query: params ?? {} });
 }
@@ -1234,6 +1241,66 @@ export async function forceUnlockRemoteDiagram(id: string, shown: ShownRemoteLoc
   await remoteWrite((extraHeaders) =>
     rawHubApi.forceUnlockRemoteDiagram({ params: { id }, body: shown, extraHeaders }),
   );
+}
+
+// --- Diagram helper chat --------------------------------------------------
+
+export type DiagramChat = z.infer<typeof DiagramChatSchema>;
+export type DiagramProposal = z.infer<typeof DiagramProposalSchema>;
+export type ChatGrant = z.infer<typeof ChatGrantSchema>;
+export type WithheldItem = DiagramChat["withheld"][number];
+export type ChatMessageInput = z.infer<typeof SendChatMessageRequestSchema>;
+export type ApplyInput = z.infer<typeof ApplyProposalRequestSchema>;
+export type DiagramChatRefusal = z.infer<typeof DiagramChatRefusalSchema>;
+
+/** A chat call the daemon refused; `refusal.code` names the reason. */
+export class DiagramChatRefused extends Error {
+  constructor(
+    readonly status: number,
+    readonly refusal: DiagramChatRefusal,
+  ) {
+    super(refusal.error);
+    this.name = "DiagramChatRefused";
+  }
+}
+
+/** Every chat call is the operator's, reads included. */
+function chatCall<T>(send: OperatorSend): Promise<T> {
+  return operatorWrite(send, (status, refusal) => new DiagramChatRefused(status, refusal));
+}
+
+export async function fetchDiagramChat(): Promise<DiagramChat> {
+  return chatCall((extraHeaders) => rawHubApi.fetchDiagramChat({ extraHeaders }));
+}
+
+export async function sendDiagramChatMessage(input: ChatMessageInput): Promise<{ messageId: string }> {
+  return chatCall((extraHeaders) => rawHubApi.sendDiagramChatMessage({ body: input, extraHeaders }));
+}
+
+/** Delete the messages, proposals and permissions. */
+export async function clearDiagramChat(): Promise<void> {
+  await chatCall((extraHeaders) => rawHubApi.clearDiagramChat({ body: {}, extraHeaders }));
+}
+
+/** Let one item go to one provider, as it is now. */
+export async function allowDiagramChatItem({ kind, id, revision, provider }: WithheldItem): Promise<ChatGrant> {
+  const body = { kind, ...(id === null ? {} : { id }), revision, provider };
+  return chatCall((extraHeaders) => rawHubApi.allowDiagramChatItem({ body, extraHeaders }));
+}
+
+export async function revokeDiagramChatGrant(id: string): Promise<void> {
+  await chatCall((extraHeaders) => rawHubApi.revokeDiagramChatGrant({ params: { id }, body: {}, extraHeaders }));
+}
+
+export async function applyDiagramProposal(
+  id: string,
+  input: ApplyInput,
+): Promise<{ diagramId: string; revision: string }> {
+  return chatCall((extraHeaders) => rawHubApi.applyDiagramProposal({ params: { id }, body: input, extraHeaders }));
+}
+
+export async function ignoreDiagramProposal(id: string): Promise<DiagramProposal> {
+  return chatCall((extraHeaders) => rawHubApi.ignoreDiagramProposal({ params: { id }, body: {}, extraHeaders }));
 }
 
 /** Dismiss an open, proposed or delivery_failed request (operator only). */

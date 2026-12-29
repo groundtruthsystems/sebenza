@@ -98,6 +98,7 @@ Files added under `skills/` after the move:
 ```text
 MIGRATION.md
 agents/comprehension-reviewer.md
+agents/diagram-helper.md
 agents/project-reviewer.md
 agents/solution-coordinator.md
 agents/solution-reviewer.md

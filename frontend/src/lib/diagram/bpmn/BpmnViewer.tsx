@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import Viewer from "bpmn-js/lib/Viewer";
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
+import { bpmnLoadsRemote } from "../remoteContent";
 import { CANVAS_CLASS, FULLSCREEN_CLASS, FullscreenToggle, refit, useCanvasFullscreen } from "./canvasFullscreen";
 
 /** Props of the read-only BPMN viewer. */
@@ -18,6 +19,16 @@ export interface BpmnViewerProps {
   label: string;
   /** Offer a control that shows the canvas full screen. */
   expandable?: boolean;
+  /** Told whether `xml` could be drawn. */
+  ondrawn?: (xml: string, isDrawn: boolean) => void;
+}
+
+const REMOTE = "it could load content from another site.";
+
+/** Draw `xml`, unless drawing it could make the browser load something. */
+async function draw(viewer: Viewer, xml: string): Promise<void> {
+  if (bpmnLoadsRemote(xml)) throw new Error(REMOTE);
+  await viewer.importXML(xml);
 }
 
 /** Fit the diagram to the canvas, when the canvas has a size to fit to. */
@@ -26,7 +37,9 @@ function fit(viewer: Viewer, container: HTMLElement): void {
   viewer.get<{ zoom(level: string): void }>("canvas").zoom("fit-viewport");
 }
 
-export default function BpmnViewer({ xml, label, expandable = false }: BpmnViewerProps) {
+export default function BpmnViewer({ xml, label, expandable = false, ondrawn }: BpmnViewerProps) {
+  const told = useRef(ondrawn);
+  told.current = ondrawn;
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const [error, setError] = useState("");
@@ -49,12 +62,17 @@ export default function BpmnViewer({ xml, label, expandable = false }: BpmnViewe
     if (!v || !container) return;
     let live = true;
     setError("");
-    v.importXML(xml)
-      .then(() => live && fit(v, container))
+    draw(v, xml)
+      .then(() => {
+        if (!live) return;
+        fit(v, container);
+        told.current?.(xml, true);
+      })
       .catch((err: unknown) => {
         if (!live) return;
         v.clear();
         setError(err instanceof Error ? err.message : String(err));
+        told.current?.(xml, false);
       });
     return () => {
       live = false;

@@ -1078,7 +1078,7 @@
           "status": "done",
           "request": {
             "request_id": "01MB1HK6A7BG5R8P0EZGEKAW1T",
-            "status": "open",
+            "status": "resolved",
             "raised_at": "2026-12-29T18:39:24Z"
           },
           "commit_sha": "ea9aecb"

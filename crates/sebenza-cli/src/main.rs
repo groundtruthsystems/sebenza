@@ -56,8 +56,8 @@ Usage:
   sebenza-cli restore      Re-open all worktree sessions that were open before
   sebenza-cli inbox        Draft notes, triage worktree requests, convert to worktrees
   sebenza-cli diagram-library  List, show, save or delete reusable diagram components
-  sebenza-cli diagrams     List, show, save, delete or import shared diagrams, local
-                           or remote
+  sebenza-cli diagrams     Manage shared diagrams, local or remote, or chat with
+                           the helper for local ones
   sebenza-cli login        Sign in as the operator (confirm the code in the dashboard)
   sebenza-cli project      List, add, or remove projects served by the dashboard
   sebenza-cli track        Complete a track (enqueues its review); approve its plan (operator)

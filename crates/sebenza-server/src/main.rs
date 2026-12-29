@@ -7,6 +7,9 @@ mod closure_e2e_tests;
 mod e2e_tests;
 mod inbox_routes;
 mod inbox_runner;
+#[cfg(test)]
+mod diagram_chat_e2e_tests;
+mod diagram_chat_routes;
 mod diagram_routes;
 #[cfg(test)]
 mod diagram_space_e2e_tests;
@@ -273,7 +276,7 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
     }
     let reviews = Arc::new(services::project_review::ProjectReviewService::new(
         inbox.clone(),
-        roles,
+        roles.clone(),
         factory.clone(),
         std::env::temp_dir().join(format!("sebenza-review-snapshots-{}", std::process::id())),
     ));
@@ -282,6 +285,19 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
         manager.clone(),
         terminal.clone(),
     )));
+    let library = Arc::new(common::services::diagram_library::DiagramLibraryService::default());
+    let diagrams = Arc::new(common::services::diagram_space::DiagramSpaceService::default());
+    let diagram_chat =
+        services::diagram_chat::DiagramChatService::new(services::diagram_chat::ChatParts {
+            dir: services::diagram_chat::store::default_dir(),
+            temp_root: std::env::temp_dir(),
+            diagrams: diagrams.clone(),
+            library: library.clone(),
+            roles,
+            factory: factory.clone(),
+            host: services::diagram_chat::provider::HelperHost::from_process(),
+            audit: Arc::new(services::diagram_chat::audit::TracingChatAudit),
+        });
     let state = AppState {
         manager,
         terminal,
@@ -295,8 +311,9 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
         solution,
         reviews,
         chat_gate: chat_gate.clone(),
-        library: Arc::new(common::services::diagram_library::DiagramLibraryService::default()),
-        diagrams: Arc::new(common::services::diagram_space::DiagramSpaceService::default()),
+        library,
+        diagrams,
+        diagram_chat: Arc::new(diagram_chat),
         completion: Arc::new(services::track_completion::TrackCompletionService::new(
             common::adapters::review_log::default_review_root(),
         )),

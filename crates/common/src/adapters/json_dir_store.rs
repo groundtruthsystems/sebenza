@@ -11,7 +11,7 @@
 //!   nothing outside the folder is read or written.
 
 use crate::util::id::{is_ulid, random_ulid};
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -160,7 +160,7 @@ impl JsonDirStore {
         change: impl FnOnce(&LockedDir<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
         self.ensure_folder()?;
-        let lock = self.open_lock()?;
+        let lock = self.open_lock(LOCK_FILE)?;
         lock.lock()?;
         self.remove_leftovers()?;
         change(&LockedDir { store: self })
@@ -194,10 +194,24 @@ impl JsonDirStore {
         fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700))
     }
 
-    /// The lock file, created when missing. `create_new` never follows a
+    /// Hold the lock file `name` until the returned lock is dropped, or
+    /// `None` while anyone else holds it. For work too long for [`locked`].
+    ///
+    /// [`locked`]: Self::locked
+    pub fn try_hold(&self, name: &str) -> io::Result<Option<HeldLock>> {
+        self.ensure_folder()?;
+        let file = self.open_lock(name)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(HeldLock(file))),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e),
+        }
+    }
+
+    /// A lock file, created when missing. `create_new` never follows a
     /// symlink, so a planted one is found by the check instead.
-    fn open_lock(&self) -> io::Result<File> {
-        let path = self.dir.join(LOCK_FILE);
+    fn open_lock(&self, name: &str) -> io::Result<File> {
+        let path = self.dir.join(name);
         match private_file().open(&path) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {
                 open_regular(&path, OpenOptions::new().write(true))
@@ -216,6 +230,19 @@ impl JsonDirStore {
             }
         }
         Ok(())
+    }
+}
+
+/// A lock held for longer than one change. Dropping it unlocks at once:
+/// closing the file alone would not while a child process that is just being
+/// started still shares it.
+#[derive(Debug)]
+pub struct HeldLock(File);
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        // Closing the file is the fallback.
+        let _ = self.0.unlock();
     }
 }
 
@@ -275,17 +302,29 @@ fn private_file() -> OpenOptions {
     options
 }
 
-/// Open an existing regular file, refusing a symlink. The opened file is
-/// compared with the checked one, in case the path changed in between.
+/// How often a file may be replaced while it is being opened. A save replaces
+/// it whole, so a read at that moment only has to start again.
+const OPEN_ATTEMPTS: usize = 20;
+
+/// Open an existing regular file, refusing a symlink.
 fn open_regular(path: &Path, options: &OpenOptions) -> io::Result<File> {
+    for _ in 0..OPEN_ATTEMPTS {
+        if let Some(file) = open_checked(path, options)? {
+            return Ok(file);
+        }
+    }
+    Err(refused("changed while it was opened"))
+}
+
+/// Open a regular file and compare it with the one that was checked, or
+/// `None` when the path changed in between.
+fn open_checked(path: &Path, options: &OpenOptions) -> io::Result<Option<File>> {
     let checked = fs::symlink_metadata(path)?;
     if !checked.is_file() {
         return Err(refused("is not a regular file"));
     }
     let file = options.open(path)?;
     let opened = file.metadata()?;
-    match (opened.dev(), opened.ino()) == (checked.dev(), checked.ino()) {
-        true => Ok(file),
-        false => Err(refused("changed while it was opened")),
-    }
+    let is_same = (opened.dev(), opened.ino()) == (checked.dev(), checked.ino());
+    Ok(is_same.then_some(file))
 }

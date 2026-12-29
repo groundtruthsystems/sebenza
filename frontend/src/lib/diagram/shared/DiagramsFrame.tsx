@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import Btn from "../../Btn";
 import PhiNotice from "../../PhiNotice";
 import type { SharedDiagram, SharedDiagrams } from "../../api";
@@ -24,6 +24,9 @@ export default function DiagramsFrame({
   canCreate = true,
   onedit,
   finder,
+  actions,
+  area,
+  contained = false,
   children,
 }: {
   choice: PlaceChoice | null;
@@ -32,10 +35,17 @@ export default function DiagramsFrame({
   canCreate?: boolean;
   onedit: (editing: Editing) => void;
   finder: ReactNode;
+  /** More buttons for the header. */
+  actions?: ReactNode;
+  area?: Ref<HTMLElement>;
+  /** Keep a full-screen editor inside this part of the page. */
+  contained?: boolean;
   children: ReactNode;
 }) {
+  // An editor reads its diagram once, when it starts.
+  const editorKey = editing?.diagram && `${editing.diagram.id} ${editing.diagram.revision}`;
   return (
-    <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+    <main ref={area} className={`flex-1 min-w-0 flex flex-col overflow-hidden ${contained ? "[contain:layout]" : ""}`}>
       <header className="flex items-center gap-3 px-4 py-2 border-b border-edge bg-topbar">
         <h1 className="m-0 text-sm font-semibold">Diagrams</h1>
         {choice && <PlaceSwitch {...choice} disabled={editing !== null} />}
@@ -43,11 +53,12 @@ export default function DiagramsFrame({
         <Btn small variant="cta" disabled={editing !== null || !canCreate} onClick={() => onedit({ type: "uml" })}>
           New diagram
         </Btn>
+        {actions}
       </header>
       <PhiNotice className="px-4 py-1 border-b border-edge bg-sidebar" />
       {editing?.type === "diagram" ? (
         <div className="flex-1 min-h-0 overflow-y-auto">
-          <LazySharedBpmnEditor {...target} />
+          <LazySharedBpmnEditor key={editorKey} {...target} />
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex">
@@ -57,7 +68,9 @@ export default function DiagramsFrame({
           </section>
         </div>
       )}
-      {editing?.type === "uml" && <LazySharedUmlEditor {...target} onbpmn={() => onedit({ type: "diagram" })} />}
+      {editing?.type === "uml" && (
+        <LazySharedUmlEditor key={editorKey} {...target} onbpmn={() => onedit({ type: "diagram" })} />
+      )}
     </main>
   );
 }

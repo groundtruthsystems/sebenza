@@ -318,9 +318,10 @@ describe("library updates", () => {
   });
 
   it.each([[true, "update"], [false, undefined]])("TS-33 and TS-69 full screen, open %s", async (isOpen, expected) => {
-    const answer = { id: "01D", title: "T", body: "", raw: null, notes: [uml(LINKED)], listHash: "l", bodyHash: "b" };
+    const closedAt = isOpen ? {} : { closedAt: "2026-12-20T10:00:00Z" };
+    const answer = { id: "01D", title: "T", body: "", raw: null, notes: [uml(LINKED)], listHash: "l", bodyHash: "b", ...closedAt };
     const calls = fakeDaemon((c) => ({ status: 200, body: c.url.includes("diagram-library") ? { entries: [changed], unreadable: [] } : answer }));
-    render(<RequestFullscreen item="01D" doc={null} onClose={vi.fn()} open={isOpen} />);
+    render(<RequestFullscreen item="01D" doc={null} onClose={vi.fn()} />);
     const fig = await viewer();
     await waitFor(() => expect(element(fig, "l1")).not.toBeNull());
     if (expected) await waitFor(() => expect(mark(fig)).toBe(expected));

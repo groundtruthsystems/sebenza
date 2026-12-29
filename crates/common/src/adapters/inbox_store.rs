@@ -1373,6 +1373,12 @@ impl InboxStore {
 
     /// Every parseable event, in append order. A torn or foreign line is skipped.
     pub fn read_events(&self, id: &str) -> Result<Vec<InboxEvent>, InboxStoreError> {
+        Ok(self.read_event_lines(id)?.into_iter().flatten().collect())
+    }
+
+    /// Every event line of the log in order, `None` for one that cannot be
+    /// read.
+    pub fn read_event_lines(&self, id: &str) -> Result<Vec<Option<InboxEvent>>, InboxStoreError> {
         let path = self.sidecar(id, "events.jsonl")?;
         let text = match fs::read_to_string(&path) {
             Ok(t) => t,
@@ -1384,7 +1390,7 @@ impl InboxStore {
             .filter(|l| !l.trim().is_empty())
             // History lines are not events any fold reads (TS-38).
             .filter(|l| !note_history::is_version_line(l.as_bytes()))
-            .filter_map(|l| {
+            .map(|l| {
                 #[cfg(test)]
                 FULL_EVENT_PARSES.with(|c| c.set(c.get() + 1));
                 serde_json::from_str::<InboxEvent>(l).ok()

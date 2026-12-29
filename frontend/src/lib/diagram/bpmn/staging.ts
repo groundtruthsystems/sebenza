@@ -19,7 +19,28 @@ interface ModdleElement {
   outgoing?: ModdleElement[];
 }
 
+interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface PlaneElement extends ModdleElement {
+  bpmnElement?: ModdleElement;
+  bounds?: Bounds;
+  isExpanded?: boolean;
+  waypoint?: { x: number; y: number }[];
+}
+
+/** Where auto-layout put each element, as the daemon takes it. */
+export interface Positions {
+  shapes: ({ elementId: string; expanded?: boolean } & Bounds)[];
+  edges: { elementId: string; points: { x: number; y: number }[] }[];
+}
+
 interface Moddle {
+  create(type: string, fields: object): ModdleElement;
   fromXML(xml: string): Promise<{ rootElement: ModdleElement }>;
   toXML(element: ModdleElement, options?: { format?: boolean }): Promise<{ xml: string }>;
 }
@@ -66,6 +87,14 @@ function layoutTarget(definitions: ModdleElement): ModdleElement {
 const addOnce = (list: ModdleElement[] | undefined, item: ModdleElement) =>
   list?.includes(item) ? list : [...(list ?? []), item];
 
+const SUB_PROCESSES = ["bpmn:SubProcess", "bpmn:Transaction", "bpmn:AdHocSubProcess"];
+
+/** Every sub-process of `process`, however deep. */
+function subProcesses(process: ModdleElement): ModdleElement[] {
+  const own = (process.flowElements ?? []).filter((e) => SUB_PROCESSES.includes(e.$type));
+  return own.flatMap((sub) => [sub, ...subProcesses(sub)]);
+}
+
 /** auto-layout follows `incoming`/`outgoing`, which many hand-written files
  *  leave out; derive them from each sequence flow's `sourceRef`/`targetRef`. */
 function linkFlows(process: ModdleElement): void {
@@ -76,13 +105,49 @@ function linkFlows(process: ModdleElement): void {
   }
 }
 
+/** auto-layout draws a sub-process around its contents only where the file
+ *  already draws it expanded; otherwise it stacks the contents over the rest. */
+function expandAll(moddle: Moddle, definitions: ModdleElement, process: ModdleElement, subs: ModdleElement[]): void {
+  const planeElement = subs.map((bpmnElement) =>
+    moddle.create("bpmndi:BPMNShape", {
+      bpmnElement,
+      isExpanded: true,
+      bounds: moddle.create("dc:Bounds", { x: 0, y: 0, width: 1, height: 1 }),
+      id: `${bpmnElement.id}_expanded_di`,
+    }),
+  );
+  const plane = moddle.create("bpmndi:BPMNPlane", { bpmnElement: process, planeElement });
+  definitions.diagrams = [moddle.create("bpmndi:BPMNDiagram", { plane })];
+}
+
+/** The positions in `xml`, which auto-layout has just laid out. */
+export async function positionsOf(xml: string): Promise<Positions> {
+  const { rootElement } = await parse(xml);
+  const [diagram] = (rootElement.diagrams ?? []) as { plane?: { planeElement?: PlaneElement[] } }[];
+  const out: Positions = { shapes: [], edges: [] };
+  for (const { $type, bpmnElement, bounds, isExpanded, waypoint } of diagram?.plane?.planeElement ?? []) {
+    const elementId = bpmnElement?.id;
+    if (!elementId) continue;
+    if ($type === "bpmndi:BPMNEdge") {
+      out.edges.push({ elementId, points: (waypoint ?? []).map(({ x, y }) => ({ x, y })) });
+    } else if (bounds) {
+      const { x, y, width, height } = bounds;
+      out.shapes.push({ elementId, x, y, width, height, ...(isExpanded === undefined ? {} : { expanded: isExpanded }) });
+    }
+  }
+  return out;
+}
+
 /** Fresh DI for a single process. Throws when the file is beyond
  *  auto-layout. */
 export async function layout(xml: string): Promise<string> {
   return withStaging(async (modeler) => {
     const moddle = modeler.get<Moddle>("moddle");
     const { rootElement } = await moddle.fromXML(xml);
-    linkFlows(layoutTarget(rootElement));
+    const process = layoutTarget(rootElement);
+    const subs = subProcesses(process);
+    [process, ...subs].forEach(linkFlows);
+    if (subs.length > 0) expandAll(moddle, rootElement, process, subs);
     const { xml: linked } = await moddle.toXML(rootElement);
     return layoutProcess(linked);
   });

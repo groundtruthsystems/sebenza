@@ -1,7 +1,7 @@
 // A diagram canvas shown full screen: the same mounted canvas, restyled to
 // cover the window, so an unsaved draft and the zoom survive the switch.
 // Esc leaves full screen first, before any view the canvas sits in.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import Btn from "../../Btn";
 import { useEscLayer } from "../../escStack";
 
@@ -31,11 +31,15 @@ export function refit(diagram: Resizable | null, container: HTMLElement | null):
 }
 
 /** Whether the canvas is full screen, and the toggle. `onresize` runs after
- *  each switch, once the new layout is in place. */
-export function useCanvasFullscreen(onresize: () => void) {
-  const [full, setFull] = useState(false);
+ *  each switch, once the new layout is in place. `kept` carries the state
+ *  over to the canvas that takes this one's place. */
+export function useCanvasFullscreen(onresize: () => void, kept?: RefObject<boolean>) {
+  const [full, setFull] = useState(kept?.current ?? false);
   const switched = useRef(false);
   useEscLayer("fullscreen", full, () => setFull(false));
+  useEffect(() => {
+    if (kept) kept.current = full;
+  }, [full, kept]);
   useEffect(() => {
     // At mount the canvas is still empty, and its own import fits it.
     if (!switched.current) {

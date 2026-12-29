@@ -230,7 +230,7 @@ pub(crate) struct Write<'a> {
     action: &'static str,
     /// The record id of the path, when it is one.
     pub(crate) id: Option<String>,
-    class: CredentialClass,
+    pub(crate) class: CredentialClass,
 }
 
 impl<'a> Write<'a> {

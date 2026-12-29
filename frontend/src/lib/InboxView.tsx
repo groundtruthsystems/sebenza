@@ -28,7 +28,7 @@ import CoordinatorTab from "./CoordinatorTab";
 import DesignTab from "./DesignTab";
 import { solutionApi } from "./solutionApi";
 import NotesPanel, { NoteAdder, isDefaultOnly, notesChangedSinceConversion } from "./NotesPanel";
-import RequestFullscreen, { FullscreenOpeners } from "./RequestFullscreen";
+import RequestFullscreen, { ClosedNote, FullscreenOpeners } from "./RequestFullscreen";
 import {
   closeFullscreen,
   focusOpener,
@@ -40,8 +40,8 @@ import {
 import Toggle from "./Toggle";
 import ConvertDraftDialog, { type ConvertTarget } from "./ConvertDraftDialog";
 import { fetchProjects } from "./api";
-import { saveDraftBody, type DraftLike } from "./inbox-editor";
-import { CLOSED_STATUS, draftSaveDeps, useDraftEditor, useInboxAgentJobs } from "./useInboxItem";
+import { isSolutionClosed, saveDraftBody, type DraftLike } from "./inbox-editor";
+import { draftSaveDeps, LEFT_UNSAVED_STATUS, useDraftEditor, useInboxAgentJobs, useOnReturn } from "./useInboxItem";
 import { ApiResponseError } from "./api-contract/client";
 import type { ProjectSummary } from "./types";
 import PriorityControl, { PriorityBadge } from "./InboxPriority";
@@ -76,6 +76,28 @@ interface Summary {
   isRaw: boolean;
   /** Set while the item is a closed solution. */
   closedAt?: string;
+}
+
+/** How a completed row is marked; `null` while the item is active. */
+function completedLabel(d: Summary): { text: string; title: string } | null {
+  if (d.closedAt) {
+    return { text: "Closed", title: "Closed as complete; open it from Archived solutions" };
+  }
+  return d.status === "Dropped" ? { text: "Dropped", title: "Dropped; it is not being worked on" } : null;
+}
+
+/** Why the list is empty, naming completed matches the filter hides. */
+function emptyListText(
+  search: string,
+  includeCompleted: boolean,
+  hidden: { search: string; count: number } | null,
+): string {
+  if (!search) return includeCompleted ? "No items yet." : "No active items.";
+  if (includeCompleted) return "No matches.";
+  if (hidden?.search !== search) return "No active matches.";
+  if (hidden.count === 0) return "No matches.";
+  const matches = hidden.count === 1 ? "1 completed item matches" : `${hidden.count} completed items match`;
+  return `No active matches. ${matches}: turn on "Show completed".`;
 }
 
 type PageTab = "notes" | "graph" | "coordinator" | "design";
@@ -116,6 +138,8 @@ interface Draft extends DraftLike {
     /** The notes this worktree was sent, to flag later edits. */
     notesListHash?: string;
   }[];
+  /** Set while the item is a closed solution. */
+  closedAt?: string;
 }
 
 /** The worktrees an item was converted into, for the comment composer. */
@@ -136,7 +160,9 @@ export default function InboxView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [search, setSearch] = useState("");
-  const [includeDropped, setIncludeDropped] = useState(false);
+  const [includeCompleted, setIncludeCompleted] = useState(false);
+  /** Completed items matching `search` while the active list has none. */
+  const [hiddenMatches, setHiddenMatches] = useState<{ search: string; count: number } | null>(null);
   const [status, setStatus] = useState("");
 
   // The rail's project-scoped destinations need a project to point at; with
@@ -186,23 +212,38 @@ export default function InboxView() {
   /** A request to scroll into view once its row is listed. */
   const [revealId, setRevealId] = useState<string | null>(null);
 
+  /** The newest list request; a reply to an older one is ignored. */
+  const listRequest = useRef(0);
+  const filters = useRef({ search, includeCompleted });
+  filters.current = { search, includeCompleted };
+
+  // Reads the filters when called: a slow save may refresh the list long
+  // after the operator changed them.
   const refresh = useCallback(async () => {
+    const { search, includeCompleted } = filters.current;
+    const request = ++listRequest.current;
+    const isNewest = () => request === listRequest.current;
     try {
       const data = await fetchInboxDrafts({
         search: search || undefined,
-        includeDropped,
+        includeCompleted,
       });
+      if (!isNewest()) return;
       // The server already orders the list; sorting again keeps a stale
       // response or a test fixture from ever disagreeing with it.
       setDrafts(sortInboxItems(data.drafts as Summary[]));
+      if (data.drafts.length > 0 || !search || includeCompleted) return;
+      // No active item matched, so every match of the wider list is hidden.
+      const all = await fetchInboxDrafts({ search, includeCompleted: true }).catch(() => null);
+      if (isNewest()) setHiddenMatches(all && { search, count: all.drafts.length });
     } catch (err) {
-      setStatus((err as Error).message);
+      if (isNewest()) setStatus((err as Error).message);
     }
-  }, [search, includeDropped]);
+  }, []);
 
   useEffect(() => {
     void loadInboxControlToken().then(refresh);
-  }, [refresh]);
+  }, [refresh, search, includeCompleted]);
 
   // `/inbox?item=<id>` (the link an inbox_request notification carries) opens
   // that item once on arrival.
@@ -220,7 +261,10 @@ export default function InboxView() {
       });
   }, []);
 
-  const editor = useDraftEditor({ id: selectedId, setStatus, onSaved: () => void refresh() });
+  /** The item shown, which is not the selected one until that has loaded. */
+  const shownRef = useRef<string | null>(null);
+  shownRef.current = draft?.id ?? null;
+  const editor = useDraftEditor({ id: draft?.id ?? null, setStatus, onSaved: () => void refresh() });
   const { body, setBody, conflict, setConflict, loadedRef, debouncer } = editor;
   const { persist, onBodyChange, takeTheirs, keepMine } = editor;
 
@@ -257,44 +301,100 @@ export default function InboxView() {
     return () => clearInterval(timer);
   }, [streamDown, helpPending, parsedId, settleHelp]);
 
-  /** Re-read the list and the open item's priority — never its body, which
-   *  the editor owns. */
+  const onReopened = useRef(() => {});
+  // Text held in an open merge is saved from there, not over it.
+  onReopened.current = () => editor.reopen(merge === null);
+
+  /** The newest read of the open item; a reply to an older one is ignored.
+   *  `isLoading` while that read is one that loads the whole item. */
+  const itemRead = useRef({ newest: 0, isLoading: false });
+
+  /** Load item `id` into the page, unless a newer read overtakes it. */
+  const loadItem = useCallback(async (id: string) => {
+    const read = ++itemRead.current.newest;
+    const isNewest = () => read === itemRead.current.newest;
+    itemRead.current.isLoading = true;
+    try {
+      const d = (await fetchInboxDraft(id)) as Draft;
+      if (!isNewest()) return;
+      if (shownRef.current !== id) setStatus("");
+      setDraft(d);
+      editor.load(d);
+    } catch (err) {
+      if (isNewest()) setStatus((err as Error).message);
+    } finally {
+      if (isNewest()) itemRead.current.isLoading = false;
+    }
+    // `editor.load` is stable; `editor` itself is a new object every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A refused save is newer than any read still under way.
+  useEffect(() => {
+    if (editor.closed && !itemRead.current.isLoading) itemRead.current.newest++;
+  }, [editor.closed]);
+
+  /** Re-read the list and the open item's priority and closure — never its
+   *  body, which the editor owns. */
   const onActivityChanged = useCallback(() => {
     void refresh();
+    // An answer or a triage may end after its item was left: the item to
+    // re-read is the one open now.
+    const selectedId = selectedRef.current;
     if (!selectedId) return;
+    // The whole item is still on its way, or never came, so ask for it again.
+    if (itemRead.current.isLoading || shownRef.current !== selectedId) {
+      void loadItem(selectedId);
+      return;
+    }
+    const read = ++itemRead.current.newest;
     void fetchInboxDraft(selectedId)
       .then((d) => {
+        if (read !== itemRead.current.newest) return;
         const fresh = d as Draft;
         setDraft((prev) =>
           prev && prev.id === fresh.id
-            ? { ...prev, priority: fresh.priority, prioritySource: fresh.prioritySource }
+            ? {
+                ...prev,
+                priority: fresh.priority,
+                prioritySource: fresh.prioritySource,
+                closedAt: fresh.closedAt,
+              }
             : prev,
         );
+        if (!fresh.closedAt && selectedRef.current === fresh.id) onReopened.current();
       })
       .catch(() => undefined);
-  }, [refresh, selectedId]);
+  }, [refresh, loadItem]);
+
+  // An item may be closed or reopened in another tab, or on the solution
+  // workspace before a Back that restores this page as it was left.
+  useOnReturn(onActivityChanged);
+
+  /** Counts the items opened, so that what was asked for on one visit to an
+   *  item is not taken for an answer on the next. */
+  const visit = useRef(0);
 
   const open = useCallback(async (id: string) => {
-    debouncer.cancel();
+    visit.current++;
+    editor.leave();
+    if (id !== shownRef.current) {
+      // Until `id` has loaded nothing is shown, so nothing is edited as it.
+      setDraft(null);
+      setHelpNote(null);
+    }
     setDropRefused(false);
-    setConflict(null);
     setMerge(null);
     setHelpProposal(null);
     setHelpPending(false);
     setHelpError("");
     helpJobRef.current = null;
     setSelectedId(id);
-    try {
-      const d = (await fetchInboxDraft(id)) as Draft;
-      setDraft(d);
-      editor.load(d);
-      setStatus("");
-    } catch (err) {
-      setStatus((err as Error).message);
-    }
-    // `editor.load` is stable; `editor` itself is a new object every render.
+    setStatus("");
+    await loadItem(id);
+    // `editor.leave` is stable, as `editor.load` is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncer, setConflict]);
+  }, [loadItem]);
 
   useEffect(() => {
     setOriginProvider(() => ({
@@ -339,16 +439,9 @@ export default function InboxView() {
   /** Re-read the open item after a note write changed its shape, so the
    *  plain editor and its save token match the server again. */
   const reloadDraft = useCallback(async () => {
-    if (!selectedId) return;
-    try {
-      const d = (await fetchInboxDraft(selectedId)) as Draft;
-      setDraft(d);
-      editor.load(d);
-    } catch (err) {
-      setStatus((err as Error).message);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId]);
+    // A note write that ends after its item was left must not bring it back.
+    if (selectedId && selectedRef.current === selectedId) await loadItem(selectedId);
+  }, [selectedId, loadItem]);
 
   /** The item is its one default note, edited as the plain body. */
   const plainBody = isDefaultOnly(draft?.notes ?? []);
@@ -362,9 +455,9 @@ export default function InboxView() {
 
   const activeTab: PageTab = tabsFor(draft).includes(pageTab) ? pageTab : tabsFor(draft)[0];
 
-  // Closed per the list, or found closed by a save from this (stale) tab.
-  const itemClosed =
-    !!draft && (editor.closed || !!drafts.find((d) => d.id === draft.id)?.closedAt);
+  // Closed per the item itself, or found closed by a save from this (stale)
+  // tab. Never per the list, which usually leaves closed solutions out.
+  const itemClosed = !!draft && (editor.closed || !!draft.closedAt);
 
   // The coordinator badge needs the solution fold; notes never fetch it.
   useEffect(() => {
@@ -383,6 +476,8 @@ export default function InboxView() {
   }, [draft?.id, draft?.kind, draft?.listHash]);
 
   const onNotesChanged = (notes: InboxNote[], listHash: string) => {
+    // A note write of an item that was left meanwhile.
+    if (shownRef.current !== draft?.id) return;
     setDraft((d) => (d ? { ...d, notes, listHash } : d));
     // Crossing between one default note and several changes how the body is
     // stored, so the plain editor's token must be refreshed.
@@ -402,14 +497,18 @@ export default function InboxView() {
     setHelpPending(true);
     setHelpError("");
     setHelpProposal(null);
+    const started = visit.current;
+    const isLeft = () => visit.current !== started || selectedRef.current !== draft.id;
     try {
       const { jobId } = helpNote
         ? await requestInboxDraftHelp(draft.id, instruction || undefined, helpNote.id)
         : await requestInboxDraftHelp(draft.id, instruction || undefined);
+      if (isLeft()) return;
       helpJobRef.current = jobId;
       const early = finishedJobs.current.get(jobId);
       if (early) settleHelp(early);
     } catch (err) {
+      if (isLeft()) return;
       setHelpPending(false);
       setHelpError((err as Error).message);
     }
@@ -417,8 +516,14 @@ export default function InboxView() {
 
   /** Write `next` against `base`; a 409 (re)opens the merge. */
   const applyBody = async (base: DraftLike, next: string, mine: string) => {
-    if (!selectedId) return;
-    const outcome = await saveDraftBody(draftSaveDeps(selectedId), base, next);
+    if (!draft) return;
+    const started = editor.editing.current;
+    const outcome = await saveDraftBody(draftSaveDeps(draft.id), base, next);
+    if (started !== editor.editing.current) {
+      if (outcome.kind === "saved") void refresh();
+      else if (outcome.kind !== "unchanged") setStatus(LEFT_UNSAVED_STATUS);
+      return;
+    }
     switch (outcome.kind) {
       case "saved":
       case "unchanged": {
@@ -433,7 +538,7 @@ export default function InboxView() {
         break;
       }
       case "closed":
-        setStatus(CLOSED_STATUS);
+        editor.markClosed();
         break;
       case "conflict":
         setMerge({
@@ -454,12 +559,23 @@ export default function InboxView() {
     if (!helpProposal) return;
     if (helpNote && draft) {
       // Aimed at one note: replace that note only, against its hash.
+      const isLeft = () => selectedRef.current !== draft.id;
       const out = await updateInboxNote(
         draft.id,
         helpNote.id,
         { body: helpProposal.proposed_body },
         helpNote.hash,
-      );
+      ).catch((err: unknown) => {
+        if (isLeft()) setStatus(LEFT_UNSAVED_STATUS);
+        else if (isSolutionClosed(err)) editor.markClosed();
+        else setStatus((err as Error).message);
+        return null;
+      });
+      if (!out) return;
+      if (isLeft()) {
+        if (out.kind === "conflict") setStatus(LEFT_UNSAVED_STATUS);
+        return;
+      }
       if (out.kind === "conflict") {
         setStatus("That note changed since you asked; reload it and ask again.");
         return;
@@ -516,13 +632,23 @@ export default function InboxView() {
     setDeleteError("");
     try {
       await deleteInboxDraft(draft.id, promoted);
+      // Esc closes the dialog, so another item may be open by now.
+      if (selectedRef.current !== draft.id) {
+        await refresh();
+        return;
+      }
       setConfirmDelete(false);
+      editor.leave();
+      // A read of it still under way must not bring it back.
+      itemRead.current = { newest: itemRead.current.newest + 1, isLoading: false };
       setDraft(null);
       setSelectedId(null);
       setBody("");
       await refresh();
     } catch (err) {
-      setDeleteError((err as Error).message);
+      const { message } = err as Error;
+      if (selectedRef.current === draft.id) setDeleteError(message);
+      else setStatus(`The item you left was not deleted: ${message}`);
     } finally {
       setDeleting(false);
     }
@@ -599,8 +725,12 @@ export default function InboxView() {
     try {
       await patchInboxDraft(draft.id, { status: "Dropped" });
       await refresh();
-      await open(draft.id);
+      if (selectedRef.current === draft.id) await open(draft.id);
     } catch (err) {
+      if (selectedRef.current !== draft.id) {
+        setStatus(`The item you left was not dropped: ${(err as Error).message}`);
+        return;
+      }
       // An accepted solution is closed, never dropped: point at Close.
       if (err instanceof ApiResponseError && err.code === "use_close") setDropRefused(true);
       else setStatus((err as Error).message);
@@ -634,7 +764,6 @@ export default function InboxView() {
           item={fullItem}
           doc={route.doc}
           onClose={() => closeFullscreen(fullItem)}
-          open={drafts.some((d) => d.id === fullItem && !d.closedAt)}
         />
       )}
       {showNewDialog && (
@@ -714,12 +843,12 @@ export default function InboxView() {
           <div className="mt-2 flex items-center gap-2 text-[11px] text-muted">
             <label className="flex items-center gap-2 cursor-pointer">
               <Toggle
-                checked={includeDropped}
+                checked={includeCompleted}
                 size="sm"
-                aria-label="Show dropped drafts"
-                onToggle={setIncludeDropped}
+                aria-label="Show completed items"
+                onToggle={setIncludeCompleted}
               />
-              <span>Show dropped</span>
+              <span>Show completed</span>
             </label>
           </div>
         </div>
@@ -727,11 +856,12 @@ export default function InboxView() {
         <ul ref={listRef} aria-label="Requests" className="list-none overflow-y-auto flex-1 min-h-0 p-2">
           {drafts.length === 0 && (
             <li className="px-3 py-4 text-xs text-muted text-center">
-              No drafts yet.
+              {emptyListText(search, includeCompleted, hiddenMatches)}
             </li>
           )}
           {drafts.map((d) => {
             const isActive = d.id === selectedId;
+            const completed = completedLabel(d);
             return (
               <li key={d.id} className="mb-0.5 relative group">
                 <button
@@ -741,7 +871,7 @@ export default function InboxView() {
                   onClick={() => void open(d.id)}
                   className={`w-full px-3 py-2.5 rounded-md border cursor-pointer flex flex-col gap-1 text-left text-sm bg-transparent hover:bg-hover ${
                     isActive ? "bg-active border-accent" : "border-transparent"
-                  } ${d.status === "Dropped" ? "opacity-60" : ""}`}
+                  } ${completed ? "opacity-60" : ""}`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
                     {!d.isRaw && (
@@ -753,12 +883,12 @@ export default function InboxView() {
                     <span className="font-medium truncate">
                       {d.isRaw ? "(unparseable)" : d.title || "(untitled)"}
                     </span>
-                    {d.closedAt && (
+                    {completed && (
                       <span
                         className="ml-auto shrink-0 rounded border border-edge px-1 text-[10px] text-muted"
-                        title="Closed as complete; open it from Archived solutions"
+                        title={completed.title}
                       >
-                        Closed
+                        {completed.text}
                       </span>
                     )}
                     {(d.openRequestCount ?? 0) > 0 && (
@@ -780,7 +910,7 @@ export default function InboxView() {
                     )}
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10px] text-muted">
-                    {d.status !== "Draft" && (
+                    {d.status !== "Draft" && d.status !== "Dropped" && (
                       <span className="shrink-0 px-1.5 py-0.5 rounded border border-edge">
                         {d.status}
                       </span>
@@ -920,7 +1050,7 @@ export default function InboxView() {
 
         {!draft && (
           <div className="flex-1 flex items-center justify-center text-xs text-muted">
-            Select a draft, or create one.
+            {selectedId && !status ? "Loading…" : "Select a draft, or create one."}
           </div>
         )}
 
@@ -935,19 +1065,7 @@ export default function InboxView() {
           </div>
         )}
 
-        {draft && !draft.raw && itemClosed && (
-          <div
-            role="note"
-            aria-label="Closed solution"
-            className="px-4 py-2 text-xs border-b border-edge bg-sidebar text-muted"
-          >
-            Closed as complete: this solution is archived and read-only.{" "}
-            <a className="text-accent" href={`/inbox/solutions/${encodeURIComponent(draft.id)}`}>
-              Open its workspace
-            </a>{" "}
-            to read it or reopen it.
-          </div>
-        )}
+        {draft && itemClosed && <ClosedNote id={draft.id} parses={!draft.raw} />}
         {draft && dropRefused && (
           <div role="alert" className="px-4 py-2 text-xs border-b border-warning bg-warning/10">
             An accepted solution is not dropped: close it as complete instead.{" "}

@@ -42,6 +42,8 @@ export interface DiagramSave {
   busy: boolean;
   /** Something beside the title and the canvas has unsaved changes. */
   changed: boolean;
+  /** Told when unsaved changes appear or are gone. */
+  onunsaved?: (isUnsaved: boolean) => void;
   /** The inputs for it, shown under the title. */
   fields?: ReactNode;
   clear: () => void;
@@ -61,6 +63,8 @@ export interface BpmnCanvasEditorProps {
   saving: DiagramSave;
   check: CheckXml;
   onclose: () => void;
+  /** Whether it is full screen, for the editor that takes its place. */
+  fullscreen?: RefObject<boolean>;
 }
 
 const DIAGRAM_TYPE = "diagram";
@@ -77,6 +81,8 @@ const messageOf = (err: unknown) => (err instanceof Error ? err.message : String
 function useModeler(host: RefObject<HTMLDivElement | null>, xml: string) {
   const modeler = useRef<Modeler | null>(null);
   const [dirty, setDirty] = useState(false);
+  /** A name is being typed on the canvas; it is not in the diagram yet. */
+  const [naming, setNaming] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -87,6 +93,8 @@ function useModeler(host: RefObject<HTMLDivElement | null>, xml: string) {
     m.on<{ trigger?: string }>("commandStack.changed", (e) => {
       if (e.trigger !== "clear") setDirty(true);
     });
+    m.on("directEditing.activate", () => setNaming(true));
+    m.on("directEditing.deactivate", () => setNaming(false));
     m.importXML(xml)
       .then(() => fit(m, container))
       .catch((err: unknown) => setError(messageOf(err)));
@@ -105,7 +113,7 @@ function useModeler(host: RefObject<HTMLDivElement | null>, xml: string) {
     setDirty(asEdit);
   };
 
-  return { modeler, dirty, setDirty, error, load };
+  return { modeler, dirty, setDirty, naming, error, load };
 }
 
 /** Close at once, or ask first when there are unsaved changes. */
@@ -253,12 +261,16 @@ export default function BpmnEditor({ onclose, ...target }: BpmnEditorProps) {
 }
 
 /** The BPMN canvas with its title, import and export. */
-export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose }: BpmnCanvasEditorProps) {
+export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose, fullscreen }: BpmnCanvasEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useModeler(host, start.xml);
   const [title, setTitle] = useState(start.title);
   const transfer = useTransfer(canvas, check, title);
   const changed = canvas.dirty || saving.changed || (savedTitle !== undefined && title !== savedTitle);
+  const { onunsaved } = saving;
+  useEffect(() => {
+    onunsaved?.(changed || canvas.naming);
+  }, [changed, canvas.naming, onunsaved]);
 
   const stored = () => canvas.setDirty(false);
   const save = async (against?: string) => {
@@ -272,7 +284,7 @@ export function BpmnCanvasEditor({ start, savedTitle, saving, check, onclose }: 
     void canvas.load(xml, false);
   };
 
-  const screen = useCanvasFullscreen(() => refit(canvas.modeler.current, host.current));
+  const screen = useCanvasFullscreen(() => refit(canvas.modeler.current, host.current), fullscreen);
 
   return (
     <section
