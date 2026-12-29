@@ -101,7 +101,7 @@
           "id": "phase-2-task-2",
           "name": "Implement the metadata codec and settings",
           "description": "Implement object names, lock states, evidence, space tag, and remoteDiagrams parsing that disables remote when malformed.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/domain/remote_diagram.rs",
             "crates/common/src/domain/mod.rs",
@@ -111,13 +111,14 @@
           ],
           "depends_on": [
             "phase-2-task-1"
-          ]
+          ],
+          "commit_sha": "3c1f2be"
         },
         {
           "id": "phase-2-task-3",
           "name": "Implement the port and the fake",
           "description": "Implement the remote object port and a fake that enforces GCS version rules and injects every documented fault.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/adapters/remote_object_store.rs",
             "crates/common/src/adapters/fake_object_store.rs",
