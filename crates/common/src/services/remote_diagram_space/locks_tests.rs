@@ -114,8 +114,9 @@ fn ts13_a_warm_cache_never_hides_a_lock_change() {
     assert_eq!(holder(b.listed_lock(id)).lock_id, lock.lock_id);
     a.svc.release(id, Some(&token_of(&lock))).unwrap();
     assert_eq!(b.listed_lock(id), LockView::Unlocked);
-    a.svc.lock(id).unwrap();
-    clear_lock(&store, id);
+    let lock = a.svc.lock(id).unwrap();
+    let confirmed = Confirmation::Lock(lock.lock_id);
+    a.svc.force_unlock(id, &confirmed).unwrap();
     assert_eq!(b.listed_lock(id), LockView::Unlocked);
     assert_eq!(store.count(Op::Read), 1, "the content was read once");
 }

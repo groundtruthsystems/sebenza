@@ -277,7 +277,7 @@ fn same_type(stored: &DiagramFields, sent: &DiagramFields) -> Result<(), CheckEr
     }
 }
 
-fn lock_of(info: &ObjectInfo) -> Result<LockState, RemoteError> {
+pub(super) fn lock_of(info: &ObjectInfo) -> Result<LockState, RemoteError> {
     format::lock_state(&info.metadata)
         .map_err(|_| RemoteError::Unusable("was written by a newer version of Sebenza".into()))
 }

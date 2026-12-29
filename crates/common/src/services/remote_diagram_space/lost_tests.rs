@@ -136,9 +136,10 @@ fn ts52_a_failed_delete_overtaken_by_a_force_unlock_is_never_a_success() {
         let id = d.diagram.id.clone();
         let lock = a.svc.lock(&id).unwrap();
         store.fail(Op::Delete, 0, NEVER);
-        let (other, target) = (store.clone(), id.clone());
+        let target = id.clone();
         store.before(Op::Stat, 1, move || {
-            clear_lock(&other, &target);
+            let confirmed = Confirmation::Lock(lock.lock_id);
+            b.svc.force_unlock(&target, &confirmed).unwrap();
             if locks_again {
                 b.svc.lock(&target).unwrap();
             }
