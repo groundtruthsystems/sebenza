@@ -5,7 +5,7 @@
     {
       "id": "phase-1",
       "name": "GCS client check and shared groundwork",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -57,30 +57,33 @@
           "id": "phase-1-task-4",
           "name": "Execute test scenario TS-03",
           "description": "Run the existing local, review-log and frontend suites and confirm their test files are unchanged.",
-          "status": "doing",
+          "status": "done",
           "test_scenarios": [
             "TS-03"
-          ]
+          ],
+          "commit_sha": "9d6877e"
         },
         {
           "id": "phase-1-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Run the workflow's checkpoint on automated evidence: full suites, fmt, clippy and cargo audit.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "9d6877e"
         }
-      ]
+      ],
+      "checkpoint_sha": "9d6877e"
     },
     {
       "id": "phase-2",
       "name": "Bucket format, settings, port, fake and journal",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-2-task-1",
           "name": "Write tests for the format, settings, fake and journal",
           "description": "Write failing tests for the metadata codec, lock states, settings, fake preconditions and faults, and journal file safety.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/domain/remote_diagram.rs",
             "crates/common/src/domain/mod.rs",
