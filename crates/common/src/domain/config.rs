@@ -360,6 +360,26 @@ pub struct ProjectConfig {
     pub oneshot: OneshotConfig,
 }
 
+/// `remoteDiagrams:` in `~/.ai/sebenza.yaml`: the bucket that holds the
+/// remote diagrams, and how this machine's locks name their holder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteDiagramsConfig {
+    pub space: crate::domain::remote_diagram::Space,
+    /// Empty when none is set; locks then name the machine alone.
+    pub display_name: String,
+}
+
+/// What the machine's settings say about remote diagrams. A mistake turns
+/// them off with a reason instead of stopping the daemon.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum RemoteDiagramsSetting {
+    #[default]
+    NotConfigured,
+    /// The block is there but unusable; the reason never quotes it.
+    Invalid(String),
+    Configured(RemoteDiagramsConfig),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

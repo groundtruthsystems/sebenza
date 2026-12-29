@@ -7,6 +7,7 @@ pub mod model;
 pub mod note_codec;
 pub mod note_history;
 pub mod policies;
+pub mod remote_diagram;
 pub mod request_lifecycle;
 pub mod review_records;
 pub mod shared_diagram;
