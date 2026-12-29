@@ -5,14 +5,14 @@
     {
       "id": "phase-1",
       "name": "GCS client check and shared groundwork",
-      "status": "backlog",
-      "blocked_reason": null,
+      "status": "blocked",
+      "blocked_reason": "Operator approval of the plan and its edit boundaries.",
       "tasks": [
         {
           "id": "phase-1-task-1",
           "name": "Record and compile-check the GCS client",
           "description": "Add google-cloud-storage 1.6.0 to tech-stack.md and to sebenza-server only, and compile a client that sets both preconditions and disables retries, stopping to report if it cannot.",
-          "status": "backlog",
+          "status": "blocked",
           "files": [
             ".ai/sebenza/tech-stack.md",
             "crates/sebenza-server/src/adapters/gcs_store.rs",
@@ -21,7 +21,13 @@
             "crates/sebenza-server/Cargo.toml",
             "Cargo.toml",
             "Cargo.lock"
-          ]
+          ],
+          "blocked_reason": "Operator approval of the plan and its edit boundaries.",
+          "request": {
+            "request_id": "01MAZZ6QNJPH9A5SJ4P6J4MQSA",
+            "status": "open",
+            "raised_at": "2026-12-29T03:58:47Z"
+          }
         },
         {
           "id": "phase-1-task-2",
