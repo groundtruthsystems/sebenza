@@ -35,6 +35,14 @@ reqwest = { version = "0.13.4", default-features = false, features = ["json", "r
 tokio-tungstenite = "0.30.0"
 futures-util = { version = "0.3.33", default-features = false, features = ["sink", "std"] }
 
+# Google Cloud Storage, for the remote diagram space (sebenza-server only).
+# Pinned together: 1.6.0 does not compile with newer companion crates, and the
+# single-send guarantee was checked against exactly these versions.
+google-cloud-storage = "=1.6.0"
+google-cloud-gax = "=1.5.0"
+google-cloud-auth = "=1.4.0"
+google-cloud-wkt = "=1.2.0"
+
 # Terminal / CLI
 clap = { version = "4.6.4", features = ["derive"] }
 portable-pty = "0.9.0"

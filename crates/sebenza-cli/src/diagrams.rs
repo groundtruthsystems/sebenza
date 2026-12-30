@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 use crate::diagram_library::{JSON_LABEL, LABEL, Options, code, describe, print_json, shown};
 use crate::http::Http;
 use crate::inbox_diagram::Tokens;
+use crate::remote_diagrams;
 
 /// The members of a diagram that a save sends.
 const SAVED_FIELDS: &[&str] = &["type", "title", "description", "tags", "body"];
@@ -51,11 +52,22 @@ pub enum DiagramsCommand {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PutArgs {
     file: String,
-    id: Option<String>,
+    pub(crate) id: Option<String>,
     /// The revision being replaced; else the file's own `revision`.
     expected_revision: Option<String>,
     /// After a `sensitive_content` refusal, resend confirmed.
-    confirm_sensitive: bool,
+    pub(crate) confirm_sensitive: bool,
+}
+
+impl PutArgs {
+    pub(crate) fn parse(given: &mut Options) -> Result<PutArgs> {
+        Ok(PutArgs {
+            file: given.positional("diagram file")?,
+            id: given.value("--id"),
+            expected_revision: given.value("--expected-revision"),
+            confirm_sensitive: given.flag("--confirm-sensitive"),
+        })
+    }
 }
 
 /// `import`.
@@ -109,12 +121,7 @@ pub fn parse(args: &[String]) -> Result<DiagramsCommand> {
             id: given.positional("diagram id")?,
             json: given.flag("--json"),
         },
-        "put" => DiagramsCommand::Put(PutArgs {
-            file: given.positional("diagram file")?,
-            id: given.value("--id"),
-            expected_revision: given.value("--expected-revision"),
-            confirm_sensitive: given.flag("--confirm-sensitive"),
-        }),
+        "put" => DiagramsCommand::Put(PutArgs::parse(&mut given)?),
         "delete" => DiagramsCommand::Delete {
             id: given.positional("diagram id")?,
             expected_revision: given
@@ -136,13 +143,16 @@ pub fn parse(args: &[String]) -> Result<DiagramsCommand> {
 /// `sebenza-cli diagrams …`; returns the exit code.
 pub async fn run(args: &[String], port: u16) -> i32 {
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("{}", usage());
+        println!("{}\n\n{}", usage(), remote_diagrams::usage());
         return 0;
+    }
+    if remote_diagrams::is_remote(args) {
+        return remote_diagrams::run(args, port).await;
     }
     let command = match parse(args) {
         Ok(command) => command,
         Err(e) => {
-            eprintln!("{e}\n\n{}", usage());
+            eprintln!("{e}\n\n{}\n\n{}", usage(), remote_diagrams::usage());
             return 1;
         }
     };
@@ -264,7 +274,7 @@ async fn save(
 
 /// The request for `put`: the file's diagram fields and, over an existing
 /// diagram, the revision it replaces.
-fn put_body(put: &PutArgs) -> Result<Value> {
+pub(crate) fn put_body(put: &PutArgs) -> Result<Value> {
     let diagram = read_diagram(&put.file)?;
     let mut body: Map<String, Value> = SAVED_FIELDS
         .iter()
@@ -339,7 +349,7 @@ async fn import(
     Ok(())
 }
 
-fn is_sensitive(e: &anyhow::Error) -> bool {
+pub(crate) fn is_sensitive(e: &anyhow::Error) -> bool {
     code(e) == Some("sensitive_content")
 }
 

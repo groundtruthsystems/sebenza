@@ -80,6 +80,15 @@ agents:
 #   turnCap: 40              # turns per session before it is re-seeded from the item (1-1000)
 #   binary: claude           # optional path to the CLI; default is `claude` on PATH
 
+# Remote diagrams are machine-wide too: set them ONLY in ~/.ai/sebenza.yaml.
+# With no `remoteDiagrams:` block they are off and nothing contacts Google.
+# The bucket must enforce public access prevention. Do not put PHI in it.
+# Setup and the administrator's duties: docs/remote-diagrams.md.
+# remoteDiagrams:
+#   bucket: your-team-diagrams   # the name only, without gs://
+#   prefix: team-a               # optional folder in the bucket
+#   displayName: Ada             # optional; others see it while you hold a lock
+
 # The chat helper on the Diagrams page, also only in ~/.ai/sebenza.yaml. Both
 # keys are optional. It always runs `claude` (2.1.358 or later). Remove this
 # block before going back to an older Sebenza, which refuses to read it.

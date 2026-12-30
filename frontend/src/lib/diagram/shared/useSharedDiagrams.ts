@@ -1,10 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchSharedDiagram, fetchSharedDiagrams, type SharedDiagram, type SharedDiagrams } from "../../api";
-import { SharedDiagramSchema, SharedDiagramsSchema } from "../../api-contract";
+import {
+  fetchRemoteDiagram,
+  fetchRemoteDiagrams,
+  fetchRemoteDiagramStatus,
+  fetchSharedDiagram,
+  fetchSharedDiagrams,
+  type SharedDiagram,
+  type SharedDiagrams,
+} from "../../api";
+import {
+  RemoteDiagramSchema,
+  RemoteDiagramsSchema,
+  RemoteDiagramStatusSchema,
+  SharedDiagramSchema,
+  SharedDiagramsSchema,
+} from "../../api-contract";
 import { describeFailure, type Failure } from "../bpmn/refusals";
 
 /** Something read from the daemon: not yet, or what it was, or why not. */
-interface Read<T> {
+export interface Read<T> {
   value: T | null;
   failure: Failure | null;
 }
@@ -48,3 +62,16 @@ export const useSharedDiagrams = () => useRead("all", readList);
 
 /** The chosen diagram, whole. */
 export const useSharedDiagram = (id: string | null) => useRead(id, readSharedDiagram);
+
+const readStatus = async () => RemoteDiagramStatusSchema.parse(await fetchRemoteDiagramStatus());
+const readRemoteList = async () => RemoteDiagramsSchema.parse(await fetchRemoteDiagrams());
+const readRemote = async (id: string) => RemoteDiagramSchema.parse(await fetchRemoteDiagram(id));
+
+/** Whether remote diagrams can be used, checked now. */
+export const useRemoteStatus = () => useRead("status", readStatus);
+
+/** Every remote diagram, without bodies; nothing unless `enabled`. */
+export const useRemoteDiagrams = (enabled: boolean) => useRead(enabled ? "remote" : null, readRemoteList);
+
+/** The chosen remote diagram, whole. */
+export const useRemoteDiagram = (id: string | null) => useRead(id, readRemote);

@@ -78,6 +78,12 @@ pub struct UnreadableWire {
     reason: String,
 }
 
+impl From<Unreadable> for UnreadableWire {
+    fn from(Unreadable { id, reason }: Unreadable) -> Self {
+        UnreadableWire { id, reason }
+    }
+}
+
 /// `GET /api/diagrams`.
 #[derive(Debug, Serialize)]
 pub struct ListWire {
@@ -87,10 +93,9 @@ pub struct ListWire {
 
 impl From<DiagramListing> for ListWire {
     fn from(listing: DiagramListing) -> Self {
-        let unreadable = |Unreadable { id, reason }| UnreadableWire { id, reason };
         ListWire {
             entries: listing.entries.into_iter().map(Into::into).collect(),
-            unreadable: listing.unreadable.into_iter().map(unreadable).collect(),
+            unreadable: listing.unreadable.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -111,6 +116,20 @@ pub struct CreateBody {
     confirm_sensitive: bool,
 }
 
+impl CreateBody {
+    /// The diagram, and whether sensitive text in it is confirmed.
+    pub(crate) fn into_fields(self) -> (DiagramFields, bool) {
+        let fields = DiagramFields {
+            diagram_type: self.diagram_type,
+            title: self.title,
+            description: self.description,
+            tags: self.tags,
+            body: self.body,
+        };
+        (fields, self.confirm_sensitive)
+    }
+}
+
 /// `PUT /api/diagrams/{id}`: the whole diagram, and the revision it was
 /// read at.
 #[derive(Debug, Deserialize)]
@@ -129,11 +148,26 @@ pub struct UpdateBody {
     confirm_sensitive: bool,
 }
 
+impl UpdateBody {
+    /// The revision it was read at, the diagram, and whether sensitive text
+    /// in it is confirmed.
+    pub(crate) fn into_fields(self) -> (String, DiagramFields, bool) {
+        let fields = DiagramFields {
+            diagram_type: self.diagram_type,
+            title: self.title,
+            description: self.description,
+            tags: self.tags,
+            body: self.body,
+        };
+        (self.expected_revision, fields, self.confirm_sensitive)
+    }
+}
+
 /// `DELETE /api/diagrams/{id}`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteParams {
-    expected_revision: String,
+    pub(crate) expected_revision: String,
 }
 
 /// `POST /api/diagrams/validate`: exactly this field.
@@ -172,17 +206,8 @@ pub async fn create_diagram(
     body: Result<Json<CreateBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<DiagramWire>), ApiError> {
     let write = Write::authorise(&state, &headers, "shared_diagram.create", None)?;
-    let b = write.request(body.map_err(body_error))?;
-    let fields = DiagramFields {
-        diagram_type: b.diagram_type,
-        title: b.title,
-        description: b.description,
-        tags: b.tags,
-        body: b.body,
-    };
-    let saved = blocking(&state, move |space| {
-        space.create(fields, b.confirm_sensitive)
-    });
+    let (fields, confirmed) = write.request(body.map_err(body_error))?.into_fields();
+    let saved = blocking(&state, move |space| space.create(fields, confirmed));
     let diagram = stored(&write, saved.await?)?;
     Ok((StatusCode::CREATED, Json(diagram)))
 }
@@ -195,16 +220,9 @@ pub async fn update_diagram(
     body: Result<Json<UpdateBody>, JsonRejection>,
 ) -> Result<Json<DiagramWire>, ApiError> {
     let write = Write::authorise(&state, &headers, "shared_diagram.update", Some(&id))?;
-    let b = write.request(body.map_err(body_error))?;
-    let fields = DiagramFields {
-        diagram_type: b.diagram_type,
-        title: b.title,
-        description: b.description,
-        tags: b.tags,
-        body: b.body,
-    };
+    let (revision, fields, confirmed) = write.request(body.map_err(body_error))?.into_fields();
     let saved = blocking(&state, move |space| {
-        space.update(&id, &b.expected_revision, fields, b.confirm_sensitive)
+        space.update(&id, &revision, fields, confirmed)
     });
     Ok(Json(stored(&write, saved.await?)?))
 }
@@ -270,7 +288,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|_| ApiError::new(500, "task panicked".to_string()))
 }
 
-fn body_error(rejection: JsonRejection) -> ApiError {
+pub(crate) fn body_error(rejection: JsonRejection) -> ApiError {
     match rejection {
         r if r.status() == StatusCode::PAYLOAD_TOO_LARGE => ApiError::coded(
             413,

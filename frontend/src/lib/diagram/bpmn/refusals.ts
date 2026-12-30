@@ -2,7 +2,14 @@
 // one line naming its code, plus the daemon's detail and schema reasons.
 // Category and location name a sensitive hit; the matched text is never
 // sent, so it is never shown.
-import { DiagramChatRefused, LibraryRefused, NoteRefused, SharedDiagramRefused, type NoteRefusal } from "../../api";
+import {
+  DiagramChatRefused,
+  LibraryRefused,
+  NoteRefused,
+  RemoteDiagramRefused,
+  SharedDiagramRefused,
+  type NoteRefusal,
+} from "../../api";
 import { isOperatorRequired, OPERATOR_REQUIRED_MESSAGE } from "../../operator";
 
 /** A failure as the UI shows it. */
@@ -48,6 +55,29 @@ const SHARED_TEXT: Record<string, string> = {
   diagrams_unavailable: "The shared diagrams could not be read or written.",
 };
 
+/** Where a remote-diagram refusal needs words of its own. */
+const REMOTE_TEXT: Record<string, string> = {
+  invalid_diagram: SHARED_TEXT.invalid_diagram,
+  stale_revision: SHARED_TEXT.stale_revision,
+  space_full: SHARED_TEXT.space_full,
+  diagram_not_found: "The diagram no longer exists.",
+  diagram_unusable: "The diagram is there, but it cannot be used.",
+  diagram_locked: "Someone else holds the lock.",
+  lock_required: "Lock the diagram first.",
+  lock_lost: "Your lock is gone; nothing was changed.",
+  lock_changed: "The lock changed after it was shown, so nothing was removed. Look at it again.",
+  lock_malformed: "The diagram's lock data is damaged. Force unlock it first.",
+  remote_not_configured: "Remote diagrams are not set up.",
+  remote_bucket_not_private: "The bucket is not protected against public access, so Sebenza does not use it.",
+  remote_space_changed: "The bucket changed since this page showed it. Nothing was saved.",
+  remote_access_denied: "Google Cloud refused access to the bucket.",
+  remote_privacy_unverified: "Sebenza could not check that the bucket is private, so it did nothing.",
+  remote_unavailable: "The bucket could not be reached. Try again.",
+  audit_unavailable: "The force unlock could not be recorded, so nothing was removed.",
+  remote_outcome_unknown: "It may or may not have happened. Look at the diagram and the list before you try again.",
+  diagrams_unavailable: "Something went wrong in Sebenza.",
+};
+
 /** Where a refusal of the diagram helper needs words of its own. The rest say
  *  enough themselves. */
 const CHAT_TEXT: Record<string, string> = {
@@ -91,6 +121,7 @@ export function clientFailure(code: string, detail?: string): Failure {
 export function describeFailure(err: unknown): Failure {
   if (err instanceof NoteRefused) return describeRefusal(err.refusal);
   if (err instanceof LibraryRefused) return reworded(describeRefusal(err.refusal), LIBRARY_TEXT);
+  if (err instanceof RemoteDiagramRefused) return reworded(describeRefusal(err.refusal), REMOTE_TEXT);
   if (err instanceof SharedDiagramRefused) return reworded(describeRefusal(err.refusal), SHARED_TEXT);
   if (err instanceof DiagramChatRefused) {
     const failure = describeRefusal(err.refusal);

@@ -562,12 +562,11 @@ async fn ts39_a_missing_control_token_exits_non_zero_with_the_reason() {
 
 #[tokio::test]
 async fn ts39_an_unreachable_daemon_exits_non_zero_with_the_reason() {
-    // Bind then drop: the port is free and nothing listens on it.
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // Bound but never listening: it refuses connections, and no other test
+    // can be given the port while it is held.
+    let held = tokio::net::TcpSocket::new_v4().unwrap();
+    held.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = held.local_addr().unwrap().port();
     let f = file("unreachable", MINIMAL);
     for args in [
         vec!["validate", "item", f.as_str()],

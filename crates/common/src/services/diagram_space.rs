@@ -8,16 +8,12 @@
 
 use crate::adapters::diagram_space_store::{DiagramListing, DiagramStore, MAX_DIAGRAMS};
 use crate::adapters::json_dir_store::ReadError;
-use crate::bpmn::{BpmnValidator, Rejection, ScanMode};
+use crate::bpmn::Rejection;
 use crate::domain::diagram_component::FieldError;
-use crate::domain::note_codec::is_diagram;
 use crate::domain::shared_diagram::{DiagramFields, MAX_BODY_BYTES, SharedDiagram};
-use crate::services::content_scan::{ScanFinding, note_scan_findings};
+use crate::services::diagram_checks::{CheckError, FieldFindings, screened};
 use crate::util::id::{is_ulid, random_ulid};
 use std::io;
-
-/// Scan hits, each with the field it is in.
-pub type FieldFindings = Vec<(&'static str, ScanFinding)>;
 
 /// Why a call was refused. No variant's message quotes a diagram.
 #[derive(Debug, thiserror::Error)]
@@ -55,6 +51,17 @@ impl From<ReadError> for DiagramSpaceError {
             ReadError::Missing => DiagramSpaceError::NotFound,
             ReadError::Unusable(reason) => DiagramSpaceError::Unreadable(reason),
             ReadError::Io(e) => DiagramSpaceError::Io(e),
+        }
+    }
+}
+
+impl From<CheckError> for DiagramSpaceError {
+    fn from(e: CheckError) -> Self {
+        match e {
+            CheckError::TooLarge => DiagramSpaceError::TooLarge,
+            CheckError::Invalid(e) => DiagramSpaceError::Invalid(e),
+            CheckError::Rejected(r) => DiagramSpaceError::Rejected(r),
+            CheckError::Sensitive(findings) => DiagramSpaceError::Sensitive(findings),
         }
     }
 }
@@ -206,42 +213,6 @@ impl DiagramSpaceService {
             true => Ok(current),
             false => Err(DiagramSpaceError::StaleRevision(Box::new(current))),
         }
-    }
-}
-
-/// `fields` cleaned and checked, with the sensitive text `confirmed` kept.
-/// Every field is scanned before refusing, so the operator sees all hits.
-fn screened(
-    fields: DiagramFields,
-    confirmed: bool,
-) -> Result<(DiagramFields, FieldFindings), DiagramSpaceError> {
-    let mut fields = fields.cleaned();
-    if fields.body.len() > MAX_BODY_BYTES {
-        return Err(DiagramSpaceError::TooLarge);
-    }
-    fields.validate()?;
-    let in_body = match is_diagram(&fields.diagram_type) {
-        true => {
-            let validated = BpmnValidator::shared()
-                .and_then(|v| v.validate(&fields.body, ScanMode::Report))
-                .map_err(DiagramSpaceError::Rejected)?;
-            fields.body = validated.xml;
-            validated.findings
-        }
-        false => note_scan_findings(&fields.body),
-    };
-    let mut findings: FieldFindings = in_body.into_iter().map(|f| ("body", f)).collect();
-    let tags = fields.tags.join("\n");
-    for (field, text) in [
-        ("title", &fields.title),
-        ("description", &fields.description),
-        ("tags", &tags),
-    ] {
-        findings.extend(note_scan_findings(text).into_iter().map(|f| (field, f)));
-    }
-    match findings.is_empty() || confirmed {
-        true => Ok((fields, findings)),
-        false => Err(DiagramSpaceError::Sensitive(findings)),
     }
 }
 

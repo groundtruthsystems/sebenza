@@ -13,7 +13,8 @@ use common::diagram_change::{Agreed, Checked, check_body, check_laid_out, needs_
 use common::domain::note_codec::normalize_newlines;
 use common::domain::shared_diagram::{DiagramFields, SharedDiagram};
 use common::domain::solution::{CredentialClass, sha256_hex};
-use common::services::diagram_space::{DiagramSpaceError, FieldFindings, Saved};
+use common::services::diagram_checks::FieldFindings;
+use common::services::diagram_space::{DiagramSpaceError, Saved};
 use std::collections::HashSet;
 
 /// What the operator approved, for exactly the body with this hash.

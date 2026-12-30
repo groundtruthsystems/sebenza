@@ -24,6 +24,14 @@ pub fn random_hex(n: usize) -> String {
     hex::encode(buf)
 }
 
+/// `n` random bytes as hex, for a secret: an error rather than a guessable
+/// value when the system's random source cannot be read.
+pub fn secret_hex(n: usize) -> std::io::Result<String> {
+    let mut buf = vec![0u8; n];
+    File::open("/dev/urandom")?.read_exact(&mut buf)?;
+    Ok(hex::encode(buf))
+}
+
 /// A random UUIDv4 string (`xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx`).
 pub fn random_uuid() -> String {
     let mut bytes = [0u8; 16];
@@ -86,6 +94,13 @@ mod tests {
         assert!(is_ulid(&id), "{id}");
         let again = random_ulid();
         assert_ne!(id, again);
+    }
+
+    #[test]
+    fn a_secret_is_long_and_never_repeats() {
+        let secret = secret_hex(32).unwrap();
+        assert_eq!(secret.len(), 64);
+        assert_ne!(secret, secret_hex(32).unwrap());
     }
 
     #[test]

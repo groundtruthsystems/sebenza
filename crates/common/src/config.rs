@@ -1,9 +1,11 @@
 use crate::domain::config::{
     AutoNameConfig, AutoNameProvider, AutoPullConfig, CustomAgentConfig, GitHubIntegrationConfig,
     IntegrationConfig, LauncherConfig, LifecycleHooksConfig, LinkedRepoConfig, OneshotConfig,
-    PaneKind, PaneSplit, PaneTemplate, ProfileConfig, ProjectConfig, RuntimeKind, ServiceSpec,
-    SystemAgentConfig, SystemAgentKind, WorkspaceConfig,
+    PaneKind, PaneSplit, PaneTemplate, ProfileConfig, ProjectConfig, RemoteDiagramsConfig,
+    RemoteDiagramsSetting, RuntimeKind, ServiceSpec, SystemAgentConfig, SystemAgentKind,
+    WorkspaceConfig,
 };
+use crate::domain::remote_diagram::{Space, is_unsafe_char};
 use anyhow::{Result, anyhow};
 use indexmap::IndexMap;
 use std::collections::HashMap;
@@ -644,6 +646,89 @@ pub fn load_chat_config_from(
     serde_yaml::from_value(block.clone()).map_err(|e| format!("chat: {e}"))
 }
 
+/// The machine-wide `remoteDiagrams:` block from `~/.ai/sebenza.yaml`.
+pub fn load_remote_diagrams() -> RemoteDiagramsSetting {
+    load_remote_diagrams_from(&global_config_path())
+}
+
+/// [`load_remote_diagrams`] over an explicit file. Any mistake is an
+/// `Invalid` setting whose reason names the fix and quotes nothing, in case
+/// a credential was pasted into the block.
+pub fn load_remote_diagrams_from(path: &Path) -> RemoteDiagramsSetting {
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return RemoteDiagramsSetting::NotConfigured;
+        }
+        Err(_) => return RemoteDiagramsSetting::Invalid("the settings cannot be read".into()),
+    };
+    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(&content) else {
+        return RemoteDiagramsSetting::Invalid("the settings are not valid YAML".into());
+    };
+    match doc.as_mapping().and_then(|m| m.get("remoteDiagrams")) {
+        None => RemoteDiagramsSetting::NotConfigured,
+        Some(block) => match parse_remote_diagrams(block) {
+            Ok(config) => RemoteDiagramsSetting::Configured(config),
+            Err(reason) => RemoteDiagramsSetting::Invalid(format!("remoteDiagrams {reason}")),
+        },
+    }
+}
+
+fn parse_remote_diagrams(
+    block: &serde_yaml::Value,
+) -> std::result::Result<RemoteDiagramsConfig, &'static str> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Block {
+        bucket: Option<String>,
+        #[serde(default)]
+        prefix: String,
+        #[serde(default)]
+        display_name: String,
+    }
+    if block.is_null() {
+        return Err("names no bucket");
+    }
+    let block: Block = serde_yaml::from_value(block.clone())
+        .map_err(|_| "takes only bucket, prefix and displayName, each as text")?;
+    let bucket = block.bucket.ok_or("names no bucket")?;
+    if !is_bucket_name(&bucket) {
+        return Err("has a bucket that is not a Cloud Storage bucket name; leave out gs://");
+    }
+    if !is_object_prefix(&block.prefix) {
+        return Err("has a prefix that is not plain folder names separated by /");
+    }
+    if block.display_name.len() > 200 || block.display_name.chars().any(is_unsafe_char) {
+        return Err("has a displayName that is too long or has hidden characters");
+    }
+    Ok(RemoteDiagramsConfig {
+        space: Space {
+            bucket,
+            prefix: block.prefix,
+        },
+        display_name: block.display_name.trim().to_string(),
+    })
+}
+
+fn is_bucket_name(name: &str) -> bool {
+    let edge = |b: Option<u8>| b.is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    (3..=222).contains(&name.len())
+        && edge(name.bytes().next())
+        && edge(name.bytes().last())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_.".contains(&b))
+}
+
+fn is_object_prefix(prefix: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.".contains(&b);
+    prefix.is_empty()
+        || (prefix.len() <= 200
+            && prefix.split('/').all(|part| {
+                !part.is_empty() && !matches!(part, "." | "..") && part.bytes().all(plain)
+            }))
+}
+
 /// The machine-wide `notify:` block from `~/.ai/sebenza.yaml`. Missing file
 /// or block is the default; a block of the wrong shape is an error.
 pub fn load_notify_config() -> std::result::Result<crate::domain::config::NotifyConfig, String> {
@@ -1276,5 +1361,95 @@ mod chat_config_tests {
         );
         fs::write(&path, "chat:\n  enabled: true\n").unwrap();
         assert!(load_chat_config_from(&path).is_err());
+    }
+}
+
+#[cfg(test)]
+mod remote_diagrams_tests {
+    use super::*;
+
+    fn load(yaml: &str) -> RemoteDiagramsSetting {
+        let id = crate::util::id::random_ulid();
+        let path = std::env::temp_dir().join(format!("sebenza-remote-config-{id}.yaml"));
+        fs::write(&path, yaml).unwrap();
+        let setting = load_remote_diagrams_from(&path);
+        fs::remove_file(&path).unwrap();
+        setting
+    }
+
+    fn reason(yaml: &str) -> String {
+        match load(yaml) {
+            RemoteDiagramsSetting::Invalid(reason) => reason,
+            other => panic!("{yaml}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ts04_no_file_or_block_is_not_configured() {
+        let missing = load_remote_diagrams_from(Path::new("/nonexistent/sebenza.yaml"));
+        assert_eq!(missing, RemoteDiagramsSetting::NotConfigured);
+        for yaml in ["", "notify:\n  pollSecs: 5\n"] {
+            assert_eq!(load(yaml), RemoteDiagramsSetting::NotConfigured);
+        }
+    }
+
+    #[test]
+    fn a_whole_block_is_read_and_only_the_bucket_is_needed() {
+        let configured = |bucket: &str, prefix: &str, name: &str| {
+            RemoteDiagramsSetting::Configured(RemoteDiagramsConfig {
+                space: Space {
+                    bucket: bucket.into(),
+                    prefix: prefix.into(),
+                },
+                display_name: name.into(),
+            })
+        };
+        assert_eq!(
+            load("remoteDiagrams:\n  bucket: synthetic-bucket\n"),
+            configured("synthetic-bucket", "", "")
+        );
+        assert_eq!(
+            load(
+                "remoteDiagrams:\n  bucket: synthetic-bucket\n  prefix: team/a\n  displayName: Ada L\n"
+            ),
+            configured("synthetic-bucket", "team/a", "Ada L")
+        );
+    }
+
+    #[test]
+    fn ts04_every_mistake_turns_remote_off_with_a_reason() {
+        for bad in [
+            "",
+            " {}",
+            " x",
+            "\n  prefix: a",
+            "\n  bucket: [a]",
+            "\n  bucket: abc\n  buckt: x",
+        ] {
+            reason(&format!("remoteDiagrams:{bad}\n"));
+        }
+        for bucket in ["gs://abc", "ab", "Upper", "-abc", "a b c", "../abc"] {
+            let said = reason(&format!("remoteDiagrams:\n  bucket: \"{bucket}\"\n"));
+            assert!(said.contains("bucket name"), "{said}");
+        }
+        for prefix in ["/a", "a/", "a//b", "..", "a/../b", "a b", "a?b"] {
+            let yaml = format!("remoteDiagrams:\n  bucket: abc\n  prefix: \"{prefix}\"\n");
+            assert!(reason(&yaml).contains("prefix"));
+        }
+        reason("remoteDiagrams:\n  bucket: abc\n  displayName: \"a\\u202Eb\"\n");
+        reason("remoteDiagrams: [unclosed\n");
+    }
+
+    #[test]
+    fn a_reason_never_quotes_the_settings() {
+        let secret = "SENTINEL-not-a-real-key";
+        for yaml in [
+            format!("remoteDiagrams: {secret}\n"),
+            format!("remoteDiagrams:\n  bucket: {secret}\n"),
+            format!("remoteDiagrams:\n  bucket: abc\n  key: {secret}\n"),
+            format!("remoteDiagrams: [{secret}\n"),
+        ] {
+            assert!(!reason(&yaml).contains("SENTINEL"));
+        }
     }
 }

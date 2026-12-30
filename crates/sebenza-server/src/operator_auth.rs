@@ -18,6 +18,7 @@
 
 use common::domain::solution::CredentialClass;
 use common::util::id::{random_hex, random_ulid};
+use common::util::secret::same;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
@@ -105,15 +106,6 @@ fn unix(t: SystemTime) -> u64 {
 
 fn new_token() -> String {
     format!("op_{}", random_hex(32))
-}
-
-/// Constant-time-ish comparison; tokens are fixed-length hex.
-fn same(a: &str, b: &str) -> bool {
-    a.len() == b.len()
-        && a.bytes()
-            .zip(b.bytes())
-            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
-            == 0
 }
 
 pub fn verifier_hash(verifier: &str) -> String {

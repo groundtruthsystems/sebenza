@@ -1077,6 +1077,28 @@ impl std::fmt::Display for ApiFailure {
 
 impl std::error::Error for ApiFailure {}
 
+/// The answer to a request for `feature`; see [`Http::newer_request`].
+async fn read_newer(feature: &str, resp: reqwest::Response) -> Result<Value> {
+    let status = resp.status();
+    if status == reqwest::StatusCode::NO_CONTENT {
+        return Ok(Value::Null);
+    }
+    let text = resp.text().await?;
+    let reply = serde_json::from_str(&text).ok().filter(Value::is_object);
+    let unknown_route = status.is_success() || matches!(status.as_u16(), 404 | 405);
+    match reply {
+        Some(body) if status.is_success() => Ok(body),
+        None if unknown_route => Err(anyhow!(
+            "unsupported: this daemon has no {feature}; update it and restart it"
+        )),
+        reply => Err(ApiFailure {
+            status: status.as_u16(),
+            body: reply.unwrap_or(Value::Null),
+        }
+        .into()),
+    }
+}
+
 // --- Component library routes ----------------------------------------------
 
 const LIBRARY_PATH: &str = "/api/diagram-library";
@@ -1106,24 +1128,7 @@ impl Http {
         token: Option<&str>,
     ) -> Result<Value> {
         let resp = self.send_api(method, path, body, token).await?;
-        let status = resp.status();
-        if status == reqwest::StatusCode::NO_CONTENT {
-            return Ok(Value::Null);
-        }
-        let text = resp.text().await?;
-        let reply = serde_json::from_str(&text).ok().filter(Value::is_object);
-        let unknown_route = status.is_success() || matches!(status.as_u16(), 404 | 405);
-        match reply {
-            Some(body) if status.is_success() => Ok(body),
-            None if unknown_route => Err(anyhow!(
-                "unsupported: this daemon has no {feature}; update it and restart it"
-            )),
-            reply => Err(ApiFailure {
-                status: status.as_u16(),
-                body: reply.unwrap_or(Value::Null),
-            }
-            .into()),
-        }
+        read_newer(feature, resp).await
     }
 
     /// `GET /api/diagram-library` — `{entries, unreadable}`.
@@ -1227,6 +1232,139 @@ impl Http {
     }
 }
 
+// --- Remote diagram routes --------------------------------------------------
+
+const REMOTE_PATH: &str = "/api/remote-diagrams";
+/// Carries the lock token; never a URL, which ends up in logs.
+const LOCK_TOKEN_HEADER: &str = "x-sebenza-lock-token";
+/// Names the bucket the user was shown, so that nothing goes to another.
+const REMOTE_SPACE_HEADER: &str = "x-sebenza-remote-space";
+
+/// The operator token of a remote change, with the lock token when one is
+/// held.
+#[derive(Clone, Copy)]
+pub struct RemoteAuth<'a> {
+    pub operator: &'a str,
+    pub lock: Option<&'a str>,
+}
+
+impl Http {
+    async fn remote_request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        token: Option<&str>,
+        header: Option<(&str, &str)>,
+    ) -> Result<Value> {
+        let path = format!("{REMOTE_PATH}{path}");
+        let mut call = self.api_call(method, &path, body, token);
+        if let Some((name, value)) = header {
+            call = call.header(name, value);
+        }
+        read_newer("remote diagrams", self.send(call).await?).await
+    }
+
+    /// A change that sends the lock token, if there is one.
+    async fn remote_change(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        auth: RemoteAuth<'_>,
+    ) -> Result<Value> {
+        let lock = auth.lock.map(|token| (LOCK_TOKEN_HEADER, token));
+        self.remote_request(method, path, body, Some(auth.operator), lock)
+            .await
+    }
+
+    /// `GET /api/remote-diagrams/status`.
+    pub async fn remote_status(&self) -> Result<Value> {
+        self.remote_request(reqwest::Method::GET, "/status", None, None, None)
+            .await
+    }
+
+    /// `GET /api/remote-diagrams` — `{entries, unreadable, truncated}`.
+    pub async fn remote_diagrams(&self) -> Result<Value> {
+        self.remote_request(reqwest::Method::GET, "", None, None, None)
+            .await
+    }
+
+    /// `GET /api/remote-diagrams/{id}` — one diagram with its body and lock.
+    pub async fn remote_diagram(&self, id: &str) -> Result<Value> {
+        let path = format!("/{}", urlencode(id));
+        self.remote_request(reqwest::Method::GET, &path, None, None, None)
+            .await
+    }
+
+    /// `POST /api/remote-diagrams` into `space` (operator token).
+    pub async fn remote_create(&self, body: &Value, space: &str, token: &str) -> Result<Value> {
+        let space = Some((REMOTE_SPACE_HEADER, space));
+        self.remote_request(reqwest::Method::POST, "", Some(body), Some(token), space)
+            .await
+    }
+
+    /// `POST /api/remote-diagrams/copies` into `space` (operator token).
+    pub async fn remote_copy(&self, body: &Value, space: &str, token: &str) -> Result<Value> {
+        let (method, space) = (reqwest::Method::POST, Some((REMOTE_SPACE_HEADER, space)));
+        self.remote_request(method, "/copies", Some(body), Some(token), space)
+            .await
+    }
+
+    /// `PUT /api/remote-diagrams/{id}`; it never creates one.
+    pub async fn remote_update(
+        &self,
+        id: &str,
+        body: &Value,
+        auth: RemoteAuth<'_>,
+    ) -> Result<Value> {
+        let path = format!("/{}", urlencode(id));
+        self.remote_change(reqwest::Method::PUT, &path, Some(body), auth)
+            .await
+    }
+
+    /// `DELETE /api/remote-diagrams/{id}?expectedRevision=` — `{result}`.
+    pub async fn remote_delete(
+        &self,
+        id: &str,
+        revision: &str,
+        auth: RemoteAuth<'_>,
+    ) -> Result<Value> {
+        let (id, revision) = (urlencode(id), urlencode(revision));
+        let path = format!("/{id}?expectedRevision={revision}");
+        self.remote_change(reqwest::Method::DELETE, &path, None, auth)
+            .await
+    }
+
+    /// `POST /api/remote-diagrams/{id}/lock` — `{lockId, token}`.
+    pub async fn remote_lock(&self, id: &str, auth: RemoteAuth<'_>) -> Result<Value> {
+        let path = format!("/{}/lock", urlencode(id));
+        self.remote_change(reqwest::Method::POST, &path, None, auth)
+            .await
+    }
+
+    /// `DELETE /api/remote-diagrams/{id}/lock`.
+    pub async fn remote_release(&self, id: &str, auth: RemoteAuth<'_>) -> Result<()> {
+        let path = format!("/{}/lock", urlencode(id));
+        self.remote_change(reqwest::Method::DELETE, &path, None, auth)
+            .await
+            .map(|_| ())
+    }
+
+    /// `POST /api/remote-diagrams/{id}/force-unlock` of the `shown` lock.
+    pub async fn remote_force_unlock(
+        &self,
+        id: &str,
+        shown: &Value,
+        auth: RemoteAuth<'_>,
+    ) -> Result<()> {
+        let path = format!("/{}/force-unlock", urlencode(id));
+        self.remote_change(reqwest::Method::POST, &path, Some(shown), auth)
+            .await
+            .map(|_| ())
+    }
+}
+
 const CHAT_PATH: &str = "/api/diagram-chat";
 
 impl Http {
@@ -1296,6 +1434,16 @@ impl Http {
         body: Option<&Value>,
         token: Option<&str>,
     ) -> Result<reqwest::Response> {
+        self.send(self.api_call(method, path, body, token)).await
+    }
+
+    fn api_call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        token: Option<&str>,
+    ) -> reqwest::RequestBuilder {
         let mut req = self
             .http
             .request(method.clone(), format!("{}{path}", self.hub));
@@ -1308,9 +1456,12 @@ impl Http {
         if let Some(body) = body {
             req = req.json(body);
         }
-        req.send()
-            .await
-            .map_err(|e| friendly_connect_error(&e, self.port))
+        req
+    }
+
+    async fn send(&self, call: reqwest::RequestBuilder) -> Result<reqwest::Response> {
+        let sent = call.send().await;
+        sent.map_err(|e| friendly_connect_error(&e, self.port))
     }
 
     /// `GET /api/inbox/{id}/notes` — the notes and list hash.
