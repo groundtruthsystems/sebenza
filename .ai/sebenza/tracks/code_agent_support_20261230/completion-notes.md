@@ -53,8 +53,11 @@
   in a release until T-010 is fixed. The ban on headless agy stays.
 
 - Added by the operator in chat (2026-12-31): Grok and agy should also be offered as reviewers. This
-  changes the earlier answer, which kept agy out of the factory roles. Whether it also lifts the ban on
-  headless agy is still to be answered. Nothing is changed for it in this track.
+  is something to prove, not a promise. The ban on headless agy stays, and a terminal tab does not solve it. The
+  follow-on scope must propose something outside agy that prevents writing, and how to prove it. No probes
+  before that scope is confirmed.
+- Grok as a reviewer was then done at the operator's request on its own branch, `grok-reviewer` (`8ef5a70`, from
+  `main`). It is not part of this track.
 
 ## Manual steps still unproven (request `01MB6E2RX51DNAMM51MZHESJZN`, 2026-12-31)
 
@@ -63,7 +66,7 @@
 - Checked again on 5112 without model calls: creating an OpenCode worktree in the dashboard, its terminal,
   idle status, and the empty chat panel with its session name all work.
 
-## Results of TS-37 and TS-35 (run by the agent, 2026-12-31, awaiting the operator's confirmation)
+## Results of TS-37 and TS-35 (run by the agent, 2026-12-31)
 
 The operator allowed the agent to run these with at most 10 short model calls. Real OpenCode 2.7.0, Grok,
 Linux, server on 5112, throwaway repository, code commit `d103772`. 9 calls: 6 replies counted with
@@ -83,8 +86,23 @@ Linux, server on 5112, throwaway repository, code commit `d103772`. 9 calls: 6 r
 
 - Changed from the written steps: step 8 used a prompt without tools, to stay within the calls.
 - The service password is in no file under the test folder, including the server log.
-- Left, because it needs more than the one remaining call: an interrupt while a second OpenCode worktree
-  runs (at least 2 calls), and trying the operator's short check with its 2 prompts. Its steps were tried
-  up to sending.
+- The operator confirmed steps 1 to 9 for `d103772` (request `01MB6HJBRBSG03FVVJMYYE1XWF`) and allowed 6 more
+  calls. All 6 were used:
+
+| Step | Result |
+|---|---|
+| 10 Interrupt with a second worktree running | Pass: both running at 12:20:11; the interrupted one idle at 12:20:15 and stopped at 231; the other finished its 1500 lines at 12:20:31 |
+| 11 The operator's own check, as written | Pass on the second try, on the auto-named worktree: "green" once, then stopped at 301 without an error |
+
+- Step 11, first try: the agent's clicks missed, so its prompts went to `check` and that turn ran to its end.
+  Not a product fault: the selected worktree does survive a reload. Chat was turned on by script, not in the
+  Console window. `my-check` was not touched.
+- Seen in step 10: for about a second after the interrupt, the chat panel said the turn was started outside
+  this chat. It corrected itself. Cosmetic; not fixed.
+- Step 5's stopped state is now captured: the panel shows "Command interrupted by the user".
+- Evidence is in `~/sebenza-evidence/code_agent_support_20261230/` on the operator's machine, not in the
+  repository. The images show the machine's user name and paths, but no secrets.
 - Not tried: service death; macOS; other providers.
-- The `sebenza-cli oneshot` output fix is not in this track's plan; proposed for the follow-on track.
+- The `sebenza-cli oneshot` output fix moves to the follow-on track. The README must say, in phase 8, that
+  `oneshot` does not print OpenCode's replies.
+- No code has changed on this branch since `d103772`, so no step needs repeating.
