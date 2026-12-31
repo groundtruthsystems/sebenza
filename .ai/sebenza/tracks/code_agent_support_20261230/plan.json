@@ -750,14 +750,14 @@
     {
       "id": "phase-6",
       "name": "Chat and interrupt",
-      "status": "backlog",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-6-task-1",
           "name": "Write tests for turn decoding, chat, limits and interrupt",
           "description": "Cover every fixture, foreign sessions, bad exits, refusals, overlap, time and size limits, service loss, and interrupt isolation between worktrees.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/agent_stream.rs",
             "crates/sebenza-server/src/services/agent_stream/",
@@ -796,13 +796,14 @@
             "frontend/src/lib/types.ts",
             "frontend/src/lib/api-contract/schemas.ts",
             "frontend/src/lib/api-contract/test-fixtures.ts"
-          ]
+          ],
+          "commit_sha": "6466bf4"
         },
         {
           "id": "phase-6-task-2",
           "name": "Implement the OpenCode decoder and chat send",
           "description": "Run opencode run on the root session with the message on stdin, stream the decoded reply, and reload the conversation after each turn.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/agent_stream.rs",
             "crates/sebenza-server/src/services/agent_stream/",
@@ -845,13 +846,14 @@
           ],
           "depends_on": [
             "phase-6-task-1"
-          ]
+          ],
+          "commit_sha": "6466bf4"
         },
         {
           "id": "phase-6-task-3",
           "name": "Implement interrupt and turn limits through the service",
           "description": "Interrupt only the root session id, end turns at the time and size limits, and read the real state after any failure.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/agent_stream.rs",
             "crates/sebenza-server/src/services/agent_stream/",
@@ -893,13 +895,14 @@
           ],
           "depends_on": [
             "phase-6-task-1"
-          ]
+          ],
+          "commit_sha": "6466bf4"
         },
         {
           "id": "phase-6-task-4",
           "name": "Implement the restricted environment and auto-naming timeout",
           "description": "Start each OpenCode process with only its allowed variables, and send SIGINT before killing a timed-out auto-naming call.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/agent_stream.rs",
             "crates/sebenza-server/src/services/agent_stream/",
@@ -941,13 +944,14 @@
           ],
           "depends_on": [
             "phase-6-task-1"
-          ]
+          ],
+          "commit_sha": "6466bf4"
         },
         {
           "id": "phase-6-task-5",
           "name": "Show the chat session and turn on OpenCode chat and interrupt",
           "description": "Name the root session in the chat panel, note shared replies, and set both capabilities true on the host.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/agent_stream.rs",
             "crates/sebenza-server/src/services/agent_stream/",
@@ -986,13 +990,14 @@
             "frontend/src/lib/types.ts",
             "frontend/src/lib/api-contract/schemas.ts",
             "frontend/src/lib/api-contract/test-fixtures.ts"
-          ]
+          ],
+          "commit_sha": "6466bf4"
         },
         {
           "id": "phase-6-task-6",
           "name": "Execute test scenarios TS-13, TS-16, TS-17, TS-18, TS-20, TS-21, TS-22, TS-24, TS-25, TS-26, TS-39, TS-40",
           "description": "Run these scenarios as written in test-plan.md and fix what fails within this phase's files.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/services/agent_stream.rs",
             "crates/sebenza-server/src/services/agent_stream/",
@@ -1049,15 +1054,18 @@
           ],
           "depends_on": [
             "phase-6-task-5"
-          ]
+          ],
+          "commit_sha": "6466bf4"
         },
         {
           "id": "phase-6-task-7",
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "6466bf4"
         }
-      ]
+      ],
+      "checkpoint_sha": "6466bf4"
     },
     {
       "id": "phase-7",
