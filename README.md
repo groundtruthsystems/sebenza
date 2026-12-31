@@ -170,8 +170,8 @@ OpenCode needs version **2.7.0 or later**; an older version is refused with a me
 version it needs. All its sessions run in one background service on your machine, and Sebenza reads
 status and history, chats, interrupts and forks through that service.
 
-- **Chat** appears in the narrow (mobile) layout. On a wide screen, turn it on in the browser console
-  with `localStorage.setItem("wt-use-web-chat-ui", "true")` and reload; there is no setting for it yet.
+- **Chat** has no setting yet. Turn it on in the browser console with
+  `localStorage.setItem("wt-use-web-chat-ui", "true")` and reload; it then replaces the terminal view.
   Chat and fork use the session named in the panel. If you switch session inside the terminal,
   Sebenza cannot see it.
 - **OpenCode runs shell commands without asking** unless your OpenCode configuration says otherwise,

@@ -15,7 +15,7 @@ Do not make agy selectable in a release before it either.
   Headless agy stays banned: it runs commands without approval. agy as a reviewer needs something
   outside agy that prevents writing, and proof of it.
 - `sebenza-cli oneshot` does not print OpenCode's replies.
-- A dashboard setting for web chat on wide screens; today it needs the browser console.
+- A dashboard setting for web chat; today it needs the browser console.
 - Not tested: macOS, other OpenCode providers, the service dying during a turn, and running under systemd.
 
 
