@@ -343,14 +343,14 @@
     {
       "id": "phase-4",
       "name": "Session identity and launch",
-      "status": "backlog",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-4-task-1",
           "name": "Write tests for session resolution, version gates and metadata writes",
           "description": "Cover all six launch paths, adoption rules, failures, racing requests, atomic meta.json writes, container launches and leftover plugins.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs",
@@ -380,13 +380,14 @@
             "crates/common/src/services/reconciliation.rs",
             "crates/common/src/adapters/docker.rs",
             "crates/common/src/adapters/lxc.rs"
-          ]
+          ],
+          "commit_sha": "a178f47"
         },
         {
           "id": "phase-4-task-2",
           "name": "Implement the resolve-session step",
           "description": "Create, reuse or adopt a session inside BusyGuard, save its id atomically, and launch with --session on the host.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs",
@@ -426,13 +427,14 @@
           ],
           "depends_on": [
             "phase-4-task-1"
-          ]
+          ],
+          "commit_sha": "a178f47"
         },
         {
           "id": "phase-4-task-3",
           "name": "Implement the version gates and container launch",
           "description": "Refuse old or unreadable versions with 409 on the host and with a printed message in containers, which keep using --continue.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs",
@@ -467,13 +469,14 @@
           ],
           "depends_on": [
             "phase-4-task-1"
-          ]
+          ],
+          "commit_sha": "a178f47"
         },
         {
           "id": "phase-4-task-4",
           "name": "Remove the generated OpenCode plugin",
           "description": "Delete the plugin source and its opencode-* commands, and remove a leftover file only when it matches its recorded hash.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs",
@@ -503,13 +506,14 @@
             "crates/common/src/services/reconciliation.rs",
             "crates/common/src/adapters/docker.rs",
             "crates/common/src/adapters/lxc.rs"
-          ]
+          ],
+          "commit_sha": "a178f47"
         },
         {
           "id": "phase-4-task-5",
           "name": "Execute test scenarios TS-01, TS-06, TS-07, TS-08, TS-09, TS-11, TS-38",
           "description": "Run these scenarios as written in test-plan.md and fix what fails within this phase's files.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs",
@@ -555,15 +559,18 @@
           ],
           "depends_on": [
             "phase-4-task-4"
-          ]
+          ],
+          "commit_sha": "a178f47"
         },
         {
           "id": "phase-4-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "a178f47"
         }
-      ]
+      ],
+      "checkpoint_sha": "a178f47"
     },
     {
       "id": "phase-5",
