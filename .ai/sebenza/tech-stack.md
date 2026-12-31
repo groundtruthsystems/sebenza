@@ -91,7 +91,7 @@ these versions. An upgrade moves all four together. It adds 68 crates to the loc
 | `claude` | — | Session logs under `~/.claude/projects/<encoded-cwd>/` |
 | `grok` | **1.0.5** | xAI "Grok Build" (`curl -fsSL https://x.ai/cli/install.sh \| bash`). Installs to `~/.grok/bin`, which is **not** on a default `PATH`. History from `~/.grok/sessions/<url-encoded-cwd>/<id>/updates.jsonl`. Needs `GROK_CLAUDE_HOOKS_ENABLED=0` and folder trust — see below |
 | `codex` | — | Needs `--enable hooks`; assigns its own session id |
-| `opencode` | **1.18.7** | Installs to `~/.opencode/bin`, which is **not** on a default `PATH`. History is read via `opencode export <id>` (never `--sanitize`, which redacts the transcript). Session store is SQLite; Sebenza never reads it directly |
+| `opencode` | **1.18.7**; 2.7.0 breaks this integration, see "Gate V0" | Installs to `~/.opencode/bin`, which is **not** on a default `PATH`. History is read via `opencode export <id>` (never `--sanitize`, which redacts the transcript). Session store is SQLite; Sebenza never reads it directly |
 
 **Inbox system agent (dated 2026-10-01).** The per-item inbox system agent reuses the
 installed `claude` CLI headlessly — `claude -p --output-format stream-json`, resumed per item
@@ -222,6 +222,83 @@ rediscovered:
   session and is dropped.
 - **goose's `message_count` header is only safe as a zero-vs-nonzero check** — 19 of 99 real
   sessions under-count. Exact matching misclassifies ~1 in 5 as broken.
+
+### Gate V0 results (2026-12-30, track `code_agent_support_20261230`)
+
+Observed on Linux with tmux 3.6, in throwaway repositories, with existing logins and no bypass or
+trust flag. macOS was not tested. Scrubbed fixtures are in `crates/common/src/adapters/testdata/v0/`.
+
+**OpenCode 2.7.0**, on xAI `grok-4.5` (`opencode run --format json -m xai/grok-4.5 [--session <id>]`,
+message on stdin). The operator installed 2.7.0 during V0. On 1.18.18 only one run was made; it
+failed on an expired login with one `error` line and exit code 1. About 25 model calls were used, all
+on Grok; no other provider was tried.
+
+| Probe | Result |
+|---|---|
+| Message starting with `--` on stdin | Pass: taken as text |
+| Success, tool | Pass: `step_start`, `text`, `tool_use`, `step_finish`; exit 0. A tool part has `id`, not `callID` |
+| Denied permission (`"permission":{"bash":"ask"}`) | Pass: the run rejects it itself, even with a terminal open on the session; tool state `error`; exit 0 |
+| Error | Pass: `error` line with `error.type` and `error.message`; exit 1 |
+| Shell command with no permission configured | Runs without asking; this is OpenCode's default |
+| Terminal and `run` on one session | Pass: both use one background service; the open terminal showed the chat turn live, with nothing lost or duplicated |
+| Three messages at once from both | Pass: queued into one turn; two were answered together, and the first was superseded before its reply |
+| SIGINT to the `run` client | Pass: exit 130, tool stopped, turn marked interrupted |
+| SIGKILL to the `run` client | The turn continues in the service and completes |
+| `session.interrupt` through the API | Pass: tool stopped, client exits 1 with an `aborted` error, session idle |
+| Session id chosen by the caller | Pass for ids starting `ses_`; a UUID is refused |
+| `session.create` with a chosen id, then terminal, then chat | Pass: the terminal follows from the first message. Without the create, a terminal on its home screen does not |
+| `session.fork` through the API | Pass: new id, earlier messages kept, opens in a terminal |
+| `/api/event` stream | Pass: `session.execution.started`, `.succeeded` and `.interrupted`, `permission.asked` and `.replied`, `session.created`, tool and text events, all with session ids |
+| `session.execution.failed` event | In the API description, never observed |
+| `/api/session/active` | Lists running sessions; a session waiting for permission is still listed as running; empty when idle |
+| Rejecting a permission prompt in the terminal | The turn ends as `.interrupted`, not `.succeeded` |
+| Terminal with `--session <id> --prompt <text>` on a created session | Pass: the prompt runs in that session |
+| Switching session inside the terminal | No event: the service cannot tell which session a terminal shows |
+| Plugin in the format Sebenza generates | **Fail:** "Plugin must export a default definition"; the current status plugin does not load |
+| Interrupt with two turns running | Pass, for two repositories and for two worktrees of one repository (which share a `projectID`): only the named session stopped, the other finished |
+| Interrupt on an idle session | Returns `interrupted: false`, no error |
+| Service not running (isolated copy, own port) | `opencode service start`, `opencode api` and `opencode session export` each start it |
+| Password after a stop, start or restart | Unchanged in this test; read it each time anyway |
+| Where the service runs | In the process group tree (cgroup) of the program that started it, with its own session |
+| Service killed with SIGKILL, terminal open | The terminal started a new service within 6 s on the same port; the session was kept. `service.json` still named the dead process until then |
+| `opencode service restart`, terminal open | New process; the terminal stayed up |
+| Service port held by another process | The service does not start; the error names the process and `opencode service set port` |
+| Environment of shell commands | Comes from the client: a variable set for `run`, or for the terminal, reached that client's commands |
+| Restart handoff, two writers | Not run: the shared service made them unnecessary |
+| Terminal model | The terminal has no `-m` flag in 2.7; it used the last model chosen, `grok-4.7` |
+
+The service listens on `127.0.0.1`; its port is configurable, so read it each time. API calls without its password get 401. The
+address and password are in `~/.local/state/opencode/service.json` (mode 600). The file also holds the process
+id and the running version (`2.7.0`). `opencode export`,
+the terminal's `--fork` flag and `OPENCODE_TUI_CONFIG` no longer exist; `opencode session export`
+replaces the first. Command output is kept in `~/.local/share/opencode/shell/`. Not tested:
+subagent sessions, whether titles use another model, an upgrade while a session is open, and what
+happens to a turn that is running when the service dies.
+
+**agy 1.6.7** (Antigravity CLI), minimum verified version, on `gemini-helium-low`.
+
+| Probe | Result |
+|---|---|
+| Resume (`--conversation <id>`), stdin prompt, stream | Pass: `init`, `step_update`, `result`; text arrives in pieces |
+| Bad model | Pass: `result` with status `ERROR`; exit 1 |
+| SIGINT, SIGTERM | Pass: exit 1 in about 0.3 s, `finished_reason: interrupted`, tool stopped. **No `Stop` hook fired** |
+| Hooks at start and end | Pass, headless and in the terminal: `PreInvocation`, then `Stop` with `fullyIdle: true` |
+| Hooks in an untrusted folder | Headless runs executed the repository's hooks with no trust prompt |
+| Terminal trust prompt | Shown before anything runs; "Yes" adds the exact folder to `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json` |
+| Command approval, headless | **Fail:** commands ran without approval; one wrote outside the repository |
+| Command approval, terminal | **Fail:** a command ran without approval; the status line shows `auto` |
+| Terminal with `--mode accept-edits`: commands | Pass: a command inside the repository and one aimed outside it each asked first; both were denied and nothing ran |
+| Terminal with `--mode accept-edits`: edit outside the repository | **Fail:** agy changed a file in a separate folder without asking |
+| Ctrl+C in the terminal, subagents | Not tested; the failure above already decided the outcome |
+
+**agy is therefore not a built-in agent.** `init` still detects it. Each trust prompt accepted during
+V0 left an entry for its throwaway folder in `trustedWorkspaces`; no supported removal was found.
+
+agy's changelog calls `auto` "the actual default mode". The operator's settings hold only an allow
+list, which did not cover the commands, and no approval mode, so agy's default is the cause.
+
+agy updates itself in the background: running 1.5.27 replaced it with 1.6.7 during V0. Setting
+`AGY_CLI_DISABLE_AUTO_UPDATE` to exactly `true` stops this; 1.5.27 ignored the value `1`.
 
 `goose` is detected by `init` but is **not** a built-in agent; it remains usable as a custom
 (terminal-only) agent. See `TODO.md`.

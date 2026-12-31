@@ -3,9 +3,9 @@
   "version": "1.0",
   "project": {
     "name": "sebenza",
-    "path": "/home/kevinbayes/git/oss/worktrees/factory/sebenza-648608",
+    "path": "/home/kevinbayes/git/oss/worktrees/factory/sebenza-9cb828",
     "registered_at": "2026-07-27T14:49:46Z",
-    "worktree": "sebenza-648608",
+    "worktree": "sebenza-9cb828",
     "repo_path": "/home/kevinbayes/git/oss/sebenza"
   },
   "tracks": [
@@ -22,6 +22,76 @@
         "completed_tasks": 0,
         "percentage": 0
       }
+    },
+    {
+      "track_id": "code_agent_support_20261230",
+      "type": "feature",
+      "description": "Make OpenCode in-app chat, interrupt, fork, status and history work on OpenCode 2.7.0 and later through its shared local service. agy is detected by init but is not a built-in agent, because gate V0 showed it editing outside the repository without asking. Claude, Codex and Grok unchanged.",
+      "status": "backlog",
+      "origin": {
+        "inbox_item_id": "01MB44A9R3DSQ20AD9TKK9BM12",
+        "worktree": "sebenza-9cb828",
+        "branch": "factory/sebenza-9cb828"
+      },
+      "created_at": "2026-12-31T03:16:24Z",
+      "updated_at": "2026-12-31T14:53:30Z",
+      "design_path": "./tracks/code_agent_support_20261230/design.md",
+      "test_plan_path": "./tracks/code_agent_support_20261230/test-plan.md",
+      "phases_summary": [
+        {
+          "id": "phase-1",
+          "name": "Fixtures, versions and init",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-2",
+          "name": "Capabilities by runtime and the unknown status",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-3",
+          "name": "OpenCode service client",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-4",
+          "name": "Session identity and launch",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-5",
+          "name": "Status and history",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-6",
+          "name": "Chat and interrupt",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-7",
+          "name": "Fork",
+          "status": "backlog"
+        },
+        {
+          "id": "phase-8",
+          "name": "Documentation and final verification",
+          "status": "backlog"
+        }
+      ],
+      "progress": {
+        "total_tasks": 44,
+        "completed_tasks": 0,
+        "percentage": 0
+      },
+      "request": {
+        "request_id": "01MB521E7NBKTAEYPK3HDW8MFR",
+        "status": "resolved",
+        "raised_at": "2026-12-31T03:24:31Z"
+      },
+      "spec_path": "./tracks/code_agent_support_20261230/spec.md",
+      "plan_path": "./tracks/code_agent_support_20261230/plan.json",
+      "current_phase_id": "phase-1"
     }
   ]
 }
