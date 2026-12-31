@@ -34,14 +34,11 @@ pub fn read_worktree_conversation(
         Some("codex") => {
             Some(crate::services::codex_conversation_service::read_worktree_conversation(worktree))
         }
-        // opencode cannot discover its own session; it uses the id the agent reported at
-        // creation, carried on the snapshot as `reported_session_id`.
-        Some("opencode") => Some(
-            crate::services::opencode_conversation_service::read_worktree_conversation(
-                worktree,
-                worktree.reported_session_id.as_deref(),
-            ),
-        ),
+        // Only which session it is. Its messages come from the OpenCode service, which can
+        // be down: `opencode_conversation_service::read_worktree_conversation`.
+        Some("opencode") => {
+            Some(crate::services::opencode_conversation_service::conversation_of(worktree))
+        }
         _ => None,
     }
 }
@@ -130,6 +127,22 @@ mod tests {
         // fallback exhibits.
         assert_eq!(conv.conversation_id, "opencode-pending:/wt");
         assert!(conv.messages.is_empty());
+    }
+
+    #[test]
+    fn an_opencode_conversation_is_the_root_tabs_saved_session() {
+        let mut wt = snapshot(Some("opencode"));
+        let tab = |id: &str, session: &str| {
+            serde_json::from_value(
+                serde_json::json!({"tabId": id, "kind": "agent", "label": id,
+                "sessionId": session, "createdAt": ""}),
+            )
+            .unwrap()
+        };
+        wt.tabs = vec![tab("other", "ses_other"), tab("root", "ses_root")];
+        wt.active_tab_id = Some("other".to_string());
+        wt.reported_session_id = Some("ses_reported".to_string());
+        assert_eq!(resolve_conversation_id(&wt).as_deref(), Some("ses_root"));
     }
 
     #[test]

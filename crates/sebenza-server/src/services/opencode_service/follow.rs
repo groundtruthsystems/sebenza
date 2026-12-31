@@ -13,6 +13,10 @@ pub(crate) trait EventSink: Send + Sync + 'static {
     /// Connected: read the current state, because earlier events were missed.
     fn connected(&self) -> impl Future<Output = ()> + Send;
     fn event(&self, event: Value) -> impl Future<Output = ()> + Send;
+    /// Called every [`super::OpencodeOptions::poll`] while connected, between events.
+    fn tick(&self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
     /// There is no connection, so nothing is known.
     fn lost(&self);
 }
@@ -38,7 +42,12 @@ pub(crate) async fn follow<S: EventSink>(client: Arc<OpencodeClient>, sink: Arc<
                         Some(event) => sink.event(event).await,
                         None => break,
                     },
-                    _ = poll.tick() => if !sink.wanted() { break },
+                    _ = poll.tick() => {
+                        if !sink.wanted() {
+                            break;
+                        }
+                        sink.tick().await;
+                    }
                 }
             }
         }

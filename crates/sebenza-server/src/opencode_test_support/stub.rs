@@ -236,6 +236,11 @@ impl Stub {
             .send(Some(Bytes::copy_from_slice(text.as_bytes())));
     }
 
+    /// End every event connection; the service stays up.
+    pub(crate) fn emit_close(&self) {
+        let _ = self.shared.events.send(None);
+    }
+
     /// Open event connections.
     pub(crate) fn listeners(&self) -> usize {
         self.shared.events.receiver_count()

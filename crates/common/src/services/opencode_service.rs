@@ -71,6 +71,9 @@ pub trait OpencodeService: Send + Sync {
     /// Stop the session's turn; `false` when nothing was running.
     fn interrupt(&self, id: &str) -> Result<bool, OpencodeError>;
     fn activity(&self, id: &str) -> Result<SessionActivity, OpencodeError>;
+    /// The session as `opencode session export`, run in `directory`, prints it. The CLI
+    /// starts a stopped service, so ask the service about the session first.
+    fn export(&self, id: &str, directory: &str) -> Result<String, OpencodeError>;
 }
 
 /// The service of a process that was not given one: always unavailable.
@@ -111,6 +114,9 @@ impl OpencodeService for NoOpencodeService {
         none()
     }
     fn activity(&self, _: &str) -> Result<SessionActivity, OpencodeError> {
+        none()
+    }
+    fn export(&self, _: &str, _: &str) -> Result<String, OpencodeError> {
         none()
     }
 }

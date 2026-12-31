@@ -336,6 +336,7 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
     server::spawn_background_loops(state.clone());
     // Completion repair: at startup, then every five minutes (FR-04).
     services::completion_reconciler::spawn(state.clone());
+    state.manager.follow_opencode();
     start_review_workers(&state, port);
     // Dismissal notices: rebuilt from the log now, then retried on a timer.
     services::notice_dispatcher::spawn(state.inbox.clone(), notify_config.poll_secs);

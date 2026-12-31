@@ -1,316 +1,237 @@
-//! opencode session history.
+//! OpenCode 2.7 session history, as `opencode session export <id>` prints it.
 //!
-//! **Reads through the CLI, not the database.** opencode stores sessions in a SQLite
-//! `opencode.db` (WAL mode), but its schema is internal and undocumented. `opencode export
-//! <id>` is the supported read path and is what this adapter uses.
-//!
-//! Two verified constraints shape this module (see `spec.md` → *Verified findings*):
-//!
-//! 1. **Never pass `--sanitize`.** It redacts message text, tool input, tool output *and*
-//!    metadata, yielding `[redacted:…]` placeholders. It is a transcript-*sharing*
-//!    feature; a sanitized export is useless as chat history.
-//! 2. **`project_id` is per-repository, not per-worktree.** Every worktree of a repo shares
-//!    one project, and `opencode session list` is project-scoped with no directory column.
-//!    Correlation therefore uses `info.directory` from the export, matched exactly.
-//!
-//! The primary path is not discovery at all: Sebenza records the session id it started
-//! (the plugin's `session.created`, or the `sessionID` echoed by `run --format json`).
-//! Discovery by directory costs one `export` per candidate, so it is an orphan-adoption
-//! fallback only — never a per-request poll.
+//! The CLI is the supported read path; OpenCode's own database is never opened. The export
+//! is a flat list of messages: a `user` message holds its text, an `assistant` message
+//! holds `content` items (`text`, `reasoning`, `tool`), and `idle` marks a turn's end.
 
 use crate::services::agents_ui::AgentsUiMessage;
 use serde_json::Value;
 
-/// An exported opencode session: its `info` metadata plus normalized messages.
-pub struct OpencodeSession {
+pub struct ExportedSession {
     pub id: String,
-    /// `info.directory` — the exact worktree path this session belongs to.
+    /// The worktree this session belongs to.
     pub directory: Option<String>,
-    /// `info.version` — useful for surfacing an unsupported-version state.
-    pub version: Option<String>,
     pub messages: Vec<AgentsUiMessage>,
 }
 
-fn part_text(part: &Value) -> String {
-    part.get("text")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string()
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
 }
 
-/// Map one `messages[]` entry's parts onto `AgentsUiMessage`s.
-///
-/// Part types observed in a real export: `text`, `reasoning`, `tool`, `step-start`,
-/// `step-finish`. The step markers are turn boundaries and are not rendered.
-fn map_message(message: &Value, turn_id: &str, order: &mut usize) -> Vec<AgentsUiMessage> {
-    let role = message
-        .get("info")
-        .and_then(|i| i.get("role"))
-        .and_then(Value::as_str)
-        .unwrap_or("assistant");
-    let created = message
-        .get("info")
-        .and_then(|i| i.get("time"))
-        .and_then(|t| t.get("created"))
-        .and_then(Value::as_i64)
-        .map(|ms| ms.to_string());
+/// The chat panel's word for a tool state.
+fn wire_status(status: &str) -> &'static str {
+    match status {
+        "error" | "timeout" | "killed" => "failed",
+        "running" | "streaming" => "inProgress",
+        _ => "completed",
+    }
+}
 
-    let mut out = Vec::new();
-    let Some(parts) = message.get("parts").and_then(Value::as_array) else {
-        return out;
+struct Transcript {
+    messages: Vec<AgentsUiMessage>,
+    /// The user message being answered; a whole turn shares its id.
+    turn_id: String,
+    created_at: Option<String>,
+}
+
+impl Transcript {
+    fn push(&mut self, id: String, role: &str, kind: &str, text: &str) -> &mut AgentsUiMessage {
+        let mut m = AgentsUiMessage::new(
+            id,
+            self.turn_id.clone(),
+            role,
+            kind,
+            text.trim().to_string(),
+        );
+        m.order = self.messages.len();
+        m.created_at = self.created_at.clone();
+        self.messages.push(m);
+        self.messages.last_mut().expect("just pushed")
+    }
+
+    /// A tool call and, once there is any, its result.
+    fn tool(&mut self, part: &Value) {
+        let id = text(&part["id"]).to_string();
+        let name = text(&part["name"]).to_string();
+        let state = &part["state"];
+        let status = wire_status(text(&state["status"]));
+        let command = state["input"]["command"].as_str();
+        let shown = match (command, &state["input"]) {
+            (Some(command), _) => command.to_string(),
+            (None, Value::String(partial)) => partial.clone(),
+            (None, Value::Null) => String::new(),
+            (None, input) => input.to_string(),
+        };
+        let call = self.push(format!("{id}:use"), "assistant", "toolUse", &shown);
+        call.tool_name = Some(name.clone());
+        call.tool_call_id = Some(id.clone());
+        call.command = command.map(str::to_string);
+        call.status = status.to_string();
+
+        let mut output: Vec<&str> = state["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c["text"].as_str())
+            .collect();
+        output.extend(state["error"]["message"].as_str());
+        if status == "inProgress" {
+            return;
+        }
+        let output = output.join("\n");
+        let exit = state["metadata"]["exit"].as_i64();
+        let result = self.push(format!("{id}:result"), "assistant", "toolResult", &output);
+        result.tool_name = Some(name);
+        result.tool_call_id = Some(id);
+        result.exit_code = exit;
+        result.status = status.to_string();
+    }
+}
+
+/// Parse an export. `None` when it is not one. Message and content types this does not
+/// know are skipped, so a new one cannot hide the rest of the conversation.
+pub fn parse_export(export: &str) -> Option<ExportedSession> {
+    let root: Value = serde_json::from_str(export).ok()?;
+    let info = &root["info"];
+    let id = info["id"].as_str()?.to_string();
+    let mut out = Transcript {
+        messages: Vec::new(),
+        turn_id: id.clone(),
+        created_at: None,
     };
-
-    for part in parts {
-        let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
-        let id = part
-            .get("id")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("oc-{}", *order));
-
-        match kind {
-            "text" => {
-                let text = part_text(part);
-                if text.is_empty() {
-                    continue;
+    for message in root["messages"].as_array()? {
+        let message_id = text(&message["id"]).to_string();
+        out.created_at = message["time"]["created"]
+            .as_f64()
+            .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms as i64))
+            .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        match text(&message["type"]) {
+            "user" => {
+                out.turn_id = message_id.clone();
+                out.push(message_id, "user", "text", text(&message["text"]));
+            }
+            "assistant" => {
+                for (n, part) in message["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                {
+                    let kind = match text(&part["type"]) {
+                        "tool" => {
+                            out.tool(part);
+                            continue;
+                        }
+                        "text" => "text",
+                        "reasoning" => "thinking",
+                        _ => continue,
+                    };
+                    let said = text(&part["text"]);
+                    if !said.trim().is_empty() {
+                        out.push(format!("{message_id}:{n}"), "assistant", kind, said);
+                    }
                 }
-                let mut m = AgentsUiMessage::new(id, turn_id.to_string(), role, "text", text);
-                m.order = *order;
-                m.created_at = created.clone();
-                out.push(m);
-                *order += 1;
             }
-            "reasoning" => {
-                let text = part_text(part);
-                if text.is_empty() {
-                    continue;
+            "idle" => {
+                if let Some(error) = message["error"]["message"].as_str() {
+                    out.push(message_id, "assistant", "text", error).status = "failed".to_string();
                 }
-                let mut m = AgentsUiMessage::new(id, turn_id.to_string(), role, "thinking", text);
-                m.order = *order;
-                m.created_at = created.clone();
-                out.push(m);
-                *order += 1;
             }
-            "tool" => {
-                let state = part.get("state").cloned().unwrap_or(Value::Null);
-                let tool_name = part.get("tool").and_then(Value::as_str).map(str::to_string);
-                let command = state
-                    .get("input")
-                    .and_then(|i| i.get("command"))
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                let status = state
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .unwrap_or("completed")
-                    .to_string();
-
-                // The invocation.
-                let invocation_text = command.clone().unwrap_or_else(|| {
-                    state
-                        .get("input")
-                        .map(|i| i.to_string())
-                        .unwrap_or_default()
-                });
-                let mut use_msg = AgentsUiMessage::new(
-                    format!("{id}:use"),
-                    turn_id.to_string(),
-                    role,
-                    "toolUse",
-                    invocation_text,
-                );
-                use_msg.order = *order;
-                use_msg.created_at = created.clone();
-                use_msg.tool_name = tool_name.clone();
-                use_msg.tool_call_id = Some(id.clone());
-                use_msg.command = command;
-                use_msg.status = status.clone();
-                out.push(use_msg);
-                *order += 1;
-
-                // Its result. `state.metadata.exit` gives a real exit code, so no
-                // Codex-style scraping of output text is needed.
-                let output = state
-                    .get("output")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let exit_code = state
-                    .get("metadata")
-                    .and_then(|m| m.get("exit"))
-                    .and_then(Value::as_i64);
-                let truncated = state
-                    .get("metadata")
-                    .and_then(|m| m.get("truncated"))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let text = if truncated {
-                    format!("{output}\n[output truncated by opencode]")
-                } else {
-                    output.to_string()
-                };
-                let mut result = AgentsUiMessage::new(
-                    format!("{id}:result"),
-                    turn_id.to_string(),
-                    role,
-                    "toolResult",
-                    text,
-                );
-                result.order = *order;
-                result.created_at = created.clone();
-                result.tool_name = tool_name;
-                result.tool_call_id = Some(id.clone());
-                result.exit_code = exit_code;
-                result.status = status;
-                out.push(result);
-                *order += 1;
-            }
-            // step-start / step-finish are turn boundaries; anything unknown is skipped
-            // rather than guessed at, so a new part type cannot break the transcript.
             _ => {}
         }
     }
-    out
-}
-
-/// Parse the JSON emitted by `opencode export <id>` (**without** `--sanitize`).
-///
-/// Tolerates unknown fields and malformed input: a shape this does not recognise yields
-/// an empty message list rather than an error, matching the claude/codex parsers.
-pub fn parse_export(text: &str) -> Option<OpencodeSession> {
-    let root: Value = serde_json::from_str(text).ok()?;
-    let info = root.get("info")?;
-    let id = info.get("id").and_then(Value::as_str)?.to_string();
-
-    let mut order = 0usize;
-    let mut messages = Vec::new();
-    if let Some(list) = root.get("messages").and_then(Value::as_array) {
-        for (turn, message) in list.iter().enumerate() {
-            let turn_id = message
-                .get("info")
-                .and_then(|i| i.get("id"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("turn-{turn}"));
-            messages.extend(map_message(message, &turn_id, &mut order));
-        }
-    }
-
-    Some(OpencodeSession {
+    Some(ExportedSession {
         id,
-        directory: info
-            .get("directory")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        version: info
-            .get("version")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        messages,
+        directory: info["location"]["directory"].as_str().map(str::to_string),
+        messages: out.messages,
     })
-}
-
-/// Does this exported session belong to `cwd`?
-///
-/// **Exact string equality, never a prefix match** — `/repo/wt-1` and `/repo/wt-10` would
-/// otherwise collide.
-pub fn session_belongs_to(session: &OpencodeSession, cwd: &str) -> bool {
-    session.directory.as_deref() == Some(cwd)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
-    /// A real `opencode export` payload captured in phase-0-task-3, from a session that
-    /// exercised a bash tool call. Absolute paths were neutralised for portability.
-    const FIXTURE: &str = include_str!("testdata/opencode_export.json");
-
-    fn parsed() -> OpencodeSession {
-        parse_export(FIXTURE).expect("fixture parses")
-    }
-
-    #[test]
-    fn reads_session_metadata_needed_for_correlation_and_version_gating() {
-        let s = parsed();
-        assert!(s.id.starts_with("ses_"), "session id: {}", s.id);
-        assert_eq!(
-            s.directory.as_deref(),
-            Some("/repo/worktrees/example-branch")
-        );
-        assert_eq!(s.version.as_deref(), Some("1.18.7"));
-    }
-
-    #[test]
-    fn maps_tool_parts_to_a_use_and_a_result_with_a_real_exit_code() {
-        let s = parsed();
-        let use_msg = s
-            .messages
+    fn kinds(s: &ExportedSession) -> Vec<(&str, &str, &str, &str)> {
+        s.messages
             .iter()
-            .find(|m| m.kind == "toolUse")
-            .expect("a toolUse message");
-        assert_eq!(use_msg.tool_name.as_deref(), Some("bash"));
-        assert_eq!(use_msg.command.as_deref(), Some("echo hello-from-tool"));
+            .map(|m| {
+                (
+                    m.role.as_str(),
+                    m.kind.as_str(),
+                    m.text.as_str(),
+                    m.status.as_str(),
+                )
+            })
+            .collect()
+    }
 
-        let result = s
-            .messages
-            .iter()
-            .find(|m| m.kind == "toolResult")
-            .expect("a toolResult message");
+    // The recorded 2.7.0 export: empty reasoning and the idle marker are not messages.
+    #[test]
+    fn a_recorded_export_becomes_the_conversation() {
+        let s = parse_export(include_str!("testdata/v0/opencode_2.7.0_export.json")).unwrap();
+        assert_eq!(s.id, "ses_d35c65eaeffel88TXw9KEpGMEY");
+        assert_eq!(s.directory.as_deref(), Some("/work/repo"));
         assert_eq!(
-            result.exit_code,
-            Some(0),
-            "exit code comes from state.metadata.exit, not from scraping output text"
+            kinds(&s),
+            [
+                (
+                    "user",
+                    "text",
+                    "--auto is just text. Reply with exactly: OK ONE",
+                    "completed"
+                ),
+                ("assistant", "text", "OK ONE", "completed"),
+            ]
         );
-        assert!(
-            result.text.contains("hello-from-tool"),
-            "result text: {}",
-            result.text
-        );
-        // The pair must correlate.
-        assert_eq!(use_msg.tool_call_id, result.tool_call_id);
-    }
-
-    #[test]
-    fn maps_text_and_reasoning_and_skips_step_markers() {
-        let s = parsed();
-        let kinds: Vec<&str> = s.messages.iter().map(|m| m.kind.as_str()).collect();
-        assert!(kinds.contains(&"text"), "kinds: {kinds:?}");
-        assert!(
-            !kinds.iter().any(|k| k.contains("step")),
-            "step-start/step-finish are turn boundaries, not messages: {kinds:?}"
-        );
-        // Orders are dense and ascending, since the frontend renders by order.
-        let orders: Vec<usize> = s.messages.iter().map(|m| m.order).collect();
-        assert_eq!(orders, (0..orders.len()).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn correlation_is_exact_never_a_prefix_match() {
-        let s = parsed();
-        assert!(session_belongs_to(&s, "/repo/worktrees/example-branch"));
-        assert!(
-            !session_belongs_to(&s, "/repo/worktrees/example-branch-2"),
-            "a longer sibling path must not match"
-        );
-        assert!(
-            !session_belongs_to(&s, "/repo/worktrees"),
-            "a parent must not match"
+        assert_eq!(s.messages[0].turn_id, s.messages[1].turn_id);
+        assert_eq!(s.messages[1].order, 1);
+        assert_eq!(
+            s.messages[0].created_at.as_deref(),
+            Some("2026-12-31T03:51:44.251Z")
         );
     }
 
     #[test]
-    fn malformed_and_unknown_shapes_degrade_instead_of_panicking() {
-        assert!(parse_export("not json").is_none());
-        assert!(parse_export("{}").is_none(), "no info means no session");
-        // Unknown part types and missing fields are skipped, not fatal.
-        let odd = r#"{"info":{"id":"ses_x"},"messages":[
-            {"info":{"role":"assistant"},"parts":[{"type":"brand-new-part"},{"type":"text"}]}
-        ]}"#;
-        let s = parse_export(odd).expect("parses despite unknown part");
-        assert!(
-            s.messages.is_empty(),
-            "empty text is skipped, unknown type ignored"
+    fn tools_errors_and_unknown_content() {
+        let tool = |id: &str, name: &str, state: Value| json!({"type": "tool", "id": id, "name": name, "state": state});
+        let export = json!({"info": {"id": "ses_1"}, "messages": [
+            {"id": "msg_1", "type": "user", "time": {"created": 1}, "text": "go"},
+            {"id": "msg_2", "type": "assistant", "time": {"created": 2}, "content": [
+                {"type": "reasoning", "text": "hm"},
+                tool("a", "shell", json!({"status": "completed", "input": {"command": "ls"},
+                    "content": [{"type": "text", "text": "x"}, {"type": "file"}], "metadata": {"exit": 0}})),
+                tool("b", "read", json!({"status": "error", "input": {"path": "p"},
+                    "error": {"type": "t", "message": "denied"}})),
+                tool("c", "read", json!({"status": "streaming", "input": "{\"pa"})),
+                {"type": "new-kind"}]},
+            {"id": "msg_3", "type": "model-switched", "time": {"created": 3}},
+            {"id": "msg_4", "type": "idle", "time": {"created": 4}, "outcome": "failed",
+                "error": {"type": "provider.auth", "message": "no login"}},
+        ]});
+        let s = parse_export(&export.to_string()).unwrap();
+        assert_eq!(
+            kinds(&s),
+            [
+                ("user", "text", "go", "completed"),
+                ("assistant", "thinking", "hm", "completed"),
+                ("assistant", "toolUse", "ls", "completed"),
+                ("assistant", "toolResult", "x", "completed"),
+                ("assistant", "toolUse", "{\"path\":\"p\"}", "failed"),
+                ("assistant", "toolResult", "denied", "failed"),
+                ("assistant", "toolUse", "{\"pa", "inProgress"),
+                ("assistant", "text", "no login", "failed"),
+            ]
         );
-        assert_eq!(s.directory, None);
+        assert_eq!(s.messages[3].exit_code, Some(0));
+        assert_eq!(s.messages[2].tool_call_id, s.messages[3].tool_call_id);
+        assert!(s.messages.iter().all(|m| m.turn_id == "msg_1"));
+    }
+
+    #[test]
+    fn anything_else_is_not_an_export() {
+        for bad in ["", "not json", "{}", r#"{"info":{"id":"ses_1"}}"#] {
+            assert!(parse_export(bad).is_none(), "{bad}");
+        }
     }
 }

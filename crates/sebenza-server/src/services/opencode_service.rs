@@ -6,6 +6,7 @@
 //! from, so it cannot reach a log, a route or the browser.
 
 pub(crate) mod follow;
+pub(crate) mod status;
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +52,9 @@ pub struct OpencodeOptions {
     pub start_timeout: Duration,
     /// Largest JSON response read into memory.
     pub max_body: usize,
+    /// Limits for one `session export`: a whole conversation, tool output included.
+    pub export_timeout: Duration,
+    pub max_export: usize,
     /// Largest single event line.
     pub max_event: usize,
     /// The service sends a heartbeat every 15 s; silence beyond this is a dead stream.
@@ -75,6 +79,8 @@ impl Default for OpencodeOptions {
             request_timeout: Duration::from_secs(10),
             start_timeout: Duration::from_secs(20),
             max_body: 8 * 1024 * 1024,
+            export_timeout: Duration::from_secs(30),
+            max_export: 32 * 1024 * 1024,
             max_event: 4 * 1024 * 1024,
             event_silence: Duration::from_secs(45),
             retry_min: Duration::from_secs(1),
@@ -90,6 +96,8 @@ pub struct OpencodeClient {
     runtime: tokio::runtime::Handle,
     /// One `service start` at a time.
     starting: std::sync::Mutex<()>,
+    /// Sessions whose status should be read again.
+    rereads: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 fn unavailable<T>(message: &str) -> Result<T, OpencodeError> {
@@ -113,6 +121,7 @@ impl OpencodeClient {
             http,
             runtime: tokio::runtime::Handle::current(),
             starting: std::sync::Mutex::new(()),
+            rereads: Default::default(),
         }
     }
 
@@ -268,6 +277,59 @@ impl OpencodeClient {
             Some(list) if !list.is_empty() => SessionActivity::AwaitingPermission,
             _ => SessionActivity::Running,
         })
+    }
+
+    /// Have the status follower read this session's state again soon.
+    pub(crate) fn request_reread(&self, id: &str) {
+        self.rereads.lock().unwrap().insert(id.to_string());
+    }
+
+    fn take_rereads(&self) -> std::collections::HashSet<String> {
+        std::mem::take(&mut *self.rereads.lock().unwrap())
+    }
+
+    async fn export_of(&self, id: &str, directory: &str) -> Result<String, OpencodeError> {
+        use tokio::io::AsyncReadExt;
+        let failed = "OpenCode could not export this conversation";
+        let Ok(mut child) = tokio::process::Command::new(&self.options.binary)
+            .args(["session", "export", id])
+            .current_dir(directory)
+            .env_clear()
+            .envs(basic_env())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+        else {
+            return unavailable(&format!("{failed}: `opencode` could not be run"));
+        };
+        let limit = self.options.max_export as u64;
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let stdout = child.stdout.take().expect("piped");
+        let stderr = child.stderr.take().expect("piped");
+        let work = async {
+            // One byte over the limit tells a full export from a cut one.
+            let mut stdout = stdout.take(limit + 1);
+            let mut stderr = stderr.take(64 * 1024);
+            let _ = tokio::join!(stdout.read_to_end(&mut out), stderr.read_to_end(&mut err));
+            if out.len() as u64 > limit {
+                return None;
+            }
+            child.wait().await.ok()
+        };
+        let Ok(status) = tokio::time::timeout(self.options.export_timeout, work).await else {
+            return unavailable(&format!("{failed} in time"));
+        };
+        match status {
+            None => unavailable(&format!("{failed}: it is too large")),
+            Some(status) if status.success() => Ok(self.redact(&String::from_utf8_lossy(&out))),
+            Some(_) => {
+                let detail = self.redact(&String::from_utf8_lossy(&err));
+                let detail: String = detail.trim().chars().take(400).collect();
+                unavailable(&format!("{failed}: {detail}"))
+            }
+        }
     }
 
     fn start_service(&self) -> Result<(), OpencodeError> {
@@ -579,6 +641,13 @@ impl OpencodeService for OpencodeClient {
             return Ok(SessionActivity::Inactive);
         }
         self.runtime.block_on(self.activity_of(id))
+    }
+
+    fn export(&self, id: &str, directory: &str) -> Result<String, OpencodeError> {
+        if !is_session_id(id) {
+            return unavailable("OpenCode could not export this conversation");
+        }
+        self.runtime.block_on(self.export_of(id, directory))
     }
 }
 

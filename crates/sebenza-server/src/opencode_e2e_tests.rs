@@ -3,7 +3,7 @@
 use crate::opencode_test_support::stub::{self, Stub, eventually};
 use crate::opencode_test_support::{Bench, CREATED_AT, CREATED_MS, Project, in_private_tmux};
 use crate::operator_e2e_tests::{Daemon, TOKEN};
-use common::domain::model::WorktreeTab;
+use common::domain::model::{AgentLifecycle, WorktreeTab};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -82,7 +82,7 @@ async fn ts06_every_launch_opens_a_saved_session() {
     assert_eq!(code, 201, "{v}");
     let wt = wt_path(&b, "feat");
     let root = b.saved(&wt, "root").unwrap();
-    assert_eq!(b.launched(1).await, [root.clone()]);
+    assert_eq!(b.launched(1).await, std::slice::from_ref(&root));
     let first = &b.stub.cli_calls(&["--session"])[0];
     assert_eq!(first.args, ["--session", &root, "--prompt", "hello"]);
     let made = b.stub.sessions();
@@ -360,4 +360,238 @@ async fn ts27_a_saved_id_that_is_not_an_id_is_never_used() {
     let id = b.saved(&wt, "root").unwrap();
     assert_eq!(b.launched(1).await, [id]);
     assert!(b.stub.calls_with("touch").is_empty());
+}
+
+/// A daemon with the stub service, following its events; no terminals.
+async fn followed() -> (Stub, Daemon, Project) {
+    let stub = Stub::start().await;
+    let d = Daemon::start_with(Default::default(), Some(stub.client())).await;
+    let p = Project::new(&d);
+    d.state.manager.follow_opencode();
+    (stub, d, p)
+}
+
+/// Mark a worktree's terminal open, as reconciliation does when tmux has its window.
+fn open(p: &Project, branch: &str) {
+    let mut runtime = p.app.runtime.lock().unwrap();
+    runtime.set_session_state(&format!("id-{branch}"), true, None, 1);
+}
+
+fn status(p: &Project, branch: &str) -> (AgentLifecycle, Option<String>) {
+    let runtime = p.app.runtime.lock().unwrap();
+    let state = runtime.get_worktree_by_branch(branch).unwrap();
+    (state.agent.lifecycle, state.agent.last_error)
+}
+
+async fn becomes(p: &Project, branch: &str, want: AgentLifecycle) {
+    eventually(&format!("{branch} to be {want:?}"), || {
+        status(p, branch).0 == want
+    })
+    .await;
+}
+
+// TS-12: the status rule, for the root session only.
+#[tokio::test]
+async fn ts12_only_the_root_session_sets_the_status() {
+    use AgentLifecycle::*;
+    let (stub, _d, p) = followed().await;
+    let oc = p.worktree("oc", "opencode", "host", Some("ses_root"));
+    let cl = p.worktree("cl", "claude", "host", None);
+    let _box = p.worktree("box", "opencode", "lxc", Some("ses_box"));
+    let _none = p.worktree("none", "opencode", "host", Some(OLD_UUID));
+    for wt in [&oc, &cl] {
+        p.edit_meta(wt, |m| {
+            let id = if m.agent == "claude" {
+                "ses_incl"
+            } else {
+                "ses_tab"
+            };
+            m.tabs
+                .as_mut()
+                .unwrap()
+                .push(agent_tab("agent-1", Some(id)));
+        });
+    }
+    for branch in ["oc", "cl", "box", "none"] {
+        open(&p, branch);
+    }
+    let claude = status(&p, "cl");
+    becomes(&p, "oc", Idle).await;
+    for (event, want) in [
+        ("session.execution.started", Running),
+        ("permission.asked", AwaitingPermission),
+        ("permission.replied", Running),
+        ("session.execution.succeeded", Idle),
+        ("session.execution.started", Running),
+        ("session.execution.interrupted", Idle),
+    ] {
+        // Nobody else's event changes anything; these arrive first.
+        for other in ["ses_tab", "ses_incl", "ses_box", "ses_child", "ses_unknown"] {
+            stub.emit("session.execution.failed", other);
+        }
+        stub.emit(event, "ses_root");
+        becomes(&p, "oc", want).await;
+    }
+    // An error stays through a reread and ends with the next turn.
+    stub.emit_raw(&format!(
+        "data: {}\n\n",
+        json!({"type": "session.execution.failed", "data": {"sessionID": "ses_root",
+            "error": {"type": "provider.auth", "message": format!("no login {}", stub::PASSWORD)}}})
+    ));
+    becomes(&p, "oc", Error).await;
+    assert_eq!(status(&p, "oc").1.as_deref(), Some("no login [removed]"));
+    p.app.opencode.as_ref().unwrap().request_reread("ses_root");
+    let reads = stub.calls_with("/api/session/active").len();
+    eventually("a reread", || {
+        stub.calls_with("/api/session/active").len() > reads
+    })
+    .await;
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(status(&p, "oc").0, Error);
+    stub.emit("session.execution.started", "ses_root");
+    becomes(&p, "oc", Running).await;
+    assert_eq!(status(&p, "oc").1, None);
+
+    assert_eq!(status(&p, "cl"), claude);
+    assert_eq!(status(&p, "box").0, Unknown);
+    assert_eq!(status(&p, "none").0, Unknown);
+    assert_eq!(stub.listeners(), 1, "one connection for all worktrees");
+}
+
+// TS-15: a stopped service makes every status unknown; it is found again on a new port and
+// the state is read, not guessed.
+#[tokio::test]
+async fn ts15_status_is_unknown_without_the_service_and_recovers() {
+    use AgentLifecycle::*;
+    let (stub, _d, p) = followed().await;
+    for (branch, session) in [
+        ("a", "ses_a"),
+        ("b", "ses_b"),
+        ("c", "ses_c"),
+        ("e", "ses_e"),
+    ] {
+        let wt = p.worktree(branch, "opencode", "host", Some(session));
+        stub.add_session(session, &wt, CREATED_MS);
+    }
+    stub.set_active("ses_a", false);
+    stub.set_active("ses_b", true);
+    for branch in ["a", "b", "c", "e"] {
+        open(&p, branch);
+    }
+    becomes(&p, "a", Running).await;
+    becomes(&p, "b", AwaitingPermission).await;
+    becomes(&p, "c", Idle).await;
+    becomes(&p, "e", Idle).await;
+    stub.emit("session.execution.failed", "ses_e");
+    becomes(&p, "e", Error).await;
+
+    stub.stop_service();
+    for branch in ["a", "b", "c", "e"] {
+        becomes(&p, branch, Unknown).await;
+    }
+    // While it was away, one turn ended and another began.
+    stub.set_inactive("ses_a");
+    stub.set_active("ses_c", false);
+    stub.run_service().await;
+    becomes(&p, "a", Idle).await;
+    becomes(&p, "b", AwaitingPermission).await;
+    becomes(&p, "c", Running).await;
+    becomes(&p, "e", Error).await;
+
+    // A service too old to use is not guessed at either.
+    stub.patch_service_file(|v| v["version"] = json!("2.6.9"));
+    stub.emit_close();
+    becomes(&p, "b", Unknown).await;
+    // Nothing started the service.
+    assert!(stub.cli_calls(&["service"]).is_empty());
+    // With no open OpenCode worktree there is no connection.
+    stub.patch_service_file(|v| v["version"] = json!("2.7.0"));
+    becomes(&p, "b", AwaitingPermission).await;
+    for branch in ["a", "b", "c", "e"] {
+        let mut runtime = p.app.runtime.lock().unwrap();
+        runtime.set_session_state(&format!("id-{branch}"), false, None, 0);
+    }
+    eventually("the connection to close", || stub.listeners() == 0).await;
+}
+
+fn export_of(id: &str, directory: &str) -> String {
+    let export = json!({"info": {"id": id, "location": {"directory": directory}}, "messages": [
+        {"id": "msg_1", "type": "user", "time": {"created": 1}, "text": "question"},
+        {"id": "msg_2", "type": "assistant", "time": {"created": 2},
+            "content": [{"type": "text", "text": format!("answer {}", stub::PASSWORD)}]}]});
+    format!("cat <<'EOF'\n{export}\nEOF\n")
+}
+
+// TS-30: history is the root tab's session, whichever tab is selected.
+#[tokio::test]
+async fn ts30_history_is_the_root_tabs_session() {
+    let (stub, d, p) = followed().await;
+    let wt = p.worktree("oc", "opencode", "host", Some("ses_root"));
+    p.edit_meta(&wt, |m| {
+        m.tabs
+            .as_mut()
+            .unwrap()
+            .push(agent_tab("agent-1", Some("ses_tab")));
+        m.active_tab_id = Some("agent-1".to_string());
+    });
+    stub.add_session("ses_root", &wt, CREATED_MS);
+    stub.add_session("ses_tab", &wt, CREATED_MS);
+    stub.on_export(&export_of("ses_root", &wt.to_string_lossy()));
+    let (code, v) = d
+        .send(d.spa("GET", &p.path("agents/worktrees/oc/history"), TOKEN))
+        .await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["conversation"]["conversationId"], "ses_root");
+    let texts: Vec<_> = v["conversation"]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, ["question", "answer [removed]"]);
+    let calls = stub.cli_calls(&["session"]);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].args, ["session", "export", "ses_root"]);
+    assert!(calls[0].env.keys().all(|k| !k.starts_with("SEBENZA_")));
+}
+
+// TS-31: each reason history is unavailable is said, and nothing is started.
+#[tokio::test]
+async fn ts31_unavailable_history_says_why_and_starts_nothing() {
+    let (stub, d, p) = followed().await;
+    let wt = p.worktree("oc", "opencode", "host", Some("ses_root"));
+    let _none = p.worktree("none", "opencode", "host", Some(OLD_UUID));
+    stub.on_export(&export_of("ses_root", &wt.to_string_lossy()));
+    let history = async |branch: &str, want: u16, says: &str| {
+        let path = p.path(&format!("agents/worktrees/{branch}/history"));
+        let (code, v) = d.send(d.spa("GET", &path, TOKEN)).await;
+        assert_eq!(code, want, "{v}");
+        assert!(v.to_string().contains(says), "{says}: {v}");
+        assert!(!v.to_string().contains(stub::PASSWORD), "{v}");
+    };
+    history("none", 409, "no saved OpenCode session").await;
+    history("oc", 409, "no longer has").await;
+    stub.add_session("ses_root", &p.root, CREATED_MS);
+    history("oc", 409, "no longer has").await;
+    stub.remove_session("ses_root");
+    stub.add_session("ses_root", &wt, CREATED_MS);
+
+    stub.set_version("1.18.18");
+    history("oc", 409, "2.7.0").await;
+    stub.set_version("opencode v2.7.0");
+    assert!(stub.cli_calls(&["session"]).is_empty());
+
+    stub.on_export(&format!("echo 'broken {}' >&2; exit 3", stub::PASSWORD));
+    history("oc", 503, "broken [removed]").await;
+    // The export of another session or directory is never shown.
+    stub.on_export(&export_of("ses_other", &wt.to_string_lossy()));
+    history("oc", 503, "could not be read").await;
+    stub.on_export(&export_of("ses_root", "/elsewhere"));
+    history("oc", 503, "could not be read").await;
+
+    let exports = stub.cli_calls(&["session"]).len();
+    stub.stop_service();
+    history("oc", 503, "Opening an OpenCode tab starts it").await;
+    assert_eq!(stub.cli_calls(&["session"]).len(), exports);
+    assert!(stub.cli_calls(&["service"]).is_empty());
 }

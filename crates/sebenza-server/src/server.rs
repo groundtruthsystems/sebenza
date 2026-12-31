@@ -1510,6 +1510,12 @@ async fn agents_conversation(
         {
             return Err((409u16, reason));
         }
+        if worktree.agent_name.as_deref() == Some("opencode") {
+            return common::services::opencode_conversation_service::read_worktree_conversation(
+                app.opencode_service().as_ref(),
+                &worktree,
+            );
+        }
         common::services::conversation_router::read_worktree_conversation(&worktree).ok_or_else(
             || {
                 (
@@ -1893,7 +1899,13 @@ async fn agents_stream_socket(
                     let conv =
                         common::services::conversation_router::read_worktree_conversation(&w)?
                             .conversation;
-                    Some((conv.conversation_id, conv.messages.len() as u64))
+                    // OpenCode's messages are not read here, so live ones are numbered
+                    // after any history the panel can have loaded.
+                    let next_order = match conv.provider.as_str() {
+                        "opencode" => 1_000_000,
+                        _ => conv.messages.len() as u64,
+                    };
+                    Some((conv.conversation_id, next_order))
                 })
         })
         .await

@@ -265,6 +265,13 @@ impl ProjectManager {
         self
     }
 
+    /// Keep OpenCode worktrees' status up to date from the service's events.
+    pub fn follow_opencode(self: &Arc<Self>) {
+        if let Some(client) = &self.opencode {
+            crate::services::opencode_service::status::spawn(self.clone(), client.clone());
+        }
+    }
+
     pub fn get(&self, prefix: &str) -> Option<Arc<ProjectApp>> {
         self.projects.lock().unwrap().get(prefix).cloned()
     }
