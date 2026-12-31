@@ -537,9 +537,15 @@ impl Http {
     }
 
     /// Returns the created tab (id + label).
-    pub async fn create_tab(&self, base: &str, name: &str) -> Result<WorktreeTab> {
+    pub async fn create_tab(
+        &self,
+        base: &str,
+        name: &str,
+        source_tab_id: Option<&str>,
+    ) -> Result<WorktreeTab> {
+        let body = fork_body(source_tab_id);
         let v = self
-            .post(&format!("{base}/api/worktrees/{name}/tabs"), json!({}))
+            .post(&format!("{base}/api/worktrees/{name}/tabs"), body)
             .await?;
         Ok(serde_json::from_value::<CreatedTab>(v)?.tab)
     }
@@ -1559,9 +1565,27 @@ fn urlencode(s: &str) -> String {
         .collect()
 }
 
+/// Without a tab the server forks the root, whatever its agent.
+fn fork_body(source_tab_id: Option<&str>) -> Value {
+    match source_tab_id {
+        Some(id) => json!({ "sourceTabId": id }),
+        None => json!({}),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // TS-28, TS-34
+    #[test]
+    fn a_fork_names_its_source_only_when_one_is_given() {
+        assert_eq!(fork_body(None), json!({}));
+        assert_eq!(
+            fork_body(Some("agent-1")),
+            json!({"sourceTabId": "agent-1"})
+        );
+    }
 
     // TS-16 (inbox_completed_filter): `--all` sends both flags.
     #[test]

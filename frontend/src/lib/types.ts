@@ -1,4 +1,5 @@
 import type {
+  AgentCapabilities,
   AgentId,
   BuiltInAgentId,
   OneshotConfig,
@@ -170,6 +171,8 @@ export interface WorktreeInfo {
   /** Whether this worktree is waiting on an explicit human response. Drives the
    *  active-worktree ticker; `status` alone cannot express it. */
   feedbackState: WorktreeFeedbackState;
+  /** What the agent can do in this worktree's runtime; absent on older servers. */
+  capabilities?: AgentCapabilities;
   elapsed: string;
   profile: string | null;
   agentName: AgentId | null;

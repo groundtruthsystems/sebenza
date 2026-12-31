@@ -6,6 +6,7 @@ export function agentIconVisible(status: string, unread: boolean): boolean {
     status === "waiting" ||
     status === "awaiting-permission" ||
     status === "error" ||
+    status === "unknown" ||
     (status === "done" && unread)
   );
 }
@@ -91,6 +92,13 @@ function Icon({ status, size, unread }: { status: string; size: number; unread: 
       </svg>
     );
   }
+  if (status === "unknown") {
+    return (
+      <span className="text-muted font-semibold leading-none" style={{ fontSize: size }} title="Status unknown">
+        ?
+      </span>
+    );
+  }
   return null;
 }
 
@@ -109,7 +117,11 @@ export default function AgentStatusIcon({
   return (
     <span className={`text-xs px-2 py-0.5 rounded-xl flex items-center gap-1 ${pillClass(status)}`}>
       <Icon status={status} size={size} unread={unread} />
-      {status === "awaiting-permission" ? "needs approval" : status || "idle"}
+      {status === "awaiting-permission"
+        ? "needs approval"
+        : status === "unknown"
+          ? "status unknown"
+          : status || "idle"}
     </span>
   );
 }

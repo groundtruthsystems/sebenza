@@ -5,7 +5,7 @@
 use crate::domain::config::{CustomAgentConfig, ProjectConfig};
 use serde::Serialize;
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentCapabilities {
     pub terminal: bool,
     pub in_app_chat: bool,
@@ -151,31 +151,72 @@ pub fn capabilities_for(id: BuiltinAgentId) -> AgentCapabilities {
             pinnable_session_id: false,
             permission_interception: false,
         },
-        // opencode arrives incrementally: the terminal works as soon as the agent is
-        // registered, while chat, history and lifecycle status depend on the generated
-        // plugin and the export-based adapter landing later in this phase. Each flag is
-        // flipped by the task that makes it true, so the UI never advertises something
-        // that does not work yet.
+        // Everything but the terminal goes through OpenCode's service, which only a host
+        // worktree can reach: see `effective_capabilities`.
         BuiltinAgentId::Opencode => AgentCapabilities {
             terminal: true,
-            // Chat still needs a StreamProvider; history does not.
-            in_app_chat: false,
-            // Enabled by phase-2 tasks 5-7: the export-based adapter plus the
-            // session.created -> agentctl -> runtime-state round trip.
+            // `opencode run --session <id>`.
+            in_app_chat: true,
+            // `opencode session export <id>`.
             conversation_history: true,
-            interrupt: false,
-            // `-c` / `--session <id>` resume works from launch.
+            interrupt: true,
+            // `--session <id>`; `--continue` in a container.
             resume: true,
-            // `--fork` plus session.parent_id lineage.
             fork: true,
-            // No pin flag, but `session.created` (plugin event) and `run --format json`
-            // both surface the id at creation, so no polling is needed either.
-            pinnable_session_id: true,
+            // Its id comes from the service, which creates the session before the launch.
+            pinnable_session_id: false,
             // `permission.ask` has a mutable status in the plugin types, but
             // phase-0-task-2 could not observe it firing. Stays false until the
             // phase-3 spike proves it drivable.
             permission_interception: false,
         },
+    }
+}
+
+/// The runtime whose agents Sebenza can chat with, interrupt and fork.
+pub const HOST_RUNTIME: &str = "host";
+
+/// Runtimes a worktree can launch any agent in, as a terminal at least.
+pub const SUPPORTED_RUNTIMES: &[&str] = &[HOST_RUNTIME, "lxc", "apple"];
+
+/// What `agent` can do in `runtime` (the `meta.json` value). The only source for server
+/// checks, snapshots and the UI: outside the host an agent's process and sessions are out
+/// of Sebenza's reach, so chat, interrupt and fork are off there. OpenCode's history lives
+/// behind its service, which is equally unreachable. An unrecognised runtime is treated
+/// like a container.
+pub fn effective_capabilities(agent: &AgentDefinition, runtime: &str) -> AgentCapabilities {
+    let mut caps = agent.capabilities.clone();
+    if runtime != HOST_RUNTIME {
+        caps.in_app_chat = false;
+        caps.interrupt = false;
+        caps.fork = false;
+        if is_opencode(agent) {
+            caps.conversation_history = false;
+        }
+    }
+    caps
+}
+
+/// Whether this is the built-in OpenCode agent.
+pub fn is_opencode(agent: &AgentDefinition) -> bool {
+    matches!(
+        agent.implementation,
+        AgentImplementation::Builtin(BuiltinAgentId::Opencode)
+    )
+}
+
+impl From<AgentCapabilities> for AgentCapabilitiesWire {
+    fn from(c: AgentCapabilities) -> Self {
+        AgentCapabilitiesWire {
+            terminal: c.terminal,
+            in_app_chat: c.in_app_chat,
+            conversation_history: c.conversation_history,
+            interrupt: c.interrupt,
+            resume: c.resume,
+            fork: c.fork,
+            pinnable_session_id: c.pinnable_session_id,
+            permission_interception: c.permission_interception,
+        }
     }
 }
 
@@ -286,18 +327,7 @@ pub fn normalize_custom_agent_id(label: &str) -> String {
 
 // --- Wire types ---
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentCapabilitiesWire {
-    pub terminal: bool,
-    pub in_app_chat: bool,
-    pub conversation_history: bool,
-    pub interrupt: bool,
-    pub resume: bool,
-    pub fork: bool,
-    pub pinnable_session_id: bool,
-    pub permission_interception: bool,
-}
+pub use crate::domain::model::AgentCapabilitiesWire;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -306,6 +336,7 @@ pub struct AgentDetailsWire {
     pub label: String,
     pub kind: &'static str,
     pub capabilities: AgentCapabilitiesWire,
+    pub supported_runtimes: Vec<&'static str>,
     // `.nullable()` in the contract → emit `null` (not omitted) for built-ins.
     pub start_command: Option<String>,
     pub resume_command: Option<String>,
@@ -323,16 +354,8 @@ fn to_details(agent: AgentDefinition) -> AgentDetailsWire {
         id: agent.id,
         label: agent.label,
         kind: agent.kind,
-        capabilities: AgentCapabilitiesWire {
-            terminal: agent.capabilities.terminal,
-            in_app_chat: agent.capabilities.in_app_chat,
-            conversation_history: agent.capabilities.conversation_history,
-            interrupt: agent.capabilities.interrupt,
-            resume: agent.capabilities.resume,
-            fork: agent.capabilities.fork,
-            pinnable_session_id: agent.capabilities.pinnable_session_id,
-            permission_interception: agent.capabilities.permission_interception,
-        },
+        capabilities: agent.capabilities.into(),
+        supported_runtimes: SUPPORTED_RUNTIMES.to_vec(),
         start_command,
         resume_command,
     }
@@ -542,24 +565,12 @@ mod tests {
             "`--fork` plus session.parent_id lineage"
         );
         assert!(
-            oc.capabilities.pinnable_session_id,
-            "no pin flag, but session.created and `run --format json` both surface the id \
-             at creation, so no polling is needed"
+            !oc.capabilities.pinnable_session_id,
+            "its id comes from the service, which creates the session before the launch"
         );
-        // These three are enabled by later tasks in this phase. They must stay false until
-        // the code behind them exists, or the UI advertises features that do not work.
-        assert!(
-            !oc.capabilities.in_app_chat,
-            "chat depends on the generated plugin + export adapter, not yet landed"
-        );
-        assert!(
-            oc.capabilities.conversation_history,
-            "the export-based adapter and the session.created round trip both landed"
-        );
-        assert!(
-            !oc.capabilities.interrupt,
-            "interrupt needs the streaming provider"
-        );
+        assert!(oc.capabilities.in_app_chat);
+        assert!(oc.capabilities.conversation_history);
+        assert!(oc.capabilities.interrupt);
         assert!(
             !oc.capabilities.permission_interception,
             "permission.ask was not observed firing (phase-0-task-2); gated on the phase-3 spike"
@@ -636,5 +647,29 @@ mod tests {
             json.get("permissionInterception"),
             Some(&serde_json::json!(false))
         );
+    }
+
+    /// TS-03: chat, interrupt, history and fork per agent and runtime.
+    #[test]
+    fn effective_capabilities_match_the_design_table() {
+        for id in BuiltinAgentId::ALL.iter().copied() {
+            let agent = builtin(id);
+            assert_eq!(effective_capabilities(&agent, "host"), agent.capabilities);
+            for runtime in ["lxc", "apple", "docker", "something-new"] {
+                let c = effective_capabilities(&agent, runtime);
+                assert!(c.terminal && c.resume, "{id:?} {runtime}");
+                assert!(
+                    !c.in_app_chat && !c.interrupt && !c.fork,
+                    "{id:?} {runtime}"
+                );
+                assert_eq!(
+                    c.conversation_history,
+                    id != BuiltinAgentId::Opencode,
+                    "{id:?} {runtime}"
+                );
+                assert!(!c.permission_interception);
+            }
+        }
+        assert!(BuiltinAgentId::from_wire("agy").is_none());
     }
 }

@@ -79,6 +79,7 @@ mod tests {
             pane_count: 1,
             status: "running".to_string(),
             feedback_state: AgentFeedbackState::None,
+            capabilities: None,
             elapsed: "1m".to_string(),
             services: Vec::new(),
             prs: Vec::new(),

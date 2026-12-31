@@ -70,6 +70,7 @@ function renderPanel({
     <WorktreeConversationPanel
       worktree={worktree}
       supportsChat={supportsChat}
+      supportsInterrupt
       conversation={conversation}
       conversationError={conversationError}
       conversationLoading={false}

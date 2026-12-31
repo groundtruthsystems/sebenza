@@ -181,7 +181,14 @@ export default function CreateWorktreeDialog({
     loadSavedEnvs(startupEnvs),
   );
 
-  const availableAgentOptions = agents;
+  // Only agents that can run where the chosen profile does; unknown means any.
+  const profileRuntime = profiles.find((p) => p.name === profile)?.runtime;
+  const availableAgentOptions = agents.filter(
+    (agent) =>
+      !profileRuntime ||
+      !agent.supportedRuntimes ||
+      agent.supportedRuntimes.includes(profileRuntime),
+  );
   const fallbackProfile = defaultProfileName || profiles[0]?.name || "default";
   const fallbackAgentId = availableAgentOptions.some((agent) => agent.id === defaultAgentId)
     ? defaultAgentId

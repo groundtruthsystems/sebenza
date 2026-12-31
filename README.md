@@ -67,7 +67,8 @@ session survives even if you close the tab or the CLI process.
 
 - **git** and **tmux** — required for worktrees and terminal sessions.
 - Optional: **`gh`** (PR/CI monitoring), **`lxc-create`** (Linux sandbox) or **`container`** (macOS 26 Apple Silicon sandbox), and
-  the built-in agent CLIs — **`claude`**, **`grok`** (1.0.5+), **`codex`**, **`opencode`** (1.18.7+).
+  the built-in agent CLIs — **`claude`**, **`grok`** (1.0.5+), **`codex`**, **`opencode`** (2.7.0+; older versions are
+  refused, see [OpenCode](#opencode)).
   `sebenza-cli init` lists which it found and at what version.
 
 Building from source additionally needs **Rust 1.89+** (2024 edition) and
@@ -163,6 +164,34 @@ sebenza-cli send my-feature "add a health check endpoint"
 sebenza-cli merge my-feature                # merge into main and remove
 ```
 
+### OpenCode
+
+OpenCode needs version **2.7.0 or later**; an older version is refused with a message naming the
+version it needs. All its sessions run in one background service on your machine, and Sebenza reads
+status and history, chats, interrupts and forks through that service.
+
+- **Chat** has no setting yet. Turn it on in the browser console with
+  `localStorage.setItem("wt-use-web-chat-ui", "true")` and reload; it then replaces the terminal view.
+  Chat and fork use the session named in the panel. If you switch session inside the terminal,
+  Sebenza cannot see it.
+- **OpenCode runs shell commands without asking** unless your OpenCode configuration says otherwise,
+  in the terminal and in chat. In chat, a command set to `ask` is rejected: approve it in the terminal.
+- **In an lxc or Apple sandbox** OpenCode is terminal-only: no chat, interrupt, history or fork.
+- **`oneshot` does not print OpenCode's replies.** The run works; read the replies in the dashboard.
+- **Status "unknown"** means Sebenza cannot reach the service. Opening an OpenCode tab starts it.
+- **Under systemd**, a service that Sebenza started stops with Sebenza, for your other terminals too.
+  Run `opencode service start` yourself first.
+- Any program running as your user can read the service's password and control every OpenCode session.
+  A repository's OpenCode plugins load into the same service, so only open repositories you trust.
+- Auto-naming passes your prompt as a command argument, which your other programs can see.
+- Tested on Linux with xAI models only. macOS and other providers have not been tried.
+
+### Antigravity (agy)
+
+`sebenza-cli init` detects `agy`, but it is **not** a built-in agent. In tests with 1.6.7 it ran commands
+without approval when headless and edited files outside the repository without asking, even in
+`accept-edits` mode. You can add it as a custom agent, at your own risk.
+
 ### Register more projects
 
 ```bash
@@ -216,7 +245,7 @@ export PATH="$PWD/target/release:$PATH"   # sebenza-cli, sebenza-server
 | `label` / `archive` / `unarchive` | Organise worktrees. |
 | `tab` | List/create/switch/close agent tabs in a worktree. |
 | `prune` / `restore` | Remove closed worktrees / re-open previously-open sessions. |
-| `oneshot` | Run a worktree start-to-finish, streaming to stdout. |
+| `oneshot` | Run a worktree start-to-finish, streaming to stdout (OpenCode's replies are not printed). |
 | `login` | Sign in as the operator; confirm the printed code in the dashboard (`--status`, `--logout`). |
 | `inbox` | `ls` / `show` / `new [--kind solution]` / `edit` / `link` / `drop` / `rm` drafts; `solution`, `coordinator` and `factory` for the [software factory](#software-factory); `convert`, `convert-instructions` and `job`; `priority`; `comment` / `comments`; `requests`, `confirm` / `reject` / `redeliver` / `retry-triage`; `draft-help`, `agent-job`; `redact`. See [Inbox](#inbox). |
 | `project` | `ls` / `add` / `rm` / `migrate` the served projects. |
@@ -698,8 +727,8 @@ takes a brief through design and review before any worktree exists. It opens on 
 
 The reviewer must be independent of the designer: a different agent, or the same agent with
 a different, explicitly set model that is at least as capable. Lightweight models (Haiku-class)
-never review. Grok is shown as **read-only unverified**: it may coordinate or design once you
-choose it, but it cannot review. Set the agents per item on the Design tab, globally in the
+never review. Claude, Codex and Grok can all review; Grok runs in its own read-only sandbox,
+tested with version 1.0.122 on Linux. Set the agents per item on the Design tab, globally in the
 `factory:` block of `~/.ai/sebenza.yaml`, or with `sebenza-cli inbox factory set|item`.
 Notes, documents and code go to the provider of the agent you pick.
 

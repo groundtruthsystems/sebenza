@@ -16,6 +16,10 @@ mod diagram_space_e2e_tests;
 #[cfg(test)]
 mod library_e2e_tests;
 mod library_routes;
+#[cfg(test)]
+mod opencode_e2e_tests;
+#[cfg(test)]
+mod opencode_test_support;
 mod operator_auth;
 #[cfg(test)]
 mod operator_e2e_tests;
@@ -138,7 +142,11 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
 
     let control_base_url = format!("http://127.0.0.1:{port}");
     let registry = ProjectsRegistry::new();
-    let manager = Arc::new(ProjectManager::new(registry, control_base_url));
+    let manager = Arc::new(
+        ProjectManager::new(registry, control_base_url).with_opencode(Arc::new(
+            services::opencode_service::OpencodeClient::new(Default::default()),
+        )),
+    );
     // Load persisted projects, then serve the launch cwd for this session only.
     manager.load_persisted();
     let launch = manager.add_ephemeral(&project_dir);
@@ -328,6 +336,7 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
     server::spawn_background_loops(state.clone());
     // Completion repair: at startup, then every five minutes (FR-04).
     services::completion_reconciler::spawn(state.clone());
+    state.manager.follow_opencode();
     start_review_workers(&state, port);
     // Dismissal notices: rebuilt from the log now, then retried on a timer.
     services::notice_dispatcher::spawn(state.inbox.clone(), notify_config.poll_secs);

@@ -103,6 +103,8 @@ function mapAgentStatus(status: string): string {
       return "done";
     case "error":
       return "error";
+    case "unknown":
+      return "unknown";
     default:
       return "idle";
   }
@@ -123,6 +125,7 @@ export function mapWorktree(snapshot: ProjectWorktreeSnapshot): WorktreeInfo {
     unpushed: snapshot.unpushed,
     status: snapshot.status,
     feedbackState: snapshot.feedbackState,
+    ...(snapshot.capabilities ? { capabilities: snapshot.capabilities } : {}),
     elapsed: snapshot.elapsed,
     profile: snapshot.profile,
     agentName: snapshot.agentName,
@@ -140,8 +143,15 @@ export function mapWorktree(snapshot: ProjectWorktreeSnapshot): WorktreeInfo {
   };
 }
 
-export async function createWorktreeTab(branch: string): Promise<WorktreeTab> {
-  const response = await api.createWorktreeTab({ params: { name: branch } });
+/** Fork a conversation into a new tab: the root's, or that of the OpenCode tab `sourceTabId`. */
+export async function createWorktreeTab(
+  branch: string,
+  sourceTabId?: string,
+): Promise<WorktreeTab> {
+  const response = await api.createWorktreeTab({
+    params: { name: branch },
+    body: sourceTabId ? { sourceTabId } : {},
+  });
   return response.tab;
 }
 

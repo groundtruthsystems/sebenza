@@ -143,7 +143,8 @@ pub const FACTORY_AGENTS: [&str; 3] = ["claude", "codex", "grok"];
 
 /// Agents whose read-only enforcement is not yet verified by the conformance
 /// tests (technical-architecture.md). They may coordinate, but never review.
-pub const UNVERIFIED_REVIEWER_AGENTS: [&str; 1] = ["grok"];
+/// None today: grok passed `conformance_grok_is_read_only`.
+pub const UNVERIFIED_REVIEWER_AGENTS: [&str; 0] = [];
 
 /// The agent a role runs on when nothing configures it.
 pub const DEFAULT_ROLE_AGENT: &str = "claude";
@@ -752,14 +753,14 @@ mod worktree_reviewer_tests {
         )
         .unwrap_err();
         assert!(matches!(err, FactoryConfigError::NotIndependent { .. }));
-        assert!(
+        assert_eq!(
             resolve_worktree_reviewer(
                 &p("claude", None),
                 Some(&p("grok", None)),
                 &FactoryConfig::default()
-            )
-            .is_err(),
-            "unverified agents never review"
+            ),
+            Ok(Some(p("grok", None))),
+            "grok is verified read-only"
         );
         assert!(
             resolve_worktree_reviewer(
@@ -829,6 +830,7 @@ mod tests {
         ));
 
         assert_eq!(check_independence(&designer, &p("codex", None)), Ok(()));
+        assert_eq!(check_independence(&designer, &p("grok", None)), Ok(()));
         assert_eq!(
             check_independence(&designer, &p("claude", Some("claude-fable-5-2"))),
             Ok(())
@@ -867,8 +869,9 @@ mod tests {
             check_independence(&designer, &p("codex", Some("gpt-5-mini"))),
             Err(IndependenceError::Lightweight { .. })
         ));
-        let e = check_independence(&designer, &p("grok", None)).unwrap_err();
-        assert!(matches!(e, IndependenceError::UnverifiedAgent { .. }));
+        let e = IndependenceError::UnverifiedAgent {
+            agent: "new-cli".into(),
+        };
         assert!(
             e.to_string().contains("unverified"),
             "the reason says why: {e}"

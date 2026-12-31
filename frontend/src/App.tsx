@@ -21,7 +21,7 @@ import OperatorLogins from "./lib/OperatorLogins";
 import Toggle from "./lib/Toggle";
 import TabBar from "./lib/TabBar";
 import ReviewerDialog from "./lib/ReviewerDialog";
-import { agentCan } from "./lib/agent-capabilities";
+import { forkChoice, worktreeCan } from "./lib/agent-capabilities";
 import DiffDialog from "./lib/DiffDialog";
 import TracksBoard from "./lib/TracksBoard";
 import NavRail from "./lib/NavRail";
@@ -186,7 +186,7 @@ export default function App() {
    *  than falling back to a hardcoded id list. Hiding a tab is recoverable; offering
    *  chat for an agent that cannot serve it is not. */
   function supportsWorktreeChat(worktree: WorktreeInfo | undefined): boolean {
-    return agentCan(config.agents, worktree?.agentName, "inAppChat");
+    return worktreeCan(config.agents, worktree, "inAppChat");
   }
 
   // --- derived values ---
@@ -261,7 +261,7 @@ export default function App() {
   // provider session is always available. Only *forking* needs a forkable
   // session, which is a per-agent capability.
   const showTabBar = canConnect && !showWebChat;
-  const canFork = agentCan(config.agents, selectedWorktree?.agentName, "fork");
+  const fork = forkChoice(config.agents, selectedWorktree);
   const isMainRepoSelected = selectedWorktree?.kind === "main";
   const isSelectedOpening = selectedBranch ? openingBranches.has(selectedBranch) : false;
   const isSelectedArchiving = selectedBranch ? archivingBranches.has(selectedBranch) : false;
@@ -816,7 +816,9 @@ export default function App() {
     if (!branch || tabBusy) return;
     setTabBusy(true);
     try {
-      await createWorktreeTab(branch);
+      await (fork?.sourceTabId
+        ? createWorktreeTab(branch, fork.sourceTabId)
+        : createWorktreeTab(branch));
       await refresh();
     } catch (err) {
       error(`Failed to create tab: ${errorMessage(err)}`);
@@ -1365,7 +1367,8 @@ export default function App() {
               }
               agents={config.agents}
               busy={tabBusy}
-              canFork={canFork}
+              canFork={fork !== null}
+              forkLabel={fork?.label}
               canAdd={showTabBar}
               oncreate={handleCreateTab}
               oncreateshell={handleCreateShellTab}
@@ -1385,6 +1388,7 @@ export default function App() {
                 key={selectedBranch ?? ""}
                 worktree={selectedWorktree!}
                 supportsChat={supportsWorktreeChat(selectedWorktree)}
+                supportsInterrupt={worktreeCan(config.agents, selectedWorktree, "interrupt")}
                 onConversationMessageSent={() => void refresh()}
               />
             )

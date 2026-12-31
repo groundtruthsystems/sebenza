@@ -1,123 +1,87 @@
-//! Read the current opencode conversation for a worktree.
-//!
-//! Unlike the claude and codex services, this one does not scan on-disk logs: opencode's
-//! store is SQLite with an internal schema, and `opencode export <id>` is the supported
-//! read path. So this service shells out.
-//!
-//! The session id must come from Sebenza's own record of what it launched (the plugin's
-//! `session.created`, or the `sessionID` echoed by `run --format json`), because
-//! `project_id` is per-repository and `opencode session list` has no directory column —
-//! neither can tell you which session belongs to this worktree. `info.directory` from the
-//! export is then an integrity check, not the lookup key.
+//! The conversation of an OpenCode worktree: the root tab's saved session, read with
+//! `opencode session export`. Reading never starts the service, and never falls back to
+//! another session: when there is nothing to show, the reason is the answer.
 
-use crate::adapters::opencode_session_log::{parse_export, session_belongs_to};
-use crate::domain::model::WorktreeSnapshot;
+use crate::adapters::opencode_session_log::parse_export;
+use crate::domain::model::{ROOT_TAB_ID, WorktreeSnapshot, WorktreeTab};
 use crate::services::agents_ui::{
     AgentsUiConversationResponse, ConversationState, build_worktree_summary,
 };
+use crate::services::opencode_service::{
+    OpencodeError, OpencodeService, is_session_id, same_directory, usable_session,
+};
 
-/// Where the opencode binary may live. `~/.opencode/bin` is not a conventional directory,
-/// so a bare `which("opencode")` can fail on a perfectly good install — particularly for a
-/// server started from systemd/launchd, which need not inherit the login shell's PATH.
-fn opencode_binary() -> String {
-    if let Some(home) = std::env::var_os("HOME") {
-        let candidate = std::path::Path::new(&home)
-            .join(".opencode")
-            .join("bin")
-            .join("opencode");
-        if candidate.is_file() {
-            return candidate.to_string_lossy().to_string();
-        }
-    }
-    "opencode".to_string()
+pub const NO_SAVED_SESSION: &str =
+    "This worktree has no saved OpenCode session. Close and reopen the worktree to start one";
+const NOT_FOUND: &str = "OpenCode no longer has this worktree's saved session. Close and reopen the worktree to start one";
+
+/// The session id saved on the root tab, when it is a real one.
+pub fn root_session_id(tabs: &[WorktreeTab]) -> Option<&str> {
+    tabs.iter()
+        .find(|t| t.tab_id == ROOT_TAB_ID)?
+        .session_id
+        .as_deref()
+        .filter(|id| is_session_id(id))
 }
 
-/// Run `opencode export <id>` in `cwd`. Deliberately WITHOUT `--sanitize`, which would
-/// redact the message text and tool output the transcript needs.
-///
-/// Blocking (spawns a process): call from `spawn_blocking`.
-fn export_session(cwd: &str, session_id: &str) -> Option<String> {
-    let out = std::process::Command::new(opencode_binary())
-        .args(["export", session_id])
-        .current_dir(cwd)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
-}
-
-/// Read the conversation for `worktree`, given the session id Sebenza recorded at launch.
-///
-/// Returns a `pending` placeholder when there is no recorded session yet, or when the
-/// export fails or belongs to a different directory — so a mis-correlated session is
-/// reported as "no conversation" rather than another worktree's transcript. That is the
-/// failure mode `claude_cli::latest_session`'s all-projects fallback exhibits today.
-pub fn read_worktree_conversation(
-    worktree: &WorktreeSnapshot,
-    session_id: Option<&str>,
-) -> AgentsUiConversationResponse {
-    let pending = || ConversationState {
-        provider: "opencode".to_string(),
-        conversation_id: format!("opencode-pending:{}", worktree.path),
-        cwd: worktree.path.clone(),
-        running: false,
-        active_turn_id: None,
-        messages: Vec::new(),
-    };
-
-    let conversation = session_id
-        .and_then(|id| export_session(&worktree.path, id))
-        .and_then(|text| parse_export(&text))
-        .filter(|session| {
-            // Integrity check: an export whose directory is not this worktree means the
-            // recorded id is stale or wrong. Report nothing rather than the wrong thing.
-            session.directory.is_none() || session_belongs_to(session, &worktree.path)
-        })
-        .map(|session| ConversationState {
+/// Which session is this worktree's, without its messages. Cheap: no service, no process.
+pub fn conversation_of(worktree: &WorktreeSnapshot) -> AgentsUiConversationResponse {
+    AgentsUiConversationResponse {
+        worktree: build_worktree_summary(worktree),
+        conversation: ConversationState {
             provider: "opencode".to_string(),
-            conversation_id: session.id,
+            conversation_id: root_session_id(&worktree.tabs)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("opencode-pending:{}", worktree.path)),
             cwd: worktree.path.clone(),
             running: false,
             active_turn_id: None,
-            messages: session.messages,
-        })
-        .unwrap_or_else(pending);
-
-    AgentsUiConversationResponse {
-        worktree: build_worktree_summary(worktree),
-        conversation,
+            messages: Vec::new(),
+        },
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::adapters::opencode_session_log::parse_export;
-
-    const FIXTURE: &str = include_str!("../adapters/testdata/opencode_export.json");
-
-    #[test]
-    fn a_session_from_another_directory_is_rejected_not_rendered() {
-        let session = parse_export(FIXTURE).expect("fixture parses");
-        // The fixture belongs to /repo/worktrees/example-branch.
-        assert!(!session_belongs_to(&session, "/some/other/worktree"));
-        assert!(session_belongs_to(
-            &session,
-            "/repo/worktrees/example-branch"
-        ));
+/// The root tab's session, confirmed by the service to exist in this worktree; or the
+/// status and reason a route answers with. Only with `start` is a stopped service started.
+pub fn confirmed_root_session(
+    service: &dyn OpencodeService,
+    worktree: &WorktreeSnapshot,
+    start: bool,
+) -> Result<String, (u16, String)> {
+    let refused = |e: OpencodeError| (e.status(), e.message().to_string());
+    let id = root_session_id(&worktree.tabs).ok_or((409, NO_SAVED_SESSION.to_string()))?;
+    service.check_cli().map_err(refused)?;
+    if start {
+        service.ensure_running().map_err(refused)?;
     }
-
-    #[test]
-    fn binary_resolution_prefers_the_opencode_install_dir_when_present() {
-        // Cannot assert an absolute answer (depends on the machine), but the resolver must
-        // always yield something runnable rather than an empty string.
-        let bin = opencode_binary();
-        assert!(!bin.is_empty());
-        assert!(
-            bin == "opencode" || bin.ends_with("/.opencode/bin/opencode"),
-            "got {bin}"
-        );
+    match usable_session(service, Some(id), &worktree.path).map_err(refused)? {
+        Some(session) => Ok(session.id),
+        None => Err((409, NOT_FOUND.to_string())),
     }
+}
+
+/// Blocking: asks the service, then runs the export.
+pub fn read_worktree_conversation(
+    service: &dyn OpencodeService,
+    worktree: &WorktreeSnapshot,
+) -> Result<AgentsUiConversationResponse, (u16, String)> {
+    // `session export` would start a stopped service, so it is asked first.
+    let id = confirmed_root_session(service, worktree, false)?;
+    let export = service
+        .export(&id, &worktree.path)
+        .map_err(|e| (e.status(), e.message().to_string()))?;
+    let session = parse_export(&export)
+        .filter(|s| {
+            s.id == id
+                && s.directory
+                    .as_deref()
+                    .is_some_and(|d| same_directory(d, &worktree.path))
+        })
+        .ok_or((
+            503,
+            "OpenCode's export of this conversation could not be read".to_string(),
+        ))?;
+    let mut response = conversation_of(worktree);
+    response.conversation.messages = session.messages;
+    Ok(response)
 }

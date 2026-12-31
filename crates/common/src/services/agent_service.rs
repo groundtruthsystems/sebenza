@@ -3,6 +3,7 @@
 //! opencode or a custom template). Host, Docker, LXC, and Apple Container machine variants.
 
 use crate::services::agent_registry::{AgentDefinition, AgentImplementation, BuiltinAgentId};
+use crate::util::cli_version::MIN_OPENCODE_VERSION;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AgentLaunchMode {
@@ -50,7 +51,7 @@ pub fn build_docker_agent_pane_command(
     let inner = format!(
         "{}; {}",
         docker_runtime_bootstrap(runtime_env_path),
-        agent_invocation(inv)
+        sandbox_agent_invocation(inv)
     );
     docker_exec_command(container, worktree_path, &inner)
 }
@@ -118,7 +119,7 @@ pub fn build_lxc_agent_pane_command(
     let inner = format!(
         "{}; {}",
         sandbox_runtime_bootstrap(runtime_env_path),
-        agent_invocation(inv)
+        sandbox_agent_invocation(inv)
     );
     lxc_attach_command(
         instance,
@@ -178,7 +179,7 @@ pub fn build_apple_agent_pane_command(
     let inner = format!(
         "{}; {}",
         sandbox_runtime_bootstrap(runtime_env_path),
-        agent_invocation(inv)
+        sandbox_agent_invocation(inv)
     );
     apple_machine_run_command(instance, worktree_path, host_uid, host_gid, &inner)
 }
@@ -373,43 +374,46 @@ fn codex_invocation(inv: &AgentInvocation, prompt_suffix: &str) -> String {
     format!("codex{hooks}{yolo}{prompt_suffix}")
 }
 
-/// opencode's launch argv (verified against opencode 1.18.7).
+/// opencode's launch argv (verified against OpenCode 2.7.0).
 ///
-/// Differences from claude/codex worth knowing:
-/// - the initial prompt goes in `--prompt`, not a `--` positional (that form is
-///   `opencode run`, which is the one-shot mode, not the interactive TUI Sebenza launches);
-/// - bypass is `--auto`, a plain flag;
-/// - **there is no system-prompt flag.** opencode carries system instructions via its
-///   agent/config files, so a per-launch `system_prompt` cannot be passed and is dropped.
-///   Recorded as a limitation rather than silently approximated.
-fn opencode_invocation(inv: &AgentInvocation) -> String {
-    let yolo = format!(
-        "{}{}",
-        if inv.yolo { " --auto" } else { "" },
-        model_arg(inv, "--model")
-    );
+/// Differences from the other agents worth knowing:
+/// - on the host its session exists before the launch, so the pane always names it with
+///   `--session`, fresh or resumed. In a container Sebenza has no session id, and
+///   `--continue` picks up the last one;
+/// - the terminal has no model or fork flag. The model belongs to the session, and a fork
+///   is a new session made by the service;
+/// - the initial prompt goes in `--prompt`, and bypass is `--auto`;
+/// - **there is no system-prompt flag**, so a per-launch `system_prompt` is dropped.
+fn opencode_invocation(program: &str, inv: &AgentInvocation) -> String {
+    let yolo = if inv.yolo { " --auto" } else { "" };
     let prompt = inv
         .prompt
         .map(|p| format!(" --prompt {}", quote_shell(p)))
         .unwrap_or_default();
+    let target = match inv.resume_conversation_id.or(inv.pin_session_id) {
+        Some(id) => format!(" --session {}", quote_shell(id)),
+        None if inv.launch_mode == AgentLaunchMode::Resume => " --continue".to_string(),
+        None => String::new(),
+    };
+    format!("{program}{yolo}{target}{prompt}")
+}
 
-    if inv.launch_mode == AgentLaunchMode::Fork
-        && let Some(fork) = inv.fork_from_session_id
-    {
-        // --fork requires --session or --continue; it branches rather than resuming.
-        return format!(
-            "opencode{yolo} --session {} --fork{prompt}",
-            quote_shell(fork)
-        );
+/// The agent command inside a container. OpenCode is checked there first, because the
+/// host's version says nothing about the image's.
+fn sandbox_agent_invocation(inv: &AgentInvocation) -> String {
+    let command = agent_invocation(inv);
+    if !crate::services::agent_registry::is_opencode(inv.agent) {
+        return command;
     }
-    if inv.launch_mode == AgentLaunchMode::Resume {
-        let target = inv
-            .resume_conversation_id
-            .map(|id| format!(" --session {}", quote_shell(id)))
-            .unwrap_or_else(|| " --continue".to_string());
-        return format!("opencode{yolo}{target}{prompt}");
-    }
-    format!("opencode{yolo}{prompt}")
+    let (major, minor, patch) = MIN_OPENCODE_VERSION;
+    let minimum = major * 1_000_000 + minor * 1_000 + patch;
+    // `opencode v2.7.0` or `1.18.18` becomes three words; anything else becomes none.
+    format!(
+        "v=$(opencode --version 2>/dev/null | sed -n 's/^opencode v//; 1s/^\\([0-9]\\{{1,4\\}}\\)\\.\\([0-9]\\{{1,3\\}}\\)\\.\\([0-9]\\{{1,3\\}}\\)$/\\1 \\2 \\3/p'); set -- $v; \
+         if [ $# -eq 3 ] && [ \"$(expr $1 \\* 1000000 + $2 \\* 1000 + $3)\" -ge {minimum} ]; then {command}; \
+         elif [ $# -eq 3 ]; then echo \"Sebenza needs OpenCode {major}.{minor}.{patch} or later in this container; found $1.$2.$3\" >&2; \
+         else echo 'Sebenza needs OpenCode {major}.{minor}.{patch} or later in this container; it is missing or its version could not be read' >&2; fi"
+    )
 }
 
 /// Dispatch to the selected built-in agent. Exhaustive on `BuiltinAgentId`, so adding an
@@ -426,7 +430,7 @@ fn built_in_invocation(agent: BuiltinAgentId, inv: &AgentInvocation) -> String {
         BuiltinAgentId::Codex => codex_invocation(inv, &prompt_suffix),
         // opencode takes its prompt via --prompt, so it builds its own rather than
         // using the shared `-- <prompt>` suffix.
-        BuiltinAgentId::Opencode => opencode_invocation(inv),
+        BuiltinAgentId::Opencode => opencode_invocation("opencode", inv),
     }
 }
 
@@ -494,6 +498,20 @@ pub fn build_agent_pane_command(runtime_env_path: &str, inv: &AgentInvocation) -
         runtime_bootstrap(runtime_env_path),
         agent_invocation(inv)
     )
+}
+
+/// [`build_agent_pane_command`] on the host. `opencode` is the file whose version was
+/// checked; the pane's own `PATH` could find another one.
+pub fn build_host_agent_pane_command(
+    runtime_env_path: &str,
+    inv: &AgentInvocation,
+    opencode: &str,
+) -> String {
+    if !crate::services::agent_registry::is_opencode(inv.agent) {
+        return build_agent_pane_command(runtime_env_path, inv);
+    }
+    let agent = opencode_invocation(&quote_shell(opencode), inv);
+    format!("{}; {agent}", runtime_bootstrap(runtime_env_path))
 }
 
 /// The managed shell pane command: source the runtime env, then exec an
@@ -586,7 +604,11 @@ mod tests {
             "fork",
             "GROK_CLAUDE_HOOKS_ENABLED=0 grok --resume 'fid' --fork-session --session-id 'pin'",
         ),
-        (BuiltinAgentId::Codex, "fresh", "codex --enable hooks -a never"),
+        (
+            BuiltinAgentId::Codex,
+            "fresh",
+            "codex --enable hooks -a never",
+        ),
         (
             BuiltinAgentId::Codex,
             "fresh+yolo",
@@ -629,11 +651,7 @@ mod tests {
             "resume+id",
             "opencode --session 'sid'",
         ),
-        (
-            BuiltinAgentId::Opencode,
-            "fork",
-            "opencode --session 'fid' --fork",
-        ),
+        (BuiltinAgentId::Opencode, "fork", "opencode --session 'pin'"),
     ];
 
     fn apply_case<'a>(i: &mut AgentInvocation<'a>, case: &str) {
@@ -721,7 +739,6 @@ mod tests {
             ("claude", "--model 'opus'"),
             ("grok", "--model 'opus'"),
             ("codex", "-m 'opus'"),
-            ("opencode", "--model 'opus'"),
         ];
         for (id, flag) in expect {
             let a = builtin(id);
@@ -915,5 +932,80 @@ mod tests {
         assert!(cmd.contains("goose session start"), "got: {cmd}");
         // `${PROMPT}` is rewritten to the exported env var, not interpolated.
         assert!(cmd.contains("SEBENZA_AGENT_PROMPT"), "got: {cmd}");
+    }
+
+    #[test]
+    fn opencode_never_gets_a_model_flag_its_terminal_does_not_have() {
+        let agent = builtin("opencode");
+        let mut i = inv(&agent);
+        i.model = Some("xai/grok");
+        assert_eq!(agent_invocation(&i), "opencode");
+        i.resume_conversation_id = Some("ses_a");
+        i.prompt = Some("go");
+        assert_eq!(
+            agent_invocation(&i),
+            "opencode --session 'ses_a' --prompt 'go'"
+        );
+        // On the host the checked file is launched, whatever the pane's PATH holds.
+        assert_eq!(
+            build_host_agent_pane_command("/e", &i, "/my home/opencode"),
+            "set -a; . '/e'; set +a; '/my home/opencode' --session 'ses_a' --prompt 'go'"
+        );
+        let claude = builtin("claude");
+        assert_eq!(
+            build_host_agent_pane_command("/e", &inv(&claude), "/my home/opencode"),
+            build_agent_pane_command("/e", &inv(&claude))
+        );
+    }
+
+    // TS-11: the version check runs in the container, before OpenCode opens.
+    #[test]
+    fn a_container_starts_only_an_opencode_sebenza_can_use() {
+        let agent = builtin("opencode");
+        let mut i = inv(&agent);
+        i.launch_mode = AgentLaunchMode::Resume;
+        let command = sandbox_agent_invocation(&i);
+        let run = |stub: Option<&str>| {
+            let define = match stub {
+                Some(version) => format!(
+                    "opencode() {{ if [ \"$1\" = --version ]; then echo '{version}'; else echo \"started $*\"; fi; }}; "
+                ),
+                None => "opencode() { return 127; }; ".to_string(),
+            };
+            let out = std::process::Command::new("/bin/sh")
+                .args(["-c", &format!("{define}{command}")])
+                .output()
+                .unwrap();
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            )
+        };
+        for good in ["opencode v2.7.0", "opencode v2.10.0", "opencode v3.0.0"] {
+            assert_eq!(run(Some(good)), "started --continue\n", "{good}");
+        }
+        for old in ["1.18.18", "opencode v2.6.9"] {
+            let said = run(Some(old));
+            assert!(
+                said.contains("2.7.0") && !said.contains("started"),
+                "{old}: {said}"
+            );
+            assert!(
+                said.contains(old.trim_start_matches("opencode v")),
+                "{said}"
+            );
+        }
+        for unreadable in [Some("garbage"), Some(""), Some("opencode v2.7"), None] {
+            let said = run(unreadable);
+            assert!(
+                said.contains("2.7.0") && !said.contains("started"),
+                "{said}"
+            );
+        }
+        assert_eq!(
+            sandbox_agent_invocation(&inv(&builtin("codex"))),
+            agent_invocation(&inv(&builtin("codex")))
+        );
     }
 }

@@ -22,11 +22,15 @@ interface Props {
    *  because the panel has no access to the agent registry; the caller reads
    *  `capabilities.inAppChat`. Never inferred from the agent id. */
   supportsChat: boolean;
+  /** Whether it declares the interrupt capability here; read the same way. */
+  supportsInterrupt: boolean;
   conversation: AgentsUiConversationState | null;
   conversationError: string | null;
   conversationLoading: boolean;
   composerText: string;
   isSending: boolean;
+  /** What the server said about the running turn, if anything. */
+  turnNote?: string | null;
   onAttach: () => void;
   onComposerInput: (value: string) => void;
   onInterrupt: () => void;
@@ -77,11 +81,13 @@ function StopIcon() {
 export default function WorktreeConversationPanel({
   worktree,
   supportsChat,
+  supportsInterrupt,
   conversation,
   conversationError,
   conversationLoading,
   composerText,
   isSending,
+  turnNote = null,
   onAttach,
   onComposerInput,
   onInterrupt,
@@ -94,9 +100,10 @@ export default function WorktreeConversationPanel({
   const agentLabel = worktree.agentLabel ?? worktree.agentName ?? "Agent";
   const supportsAgentChat = supportsChat;
   const chatAvailable = supportsAgentChat && worktree.mux === "✓";
-  const showInterrupt = chatAvailable && (conversation?.running ?? false);
+  const turnRunning = chatAvailable && (conversation?.running ?? false);
+  const showInterrupt = turnRunning && supportsInterrupt;
   const showComposerInterrupt = showInterrupt && !conversationError;
-  const showProcessingIndicator = isSending || showComposerInterrupt;
+  const showProcessingIndicator = isSending || (turnRunning && !conversationError);
   const transcriptItems = buildTranscriptItems((conversation?.messages ?? []).filter(isVisibleTranscriptMessage));
   const canSend =
     chatAvailable
@@ -105,6 +112,14 @@ export default function WorktreeConversationPanel({
     && composerText.trim().length > 0
     && !isSending
     && !(conversation?.running ?? false);
+
+  // OpenCode's service can run a turn of this session that Sebenza did not start.
+  const opencodeSession = conversation?.provider === "opencode" ? conversation.conversationId : null;
+  const busyElsewhere =
+    opencodeSession !== null
+    && !isSending
+    && !conversation?.running
+    && (worktree.agent === "working" || worktree.agent === "awaiting-permission");
 
   const transcriptViewportRef = useRef<HTMLDivElement>(null);
 
@@ -258,6 +273,26 @@ export default function WorktreeConversationPanel({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
+      {opencodeSession && (
+        <div className="border-b border-edge bg-topbar px-4 py-2 text-xs text-muted">
+          <div>
+            Chat uses the Work tab's session{" "}
+            <span className="break-all font-mono text-primary">{opencodeSession}</span>, even if you
+            switch sessions inside the terminal.
+          </div>
+          {turnNote && <div role="status" className="mt-1 text-primary">{turnNote}</div>}
+          {busyElsewhere && (
+            <div className="mt-2 flex items-center gap-2">
+              <span>
+                {worktree.agent === "awaiting-permission"
+                  ? "OpenCode is waiting for your permission in the terminal."
+                  : "OpenCode is working on a turn started outside this chat."}
+              </span>
+              {supportsInterrupt && interruptButton()}
+            </div>
+          )}
+        </div>
+      )}
       {conversationError && (
         <div className="mx-4 mt-4 rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-primary">
           <div>{conversationError}</div>

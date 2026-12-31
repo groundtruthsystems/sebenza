@@ -473,7 +473,14 @@ pub fn ensure_worktree_storage_dirs(git_dir: &str) -> Result<WorktreeStoragePath
 pub fn write_worktree_meta(git_dir: &str, meta: &WorktreeMeta) -> Result<(), String> {
     let paths = ensure_worktree_storage_dirs(git_dir)?;
     let json = serde_json::to_string_pretty(meta).map_err(|e| e.to_string())?;
-    fs::write(&paths.meta_path, format!("{json}\n")).map_err(|e| e.to_string())
+    // Beside the target, then renamed over it: an interrupted write keeps the old file.
+    let tmp = format!("{}.{}.tmp", paths.meta_path, crate::util::id::random_hex(4));
+    fs::write(&tmp, format!("{json}\n"))
+        .and_then(|()| fs::rename(&tmp, &paths.meta_path))
+        .map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            e.to_string()
+        })
 }
 
 pub fn write_worktree_prs(git_dir: &str, prs: &[PrEntry]) -> Result<(), String> {
@@ -585,8 +592,7 @@ pub fn build_control_env_map(
 ) -> HashMap<String, String> {
     HashMap::from([
         ("SEBENZA_CONTROL_URL".to_string(), control_url.to_string()),
-        // The generated opencode plugin reads this instead of having the path compiled
-        // into it, which keeps the generated file byte-identical across worktrees.
+        // For anything in the pane that wants to call the helper by path.
         (
             "SEBENZA_AGENTCTL".to_string(),
             format!("{git_dir}/.ai/sebenza/sebenza-agentctl"),
@@ -605,7 +611,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn control_env_carries_the_agentctl_path_for_the_opencode_plugin() {
+    fn control_env_carries_the_agentctl_path() {
         let env = build_control_env_map(
             "http://127.0.0.1:5111",
             "tok",
@@ -616,8 +622,7 @@ mod tests {
         assert_eq!(
             env.get("SEBENZA_AGENTCTL").map(String::as_str),
             Some("/repo/.git/.ai/sebenza/sebenza-agentctl"),
-            "the generated opencode plugin reads the agentctl path from the env so the \
-             generated file stays byte-identical across worktrees"
+            "the pane can call the helper by path"
         );
         // Pre-existing keys must be untouched.
         assert_eq!(

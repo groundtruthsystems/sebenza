@@ -230,6 +230,9 @@ pub enum AgentLifecycle {
     /// Sebenza cannot answer the prompt for you: opencode's `permission.ask` hook does not
     /// fire (verified on 1.18.9), so this state is observational only.
     AwaitingPermission,
+    /// Sebenza cannot tell: the agent's own status source is unreachable (the OpenCode
+    /// service is down, or the agent runs in a container). Never means finished.
+    Unknown,
     Stopped,
     Error,
 }
@@ -421,6 +424,20 @@ pub struct ManagedWorktreeRuntimeState {
     pub reported_session_id: Option<String>,
 }
 
+/// An agent's capabilities on the wire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentCapabilitiesWire {
+    pub terminal: bool,
+    pub in_app_chat: bool,
+    pub conversation_history: bool,
+    pub interrupt: bool,
+    pub resume: bool,
+    pub fork: bool,
+    pub pinnable_session_id: bool,
+    pub permission_interception: bool,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeSnapshot {
@@ -449,6 +466,9 @@ pub struct WorktreeSnapshot {
     /// `None` instead of being rejected.
     #[serde(default)]
     pub feedback_state: AgentFeedbackState,
+    /// What this worktree's agent can do where it runs. `None` without a known agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<AgentCapabilitiesWire>,
     pub elapsed: String,
     pub services: Vec<ServiceRuntimeState>,
     pub prs: Vec<PrEntry>,

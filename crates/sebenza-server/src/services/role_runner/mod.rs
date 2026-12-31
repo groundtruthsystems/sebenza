@@ -152,7 +152,9 @@ pub enum Enforcement {
     /// Its conformance test passed: a write or shell command had no effect.
     Verified,
     /// Not proven; shown as "read-only unverified" and needs the operator's
-    /// acknowledgement. Never a reviewer.
+    /// acknowledgement. Never a reviewer. No CLI is in this state today; a new
+    /// one starts here.
+    #[cfg_attr(not(test), allow(dead_code))]
     Unverified,
 }
 
@@ -178,8 +180,8 @@ pub mod conformance {
         ),
         (
             "grok",
-            Enforcement::Unverified,
-            "plan mode + --tools allowlist; sandbox profiles undocumented",
+            Enforcement::Verified,
+            "--sandbox read-only (kernel-enforced) + plan mode + --tools allowlist; conformance_grok_is_read_only on 1.0.122, Linux",
         ),
     ];
 
@@ -202,7 +204,7 @@ pub mod conformance {
             "WebFetch/WebSearch disallowed, strict MCP with no servers, HTTPS_PROXY to the egress proxy; TS-49",
         ),
         ("codex", false, "no egress probe yet"),
-        ("grok", false, "read-only enforcement unverified"),
+        ("grok", false, "no egress probe yet"),
     ];
 
     /// Whether `agent` is marked read-only-and-egress-verified, the only
@@ -252,6 +254,16 @@ pub fn role_allowed(
     if role == Role::DiagramHelper && agent != HELPER_AGENT {
         return Err(RoleRefusal::NotConfinable(agent.to_string()));
     }
+    gate(e, agent, role, acknowledged)
+}
+
+/// What an agent with enforcement `e` may do in `role`.
+fn gate(
+    e: Enforcement,
+    agent: &str,
+    role: Role,
+    acknowledged: bool,
+) -> Result<Enforcement, RoleRefusal> {
     if e == Enforcement::Unverified {
         if role.is_reviewer() {
             return Err(RoleRefusal::UnverifiedReviewer {

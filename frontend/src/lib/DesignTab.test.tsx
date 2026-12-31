@@ -174,9 +174,9 @@ describe("DesignTab", () => {
       reviewer: { solution: { agent: "claude", model: "claude-sonnet-5-5" } },
     });
     expect(await screen.findByText(/less capable.*\(not_independent\)/)).toBeInTheDocument();
-    // grok is never offered as a reviewer.
+    // grok is verified read-only, so it is offered as a reviewer.
     const grok = within(picker).getAllByRole("option").find((o) => o.textContent?.startsWith("Grok")) as HTMLOptionElement;
-    expect(grok.disabled).toBe(true);
+    expect(grok.disabled).toBe(false);
   });
 
   it("approves the design and each handover against what was shown", async () => {

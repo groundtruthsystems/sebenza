@@ -20,6 +20,7 @@ import {
   attachWorktreeConversation,
   connectWorktreeConversationStream,
   fetchWorktreeConversationHistory,
+  interruptWorktreeConversation,
   sendWorktreeConversationMessage,
 } from "./api";
 
@@ -136,7 +137,7 @@ describe("MobileChatSurface", () => {
     } satisfies AgentsUiSendMessageResponse);
     vi.mocked(fetchWorktreeConversationHistory).mockResolvedValue(createConversationResponse("claudeCode"));
 
-    render(<MobileChatSurface worktree={createWorktree()} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree()} supportsChat supportsInterrupt />);
 
     await screen.findByText("No messages yet. Send the first prompt to start this chat.");
     expect(connectWorktreeConversationStream).not.toHaveBeenCalled();
@@ -175,7 +176,7 @@ describe("MobileChatSurface", () => {
         streaming: true,
       } satisfies AgentsUiSendMessageResponse);
 
-    render(<MobileChatSurface worktree={createWorktree()} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree()} supportsChat supportsInterrupt />);
 
     await screen.findByText("No messages yet. Send the first prompt to start this chat.");
 
@@ -239,7 +240,7 @@ describe("MobileChatSurface", () => {
       ],
     }));
 
-    render(<MobileChatSurface worktree={createWorktree()} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree()} supportsChat supportsInterrupt />);
 
     await screen.findByText("No messages yet. Send the first prompt to start this chat.");
 
@@ -267,7 +268,7 @@ describe("MobileChatSurface", () => {
     } satisfies AgentsUiSendMessageResponse);
     vi.mocked(fetchWorktreeConversationHistory).mockResolvedValue(createConversationResponse("codexAppServer"));
 
-    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex" })} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex" })} supportsChat supportsInterrupt />);
 
     await screen.findByText("No messages yet. Send the first prompt to start this chat.");
     expect(connectWorktreeConversationStream).not.toHaveBeenCalled();
@@ -290,7 +291,7 @@ describe("MobileChatSurface", () => {
   it("does not open an idle Codex stream after loading the snapshot", async () => {
     vi.mocked(attachWorktreeConversation).mockResolvedValue(createConversationResponse("codexAppServer"));
 
-    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex" })} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex" })} supportsChat supportsInterrupt />);
 
     await screen.findByText("No messages yet. Send the first prompt to start this chat.");
 
@@ -303,7 +304,7 @@ describe("MobileChatSurface", () => {
       activeTurnId: "turn-1",
     }));
 
-    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex" })} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex" })} supportsChat supportsInterrupt />);
 
     await waitFor(() => {
       expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
@@ -322,7 +323,7 @@ describe("MobileChatSurface", () => {
       streaming: true,
     } satisfies AgentsUiSendMessageResponse);
 
-    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex" })} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex" })} supportsChat supportsInterrupt />);
 
     await screen.findByText("No messages yet. Send the first prompt to start this chat.");
 
@@ -363,7 +364,7 @@ describe("MobileChatSurface", () => {
       activeTurnId: "claude-turn:turn-1",
     }));
 
-    render(<MobileChatSurface worktree={createWorktree()} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree()} supportsChat supportsInterrupt />);
 
     await waitFor(() => {
       expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
@@ -391,7 +392,7 @@ describe("MobileChatSurface", () => {
       activeTurnId: "turn-1",
     }));
 
-    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex", agentLabel: "Codex" })} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex", agentLabel: "Codex" })} supportsChat supportsInterrupt />);
 
     await waitFor(() => {
       expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
@@ -431,7 +432,7 @@ describe("MobileChatSurface", () => {
       activeTurnId: "turn-1",
     }));
 
-    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex", agentLabel: "Codex" })} supportsChat />);
+    render(<MobileChatSurface worktree={createWorktree({ agentName: "codex", agentLabel: "Codex" })} supportsChat supportsInterrupt />);
 
     await waitFor(() => {
       expect(connectWorktreeConversationStream).toHaveBeenCalledWith(
@@ -525,7 +526,7 @@ describe("MobileChatSurface", () => {
     );
 
     const { rerender } = render(
-      <MobileChatSurface worktree={createWorktree({ agent: "working", status: "running" })} supportsChat />,
+      <MobileChatSurface worktree={createWorktree({ agent: "working", status: "running" })} supportsChat supportsInterrupt />,
     );
 
     await screen.findByText("Build the feature");
@@ -545,8 +546,141 @@ describe("MobileChatSurface", () => {
     expect(callsWhileBusy).toBeGreaterThan(1);
 
     // When the run settles and the agent goes idle, polling stops.
-    rerender(<MobileChatSurface worktree={createWorktree({ agent: "waiting", status: "idle" })} supportsChat />);
+    rerender(<MobileChatSurface worktree={createWorktree({ agent: "waiting", status: "idle" })} supportsChat supportsInterrupt />);
     await vi.advanceTimersByTimeAsync(5000);
     expect(vi.mocked(fetchWorktreeConversationHistory).mock.calls.length).toBe(callsWhileBusy);
+  });
+});
+
+describe("OpenCode chat", () => {
+  const session = "ses_root1";
+
+  function response(texts: string[], overrides: Partial<AgentsUiWorktreeConversationResponse["conversation"]> = {}) {
+    const base = createConversationResponse("claudeCode");
+    return {
+      worktree: base.worktree,
+      conversation: {
+        ...base.conversation,
+        provider: "opencode" as const,
+        conversationId: session,
+        messages: texts.map((text, order) => ({
+          id: `msg_${order}`,
+          turnId: "msg_0",
+          order,
+          role: order % 2 === 0 ? ("user" as const) : ("assistant" as const),
+          text,
+          status: "completed" as const,
+          createdAt: null,
+          kind: "text" as const,
+        })),
+        ...overrides,
+      },
+    };
+  }
+
+  function opencodeWorktree(overrides: Partial<WorktreeInfo> = {}): WorktreeInfo {
+    return createWorktree({ agentName: "opencode", agentLabel: "OpenCode", ...overrides });
+  }
+
+  const sent = { conversationId: session, turnId: "opencode-turn:1", running: true, streaming: true } as const;
+  const idle = (revision: number): AgentsUiConversationEvent => ({
+    type: "conversationStatus", revision, conversationId: session, running: false, activeTurnId: null,
+  });
+
+  async function send(text: string): Promise<void> {
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: text } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(sendWorktreeConversationMessage).toHaveBeenCalled());
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(connectWorktreeConversationStream).mockReturnValue(() => {});
+    vi.mocked(attachWorktreeConversation).mockResolvedValue(response([]));
+    vi.mocked(sendWorktreeConversationMessage).mockResolvedValue(sent);
+  });
+  afterEach(cleanup);
+
+  it("names the session, connects at once, and replaces the live view with history after a turn", async () => {
+    vi.mocked(sendWorktreeConversationMessage).mockResolvedValue({ ...sent, note: "The reply may be shared" });
+    vi.mocked(fetchWorktreeConversationHistory).mockResolvedValue(response(["hi", "typed in the terminal", "x", "hello"]));
+    render(<MobileChatSurface worktree={opencodeWorktree()} supportsChat supportsInterrupt />);
+    await screen.findByText(session);
+    expect(connectWorktreeConversationStream).toHaveBeenCalledTimes(1);
+
+    await send("hi");
+    await screen.findByText("The reply may be shared");
+    await emitStreamEvent({
+      type: "messageUpsert", revision: 1, conversationId: session,
+      message: { id: "prt_1", turnId: sent.turnId, order: 1_000_001, role: "assistant", kind: "text", text: "live only", status: "completed", createdAt: null },
+    });
+    await screen.findByText("live only");
+    await emitStreamEvent(idle(2));
+
+    await screen.findByText("hello");
+    screen.getByText("typed in the terminal");
+    expect(screen.queryByText("live only")).toBeNull();
+    expect(screen.queryByText("The reply may be shared")).toBeNull();
+    expect(screen.getAllByText("hi")).toHaveLength(1);
+    expect(connectWorktreeConversationStream).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the turn's error through the reload", async () => {
+    vi.mocked(fetchWorktreeConversationHistory).mockResolvedValue(response(["hi"]));
+    render(<MobileChatSurface worktree={opencodeWorktree()} supportsChat supportsInterrupt />);
+    await screen.findByText(session);
+    await send("hi");
+    await emitStreamEvent({ type: "error", message: "OpenCode stopped" });
+    await emitStreamEvent(idle(1));
+    await waitFor(() => expect(fetchWorktreeConversationHistory).toHaveBeenCalled());
+    await screen.findByText("OpenCode stopped");
+    expect(screen.queryByRole("button", { name: "Interrupt" })).toBeNull();
+  });
+
+  it("does not stay running when a turn ends before the send returns", async () => {
+    vi.mocked(fetchWorktreeConversationHistory).mockResolvedValue(response(["hi", "quick"]));
+    let resolve!: (r: AgentsUiSendMessageResponse) => void;
+    vi.mocked(sendWorktreeConversationMessage).mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<MobileChatSurface worktree={opencodeWorktree()} supportsChat supportsInterrupt />);
+    await screen.findByText(session);
+    await send("hi");
+    await emitStreamEvent(idle(1));
+    await act(async () => resolve(sent));
+    await screen.findByText("quick");
+    expect(screen.queryByRole("button", { name: "Interrupt" })).toBeNull();
+  });
+
+  it("keeps the turn and its interrupt button when the service cannot be reached", async () => {
+    vi.mocked(interruptWorktreeConversation).mockRejectedValue(new Error("The OpenCode service is not running"));
+    render(<MobileChatSurface worktree={opencodeWorktree()} supportsChat supportsInterrupt />);
+    await screen.findByText(session);
+    await send("hi");
+    fireEvent.click(await screen.findByRole("button", { name: "Interrupt" }));
+    await screen.findByText("The OpenCode service is not running");
+    screen.getByRole("button", { name: "Interrupt" });
+  });
+
+  it("offers to interrupt a terminal turn, still sends, and shows that turn when it ends", async () => {
+    vi.mocked(fetchWorktreeConversationHistory).mockResolvedValue(response(["from the terminal", "done"]));
+    const { rerender } = render(<MobileChatSurface worktree={opencodeWorktree({ agent: "working" })} supportsChat supportsInterrupt />);
+    await screen.findByText(/started outside this chat/);
+    screen.getByRole("button", { name: "Interrupt" });
+    screen.getByRole("button", { name: "Send" });
+    rerender(<MobileChatSurface worktree={opencodeWorktree({ agent: "waiting" })} supportsChat supportsInterrupt />);
+    await screen.findByText("from the terminal");
+    expect(screen.queryByText(/started outside this chat/)).toBeNull();
+  });
+
+  it("offers no interrupt, for its own turn or a terminal's, where the agent has none", async () => {
+    const { rerender } = render(
+      <MobileChatSurface worktree={opencodeWorktree({ agent: "working" })} supportsChat supportsInterrupt={false} />,
+    );
+    await screen.findByText(/started outside this chat/);
+    expect(screen.queryByRole("button", { name: "Interrupt" })).toBeNull();
+    rerender(<MobileChatSurface worktree={opencodeWorktree()} supportsChat supportsInterrupt={false} />);
+    await send("hi");
+    await waitFor(() => expect(sendWorktreeConversationMessage).toHaveBeenCalled());
+    await screen.findByText("hi");
+    expect(screen.queryByRole("button", { name: "Interrupt" })).toBeNull();
   });
 });
