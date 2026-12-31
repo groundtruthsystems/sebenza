@@ -1501,6 +1501,11 @@ async fn agents_conversation(
             .into_iter()
             .find(|w| w.branch == branch)
             .ok_or((404u16, format!("Worktree not found: {branch}")))?;
+        if let Some(reason) =
+            unavailable(&worktree, "Conversation history", |c| c.conversation_history)
+        {
+            return Err((409u16, reason));
+        }
         common::services::conversation_router::read_worktree_conversation(&worktree).ok_or_else(
             || {
                 (
@@ -1518,6 +1523,27 @@ async fn agents_conversation(
     .map_err(|_| ApiError::new(500, "task panicked".to_string()))?
     .map_err(|(status, message)| ApiError::new(status, message))?;
     Ok(Json(response))
+}
+
+/// Why `what` is refused for a built-in agent's worktree, or `None` when its effective
+/// capabilities allow it. Custom agents have no conversation adapter and are refused by
+/// the callers' own checks.
+fn unavailable(
+    worktree: &WorktreeSnapshot,
+    what: &str,
+    allowed: fn(&common::domain::model::AgentCapabilitiesWire) -> bool,
+) -> Option<String> {
+    let builtin = worktree
+        .agent_name
+        .as_deref()
+        .is_some_and(common::services::agent_registry::is_builtin_agent_id);
+    let caps = worktree.capabilities.as_ref()?;
+    (builtin && !allowed(caps)).then(|| {
+        format!(
+            "{what} is not available for {} in this worktree. It needs an agent that supports it, running on the host",
+            worktree.agent_label.as_deref().unwrap_or("this agent")
+        )
+    })
 }
 
 async fn agents_attach(
@@ -1573,6 +1599,9 @@ fn prepare_agent_send(
                 ),
             )
         })?;
+    if let Some(reason) = unavailable(&worktree, "Chat", |c| c.in_app_chat) {
+        return Err((409, reason));
+    }
     if !worktree.mux {
         return Err((
             409,
@@ -1592,12 +1621,6 @@ fn prepare_agent_send(
         .profiles
         .get(&meta.profile)
         .ok_or((400u16, format!("Unknown profile: {}", meta.profile)))?;
-    if meta.runtime != "host" {
-        return Err((
-            409,
-            "Streaming chat is only available for host-runtime worktrees".to_string(),
-        ));
-    }
 
     // Resolve the current conversation id (real session id, or a pending placeholder)
     // through the worktree's own agent adapter — the same path interrupt and streaming
@@ -1670,12 +1693,22 @@ async fn agents_interrupt(
     // Resolve the conversation id for the worktree (blocking).
     let conversation_id = {
         let app2 = app.clone();
-        tokio::task::spawn_blocking(move || {
-            let snapshot = reconcile_and_snapshot(&app2);
-            snapshot
+        let worktree = tokio::task::spawn_blocking(move || {
+            reconcile_and_snapshot(&app2)
                 .worktrees
                 .into_iter()
                 .find(|w| w.branch == branch)
+        })
+        .await
+        .map_err(|_| ApiError::new(500, "task panicked".to_string()))?;
+        if let Some(reason) = worktree
+            .as_ref()
+            .and_then(|w| unavailable(w, "Interrupt", |c| c.interrupt))
+        {
+            return Err(ApiError::new(409, reason));
+        }
+        tokio::task::spawn_blocking(move || {
+            worktree
                 // Route through the worktree's OWN agent adapter. Calling the Claude
                 // service unconditionally resolved `claude-pending:<path>` for a Codex
                 // worktree, which never matches the id the run was registered under, so

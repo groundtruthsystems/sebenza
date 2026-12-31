@@ -1,4 +1,4 @@
-import type { AgentSummary } from "./types";
+import type { AgentSummary, WorktreeInfo } from "./types";
 
 export type CapabilityKey =
   | "fork"
@@ -79,4 +79,18 @@ export function agentCan(
   if (!agentId) return false;
   const advertised = agents.find((agent) => agent.id === agentId)?.capabilities[key];
   return advertised ?? BUILTIN_FALLBACK[agentId]?.[key] ?? false;
+}
+
+/**
+ * Whether the worktree's agent supports `key` where it runs.
+ *
+ * The snapshot's own capabilities win, because they take the runtime into account: in a
+ * container no agent has chat, interrupt or fork. An older server does not send them.
+ */
+export function worktreeCan(
+  agents: AgentSummary[],
+  worktree: Pick<WorktreeInfo, "agentName" | "capabilities"> | undefined,
+  key: CapabilityKey,
+): boolean {
+  return worktree?.capabilities?.[key] ?? agentCan(agents, worktree?.agentName, key);
 }

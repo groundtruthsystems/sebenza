@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentCan } from "./agent-capabilities";
+import { agentCan, worktreeCan } from "./agent-capabilities";
 import type { AgentSummary } from "./types";
 
 function agent(
@@ -82,5 +82,19 @@ describe("agentCan", () => {
     const agents = [agent("codex", "builtin"), agent("opencode", "custom")];
     expect(agentCan(agents, "codex", "inAppChat")).toBe(true);
     expect(agentCan(agents, "opencode", "inAppChat")).toBe(false);
+  });
+});
+
+describe("worktreeCan", () => {
+  const off = { inAppChat: false, fork: false } as never;
+
+  it("prefers the worktree's own capabilities, which know the runtime", () => {
+    expect(worktreeCan([], { agentName: "claude", capabilities: off }, "inAppChat")).toBe(false);
+    expect(worktreeCan([], { agentName: "claude", capabilities: off }, "fork")).toBe(false);
+  });
+
+  it("falls back to the agent when an older server sends none", () => {
+    expect(worktreeCan([], { agentName: "claude" }, "inAppChat")).toBe(true);
+    expect(worktreeCan([], undefined, "inAppChat")).toBe(false);
   });
 });

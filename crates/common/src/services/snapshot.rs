@@ -2,6 +2,7 @@ use crate::domain::config::ProjectConfig;
 use crate::domain::model::{
     AgentLifecycle, ManagedWorktreeRuntimeState, ProjectInfo, ProjectSnapshot, WorktreeSnapshot,
 };
+use crate::services::agent_registry::{effective_capabilities, get_agent_definition};
 use crate::services::config_view::agent_label;
 use chrono::{DateTime, Utc};
 
@@ -41,6 +42,7 @@ pub fn lifecycle_status(lifecycle: AgentLifecycle) -> String {
         AgentLifecycle::AwaitingPermission => "awaiting_permission",
         AgentLifecycle::Stopped => "stopped",
         AgentLifecycle::Error => "error",
+        AgentLifecycle::Unknown => "unknown",
     }
     .to_string()
 }
@@ -71,6 +73,11 @@ fn map_worktree_snapshot(
         pane_count: state.session.pane_count,
         status: lifecycle_status(state.agent.lifecycle),
         feedback_state: state.agent.feedback_state,
+        capabilities: state
+            .agent_name
+            .as_deref()
+            .and_then(|id| get_agent_definition(config, id))
+            .map(|agent| effective_capabilities(&agent, &state.agent.runtime).into()),
         elapsed: format_elapsed_since(state.agent.last_started_at.as_deref(), now),
         services: state.services.clone(),
         prs: state.prs.clone(),

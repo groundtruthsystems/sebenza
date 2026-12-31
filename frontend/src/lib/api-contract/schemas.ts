@@ -58,6 +58,8 @@ export const AgentSummarySchema = z.object({
   label: z.string(),
   kind: z.enum(["builtin", "custom"]),
   capabilities: AgentCapabilitiesSchema,
+  /** Runtimes this agent can be launched in. Absent on older servers. */
+  supportedRuntimes: z.array(z.string()).optional(),
 });
 
 export const AgentDetailsSchema = z.object({
@@ -336,6 +338,8 @@ export const ProjectWorktreeSnapshotSchema = z.object({
    *  fails here instead of reaching the UI unhandled. Default keeps older servers,
    *  which send no such field, valid. */
   feedbackState: WorktreeFeedbackStateSchema.default("none"),
+  /** What this worktree's agent can do where it runs. Absent on older servers. */
+  capabilities: AgentCapabilitiesSchema.optional(),
   elapsed: z.string(),
   services: z.array(ServiceStatusSchema),
   prs: z.array(PrEntrySchema),
@@ -669,6 +673,8 @@ export const ServiceConfigSchema = z.object({
 export const ProfileConfigSchema = z.object({
   name: z.string(),
   systemPrompt: z.string().optional(),
+  /** Where this profile runs its agent: host, lxc or apple. */
+  runtime: z.string().optional(),
 });
 
 export const LinkedRepoInfoSchema = z.object({

@@ -4,6 +4,7 @@ use crate::domain::model::{
     ManagedWorktreeRuntimeState, OneshotMeta, PrEntry, ServiceRuntimeState, SessionRuntimeState,
     WorktreeKind, WorktreeSource, WorktreeTab,
 };
+use crate::services::agent_registry::{BuiltinAgentId, HOST_RUNTIME};
 use std::collections::HashMap;
 
 /// Input for `upsert_worktree`. Fields that are `Option` follow the TS semantics:
@@ -98,6 +99,57 @@ impl ProjectRuntime {
                 window_name: build_worktree_window_name(&state.branch),
                 pane_count,
             };
+            // OpenCode's status comes only from its service. Until that has spoken, or in
+            // a container it cannot reach, an open session's status is unknown.
+            if is_opencode_state(state) {
+                if !exists {
+                    state.agent.lifecycle = AgentLifecycle::Closed;
+                    state.agent.feedback_state = AgentFeedbackState::None;
+                } else if state.agent.runtime != HOST_RUNTIME
+                    || state.agent.lifecycle == AgentLifecycle::Closed
+                {
+                    state.agent.lifecycle = AgentLifecycle::Unknown;
+                    state.agent.feedback_state = AgentFeedbackState::None;
+                }
+            }
+        }
+    }
+
+    /// Set a host OpenCode worktree's status from its service. No-op for a worktree that
+    /// is closed, in a container, or runs another agent.
+    pub fn set_opencode_status(
+        &mut self,
+        worktree_id: &str,
+        lifecycle: AgentLifecycle,
+        error: Option<String>,
+    ) {
+        let Some(state) = self.worktrees.get_mut(worktree_id) else {
+            return;
+        };
+        if !is_opencode_state(state)
+            || state.agent.runtime != HOST_RUNTIME
+            || !state.session.exists
+        {
+            return;
+        }
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let before = state.agent.feedback_state;
+        state.agent.lifecycle = lifecycle;
+        state.agent.feedback_state = if lifecycle == AgentLifecycle::AwaitingPermission {
+            AgentFeedbackState::PermissionRequest
+        } else {
+            AgentFeedbackState::None
+        };
+        state.agent.last_error = error;
+        if lifecycle == AgentLifecycle::Running && state.agent.last_started_at.is_none() {
+            state.agent.last_started_at = Some(now.clone());
+        }
+        let after = state.agent.feedback_state;
+        state.agent.last_event_at = Some(now.clone());
+        if let Some(record) =
+            feedback_transition_record(worktree_id, "opencode_service", before, after, &now)
+        {
+            tracing::info!("{record}");
         }
     }
 
@@ -158,6 +210,11 @@ impl ProjectRuntime {
         let feedback_before = state.agent.feedback_state;
 
         match event {
+            // The OpenCode service is the only source of that agent's status.
+            RuntimeEvent::AgentStopped { .. }
+            | RuntimeEvent::AgentStatusChanged { .. }
+            | RuntimeEvent::RuntimeError { .. }
+                if is_opencode_state(state) => {}
             RuntimeEvent::AgentStopped { .. } => {
                 state.agent.lifecycle = AgentLifecycle::Stopped;
                 // A dead session cannot be waiting on anyone. Left set, it would advertise
@@ -233,6 +290,10 @@ impl ProjectRuntime {
         states.sort_by(|a, b| a.branch.cmp(&b.branch));
         states
     }
+}
+
+fn is_opencode_state(state: &ManagedWorktreeRuntimeState) -> bool {
+    state.agent_name.as_deref() == Some(BuiltinAgentId::Opencode.as_str())
 }
 
 fn make_default_state(input: UpsertInput) -> ManagedWorktreeRuntimeState {
@@ -616,5 +677,52 @@ mod tests {
                 "{event:?} must not clear a pending request"
             );
         }
+    }
+
+    fn opencode_runtime(runtime: &str) -> ProjectRuntime {
+        let mut rt = runtime_with_worktree();
+        let state = rt.worktrees.get_mut(WT).unwrap();
+        state.agent_name = Some("opencode".into());
+        state.agent.runtime = runtime.into();
+        rt.set_session_state(WT, true, None, 1);
+        rt
+    }
+
+    fn lifecycle(rt: &ProjectRuntime) -> AgentLifecycle {
+        rt.get_worktree_by_branch(BRANCH).unwrap().agent.lifecycle
+    }
+
+    #[test]
+    fn an_open_opencode_worktree_is_unknown_until_its_service_speaks() {
+        let mut rt = opencode_runtime("host");
+        assert_eq!(lifecycle(&rt), AgentLifecycle::Unknown);
+        rt.set_opencode_status(WT, AgentLifecycle::Running, None);
+        // A later reconcile keeps what the service said.
+        rt.set_session_state(WT, true, None, 1);
+        assert_eq!(lifecycle(&rt), AgentLifecycle::Running);
+        // Hook events are not a status source for OpenCode.
+        rt.apply_event(&RuntimeEvent::AgentStopped {
+            worktree_id: WT.into(),
+            branch: BRANCH.into(),
+        })
+        .unwrap();
+        assert_eq!(lifecycle(&rt), AgentLifecycle::Running);
+        rt.set_session_state(WT, false, None, 0);
+        assert_eq!(lifecycle(&rt), AgentLifecycle::Closed);
+    }
+
+    #[test]
+    fn a_container_opencode_worktree_stays_unknown() {
+        let mut rt = opencode_runtime("lxc");
+        rt.set_opencode_status(WT, AgentLifecycle::Idle, None);
+        assert_eq!(lifecycle(&rt), AgentLifecycle::Unknown);
+    }
+
+    #[test]
+    fn the_opencode_status_never_reaches_another_agents_worktree() {
+        let mut rt = runtime_with_worktree();
+        rt.set_session_state(WT, true, None, 1);
+        rt.set_opencode_status(WT, AgentLifecycle::Error, None);
+        assert_eq!(lifecycle(&rt), AgentLifecycle::Closed);
     }
 }

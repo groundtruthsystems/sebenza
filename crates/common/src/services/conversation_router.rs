@@ -83,6 +83,7 @@ mod tests {
             pane_count: 1,
             status: "idle".to_string(),
             feedback_state: crate::domain::model::AgentFeedbackState::None,
+            capabilities: None,
             elapsed: String::new(),
             services: Vec::new(),
             prs: Vec::new(),

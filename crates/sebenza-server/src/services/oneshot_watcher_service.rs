@@ -82,6 +82,7 @@ fn lifecycle_label(lifecycle: AgentLifecycle) -> &'static str {
         AgentLifecycle::Running => "running",
         AgentLifecycle::Starting => "starting",
         AgentLifecycle::AwaitingPermission => "awaiting permission",
+        AgentLifecycle::Unknown => "unknown",
     }
 }
 
@@ -246,6 +247,17 @@ mod tests {
             decide(AgentLifecycle::Idle, false, Some(0), 10_000_000, 1_000),
             OneshotDecision::Fire { .. }
         ));
+    }
+
+    /// TS-04: a status Sebenza cannot read says nothing about the run being over.
+    #[test]
+    fn unknown_never_fires_and_resets_the_idle_timer() {
+        assert_eq!(
+            decide(AgentLifecycle::Unknown, true, Some(0), 10_000_000, 1_000),
+            OneshotDecision::Wait {
+                idle_since_ms: None
+            }
+        );
     }
 
     #[test]

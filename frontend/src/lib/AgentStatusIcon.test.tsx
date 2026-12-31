@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { agentIconVisible } from "./AgentStatusIcon";
+import { render, screen } from "@testing-library/react";
+import AgentStatusIcon, { agentIconVisible } from "./AgentStatusIcon";
 
 describe("agentIconVisible", () => {
   it("is visible for working, waiting and error regardless of unread", () => {
@@ -13,7 +14,13 @@ describe("agentIconVisible", () => {
     expect(agentIconVisible("done", false)).toBe(false);
   });
 
-  it("is hidden for idle and unknown statuses", () => {
+  it("labels a status Sebenza cannot read", () => {
+    expect(agentIconVisible("unknown", false)).toBe(true);
+    render(<AgentStatusIcon status="unknown" pill />);
+    expect(screen.getByText("status unknown")).toBeTruthy();
+  });
+
+  it("is hidden for idle and unrecognised statuses", () => {
     expect(agentIconVisible("idle", true)).toBe(false);
     expect(agentIconVisible("", false)).toBe(false);
   });

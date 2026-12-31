@@ -11,6 +11,8 @@ pub struct AgentSummary {
     pub label: String,
     pub kind: String, // "builtin" | "custom"
     pub capabilities: AgentCapabilitiesWire,
+    /// Runtimes this agent can be launched in, as `ProfileView::runtime` values.
+    pub supported_runtimes: Vec<&'static str>,
 }
 
 /// Builtin + custom agent summaries for `/api/config`.
@@ -30,6 +32,7 @@ pub fn list_agent_summaries(config: &ProjectConfig) -> Vec<AgentSummary> {
             label: d.label,
             kind: d.kind.to_string(),
             capabilities: d.capabilities,
+            supported_runtimes: d.supported_runtimes,
         })
         .collect()
 }
@@ -71,6 +74,7 @@ pub struct ProfileView {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_prompt: Option<String>,
+    pub runtime: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -138,6 +142,7 @@ pub fn build_app_config(config: &ProjectConfig, project_dir: &str) -> AppConfig 
             .map(|(name, profile)| ProfileView {
                 name: name.clone(),
                 system_prompt: profile.system_prompt.clone(),
+                runtime: crate::services::worktree_service::runtime_kind_str(profile.runtime),
             })
             .collect(),
         agents: list_agent_summaries(config),

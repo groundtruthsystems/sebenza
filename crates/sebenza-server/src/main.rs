@@ -16,6 +16,10 @@ mod diagram_space_e2e_tests;
 #[cfg(test)]
 mod library_e2e_tests;
 mod library_routes;
+#[cfg(test)]
+mod opencode_e2e_tests;
+#[cfg(test)]
+mod opencode_test_support;
 mod operator_auth;
 #[cfg(test)]
 mod operator_e2e_tests;

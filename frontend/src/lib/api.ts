@@ -103,6 +103,8 @@ function mapAgentStatus(status: string): string {
       return "done";
     case "error":
       return "error";
+    case "unknown":
+      return "unknown";
     default:
       return "idle";
   }
@@ -123,6 +125,7 @@ export function mapWorktree(snapshot: ProjectWorktreeSnapshot): WorktreeInfo {
     unpushed: snapshot.unpushed,
     status: snapshot.status,
     feedbackState: snapshot.feedbackState,
+    ...(snapshot.capabilities ? { capabilities: snapshot.capabilities } : {}),
     elapsed: snapshot.elapsed,
     profile: snapshot.profile,
     agentName: snapshot.agentName,
