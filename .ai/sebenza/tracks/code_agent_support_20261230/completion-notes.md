@@ -56,8 +56,9 @@
   is something to prove, not a promise. The ban on headless agy stays, and a terminal tab does not solve it. The
   follow-on scope must propose something outside agy that prevents writing, and how to prove it. No probes
   before that scope is confirmed.
-- Grok as a reviewer was then done at the operator's request on its own branch, `grok-reviewer` (`8ef5a70`, from
-  `main`). It is not part of this track.
+- Grok as a reviewer was then built at the operator's request, and at their request also added here to test
+  (`e9a9c32`, the same change as `8ef5a70` on branch `grok-reviewer`). It is outside this track's design and plan
+  file limits. It is one commit, so it can be reverted on its own.
 
 ## Manual steps still unproven (request `01MB6E2RX51DNAMM51MZHESJZN`, 2026-12-31)
 
@@ -105,4 +106,5 @@ Linux, server on 5112, throwaway repository, code commit `d103772`. 9 calls: 6 r
 - Not tried: service death; macOS; other providers.
 - The `sebenza-cli oneshot` output fix moves to the follow-on track. The README must say, in phase 8, that
   `oneshot` does not print OpenCode's replies.
-- No code has changed on this branch since `d103772`, so no step needs repeating.
+- Code changed after `d103772` only in `e9a9c32`. It touches Grok's headless launch and who may review, not
+  OpenCode's launch, chat, status or fork, so none of these steps needs repeating. All suites pass with it.
