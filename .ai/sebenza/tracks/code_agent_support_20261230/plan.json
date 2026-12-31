@@ -14,7 +14,9 @@
           "description": "Search every fixture for secrets, account details and home paths, read each one, then commit them.",
           "status": "done",
           "files": [
-            "crates/common/src/adapters/testdata/v0/"
+            "crates/common/src/adapters/testdata/v0/",
+            ".ai/sebenza/SECURITY.md",
+            ".ai/sebenza/tech-stack.md"
           ],
           "commit_sha": "3c5bd20"
         },
@@ -71,7 +73,7 @@
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
           "status": "blocked",
-          "blocked_reason": "Phase 1 is confirmed; waiting for the plan approval, which is not recorded",
+          "blocked_reason": "Phase 1 is confirmed; the widened plan is committed and waiting for its approval to be recorded",
           "request": {
             "request_id": "01MB6AAQB353D5E9J9HJZXGPPX",
             "status": "open",
@@ -149,7 +151,8 @@
             "crates/sebenza-server/src/opencode_test_support/",
             "crates/common/src/services/sandbox.rs",
             "crates/common/src/services/lifecycle_service.rs",
-            "crates/common/src/services/agent_service.rs"
+            "crates/common/src/services/agent_service.rs",
+            "crates/common/src/services/conversation_router.rs"
           ],
           "depends_on": [
             "phase-2-task-1"
@@ -279,7 +282,12 @@
             "crates/sebenza-server/src/opencode_test_support/",
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/Cargo.toml",
-            "Cargo.lock"
+            "Cargo.lock",
+            "crates/sebenza-server/src/e2e_tests.rs",
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/sebenza-server/src/operator_e2e_tests.rs",
+            "crates/sebenza-server/src/services/pane_delivery.rs",
+            ".ai/sebenza/tech-stack.md"
           ],
           "depends_on": [
             "phase-3-task-2"
@@ -394,7 +402,14 @@
             "crates/sebenza-server/src/opencode_test_support/",
             "crates/common/src/services/reconciliation.rs",
             "crates/common/src/adapters/docker.rs",
-            "crates/common/src/adapters/lxc.rs"
+            "crates/common/src/adapters/lxc.rs",
+            "crates/sebenza-server/src/e2e_tests.rs",
+            "crates/sebenza-server/src/inbox_routes.rs",
+            "crates/sebenza-server/src/operator_e2e_tests.rs",
+            "crates/sebenza-server/src/services/pane_delivery.rs",
+            "crates/sebenza-server/src/inbox_runner.rs",
+            "crates/common/src/services/conversation_router.rs",
+            "crates/common/src/services/opencode_conversation_service.rs"
           ],
           "depends_on": [
             "phase-4-task-1"
@@ -433,7 +448,9 @@
             "crates/sebenza-server/src/opencode_test_support/",
             "crates/common/src/services/reconciliation.rs",
             "crates/common/src/adapters/docker.rs",
-            "crates/common/src/adapters/lxc.rs"
+            "crates/common/src/adapters/lxc.rs",
+            "crates/common/src/services/sandbox.rs",
+            "crates/common/src/util/cli_version.rs"
           ],
           "depends_on": [
             "phase-4-task-1"
@@ -508,7 +525,11 @@
             "crates/sebenza-server/src/opencode_test_support/",
             "crates/common/src/services/reconciliation.rs",
             "crates/common/src/adapters/docker.rs",
-            "crates/common/src/adapters/lxc.rs"
+            "crates/common/src/adapters/lxc.rs",
+            "crates/sebenza-server/src/inbox_runner.rs",
+            "crates/common/src/services/sandbox.rs",
+            "crates/common/src/services/conversation_router.rs",
+            "crates/common/src/services/opencode_conversation_service.rs"
           ],
           "test_scenarios": [
             "TS-01",
@@ -793,7 +814,8 @@
             "frontend/src/lib/api.test.ts",
             "frontend/src/lib/types.ts",
             "frontend/src/lib/api-contract/schemas.ts",
-            "frontend/src/lib/api-contract/test-fixtures.ts"
+            "frontend/src/lib/api-contract/test-fixtures.ts",
+            "crates/sebenza-cli/src/oneshot.rs"
           ],
           "depends_on": [
             "phase-6-task-1"
@@ -982,7 +1004,8 @@
             "frontend/src/lib/api.test.ts",
             "frontend/src/lib/types.ts",
             "frontend/src/lib/api-contract/schemas.ts",
-            "frontend/src/lib/api-contract/test-fixtures.ts"
+            "frontend/src/lib/api-contract/test-fixtures.ts",
+            "crates/common/src/services/lifecycle_service.rs"
           ],
           "test_scenarios": [
             "TS-13",
@@ -1199,7 +1222,10 @@
             "frontend/src/lib/api-contract/*.ts",
             "crates/sebenza-cli/src/worktree.rs",
             "crates/sebenza-cli/src/http.rs",
-            "crates/common/src/services/llm_spawn.rs"
+            "crates/common/src/services/llm_spawn.rs",
+            "crates/common/src/services/project_runtime.rs",
+            "crates/common/src/services/sandbox.rs",
+            "crates/common/src/services/auto_name_service.rs"
           ],
           "test_scenarios": [
             "TS-03",
@@ -1239,7 +1265,8 @@
           "files": [
             "README.md",
             ".ai/sebenza.example.yaml",
-            ".ai/sebenza/tech-stack.md"
+            ".ai/sebenza/tech-stack.md",
+            "TODO.md"
           ]
         },
         {
@@ -1261,7 +1288,8 @@
             ".ai/sebenza.example.yaml",
             ".ai/sebenza/tech-stack.md",
             ".ai/sebenza/SECURITY.md",
-            "crates/common/src/adapters/testdata/v0/"
+            "crates/common/src/adapters/testdata/v0/",
+            "TODO.md"
           ],
           "test_scenarios": [
             "TS-36"
