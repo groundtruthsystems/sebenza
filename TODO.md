@@ -7,6 +7,11 @@ The operator accepted the risk for building it only. See T-010 in `.ai/sebenza/S
 covers every project route at once: a `Host` and `Origin` check in the shared routing layer, and a token.
 Do not make agy selectable in a release before it either.
 
+## Run BPMN validation outside the daemon
+
+A memory-safety bug in the bundled libxml2 would run inside the daemon. The accepted risk (T-060) left the
+threat register on 2026-12-31 to make room; the missing control is a separate, confined worker process.
+
 ## Built-in agents: follow-on work
 
 - OpenCode as reviewer and in the solution roles, once proven read-only through its own permission
