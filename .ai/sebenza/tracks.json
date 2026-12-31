@@ -34,7 +34,7 @@
         "branch": "factory/sebenza-9cb828"
       },
       "created_at": "2026-12-31T03:16:24Z",
-      "updated_at": "2026-12-31T16:11:36Z",
+      "updated_at": "2026-12-31T18:15:07Z",
       "design_path": "./tracks/code_agent_support_20261230/design.md",
       "test_plan_path": "./tracks/code_agent_support_20261230/test-plan.md",
       "phases_summary": [
@@ -76,13 +76,13 @@
         {
           "id": "phase-8",
           "name": "Documentation and final verification",
-          "status": "backlog"
+          "status": "doing"
         }
       ],
       "progress": {
         "total_tasks": 44,
-        "completed_tasks": 38,
-        "percentage": 86
+        "completed_tasks": 43,
+        "percentage": 98
       },
       "request": {
         "request_id": "01MB6F4FGA0APVGYWWSEJ8S524",

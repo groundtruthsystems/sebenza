@@ -1294,35 +1294,37 @@
     {
       "id": "phase-8",
       "name": "Documentation and final verification",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-8-task-1",
           "name": "Update the documentation",
           "description": "Document versions, limits, dangers, agy's exclusion, provider and macOS gaps, and starting the service first under systemd.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "README.md",
             ".ai/sebenza.example.yaml",
             ".ai/sebenza/tech-stack.md",
             "TODO.md"
-          ]
+          ],
+          "commit_sha": "79e2fbb"
         },
         {
           "id": "phase-8-task-2",
           "name": "Check the T-010 limits against the finished code",
           "description": "Confirm no new unguarded kind of access, no password or pass-through route and no looser cross-origin setting, then bring T-010 and the release blocker up to date.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             ".ai/sebenza/SECURITY.md"
-          ]
+          ],
+          "commit_sha": "79e2fbb"
         },
         {
           "id": "phase-8-task-3",
           "name": "Execute test scenario TS-36",
           "description": "Review the documents and fixtures and run the secret scan.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "README.md",
             ".ai/sebenza.example.yaml",
@@ -1336,13 +1338,14 @@
           ],
           "depends_on": [
             "phase-8-task-2"
-          ]
+          ],
+          "commit_sha": "79e2fbb"
         },
         {
           "id": "phase-8-task-4",
           "name": "Re-run every automated scenario",
           "description": "Run all suites, linters and coverage on the finished feature, and close any traceability gap.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/",
             "crates/sebenza-server/src/",
@@ -1392,13 +1395,14 @@
             "TS-39",
             "TS-40",
             "TS-41"
-          ]
+          ],
+          "commit_sha": "08f5c25"
         },
         {
           "id": "phase-8-task-5",
           "name": "Execute manual scenarios TS-35 and TS-37",
           "description": "The operator runs both against real OpenCode 2.7 in a throwaway repository, with few model calls.",
-          "status": "blocked",
+          "status": "done",
           "test_scenarios": [
             "TS-35",
             "TS-37"
@@ -1406,18 +1410,19 @@
           "depends_on": [
             "phase-8-task-4"
           ],
-          "blocked_reason": "Waiting for the operator to run the manual steps TS-35 and TS-37 (requested before phase 8, as agreed).",
+          "blocked_reason": null,
           "request": {
             "request_id": "01MB6HJBRBSG03FVVJMYYE1XWF",
-            "status": "open",
+            "status": "resolved",
             "raised_at": "2026-12-31T17:15:09Z"
-          }
+          },
+          "commit_sha": "d103772"
         },
         {
           "id": "phase-8-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Report AC outcomes, coverage and the T-010 release blocker, then verify per workflow.md.",
-          "status": "backlog"
+          "status": "doing"
         }
       ]
     }

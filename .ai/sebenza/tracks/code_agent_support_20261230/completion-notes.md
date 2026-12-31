@@ -108,3 +108,15 @@ Linux, server on 5112, throwaway repository, code commit `d103772`. 9 calls: 6 r
   `oneshot` does not print OpenCode's replies.
 - Code changed after `d103772` only in `e9a9c32`. It touches Grok's headless launch and who may review, not
   OpenCode's launch, chat, status or fork, so none of these steps needs repeating. All suites pass with it.
+
+## Phase 8 results (2026-12-31)
+
+- The operator asked in chat to finish and close the track, push it and open a pull request. No `plan_approved`
+  event is recorded, so the daemon has no approved file limits for this track.
+- T-010 limits: no new route, no change to CORS, no route that returns the service password or passes requests
+  through. T-010 stays Open and Critical, and `TODO.md` names the blocker.
+- TS-36: the documents state versions, limits, dangers and why agy is not built in. A pattern scan of the whole
+  branch diff found no key, token or private key; fixtures hold only `/home/user`. No dedicated scanner is installed.
+- Coverage of the Rust lines this branch adds: 94.2% (target 80%).
+- One unrelated frontend test (`umlLibrary` TS-24) failed once while every suite ran at once. It passed in the
+  next full run and three times alone.
