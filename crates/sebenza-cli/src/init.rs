@@ -328,8 +328,14 @@ mod tests {
     #[test]
     fn each_tool_is_reported_with_its_version_or_as_missing() {
         assert_eq!(tool_line("agy", None), "  ○ agy — missing (optional)");
-        assert_eq!(tool_line("agy", Some(Some("1.6.7"))), "  ✓ agy (1.6.7) — detected only, not offered as an agent");
-        assert_eq!(tool_line("agy", Some(None)), "  ✓ agy — detected only, not offered as an agent");
+        assert_eq!(
+            tool_line("agy", Some(Some("1.6.7"))),
+            "  ✓ agy (1.6.7) — detected only, not offered as an agent"
+        );
+        assert_eq!(
+            tool_line("agy", Some(None)),
+            "  ✓ agy — detected only, not offered as an agent"
+        );
         assert_eq!(
             tool_line("opencode", Some(Some("opencode v2.7.0"))),
             "  ✓ opencode (opencode v2.7.0)"

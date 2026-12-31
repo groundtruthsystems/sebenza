@@ -590,7 +590,11 @@ mod tests {
             "fork",
             "GROK_CLAUDE_HOOKS_ENABLED=0 grok --resume 'fid' --fork-session --session-id 'pin'",
         ),
-        (BuiltinAgentId::Codex, "fresh", "codex --enable hooks -a never"),
+        (
+            BuiltinAgentId::Codex,
+            "fresh",
+            "codex --enable hooks -a never",
+        ),
         (
             BuiltinAgentId::Codex,
             "fresh+yolo",
@@ -633,11 +637,7 @@ mod tests {
             "resume+id",
             "opencode --session 'sid'",
         ),
-        (
-            BuiltinAgentId::Opencode,
-            "fork",
-            "opencode --session 'pin'",
-        ),
+        (BuiltinAgentId::Opencode, "fork", "opencode --session 'pin'"),
     ];
 
     fn apply_case<'a>(i: &mut AgentInvocation<'a>, case: &str) {
@@ -928,7 +928,10 @@ mod tests {
         assert_eq!(agent_invocation(&i), "opencode");
         i.resume_conversation_id = Some("ses_a");
         i.prompt = Some("go");
-        assert_eq!(agent_invocation(&i), "opencode --session 'ses_a' --prompt 'go'");
+        assert_eq!(
+            agent_invocation(&i),
+            "opencode --session 'ses_a' --prompt 'go'"
+        );
     }
 
     // TS-11: the version check runs in the container, before OpenCode opens.
@@ -960,13 +963,25 @@ mod tests {
         }
         for old in ["1.18.18", "opencode v2.6.9"] {
             let said = run(Some(old));
-            assert!(said.contains("2.7.0") && !said.contains("started"), "{old}: {said}");
-            assert!(said.contains(old.trim_start_matches("opencode v")), "{said}");
+            assert!(
+                said.contains("2.7.0") && !said.contains("started"),
+                "{old}: {said}"
+            );
+            assert!(
+                said.contains(old.trim_start_matches("opencode v")),
+                "{said}"
+            );
         }
         for unreadable in [Some("garbage"), Some(""), Some("opencode v2.7"), None] {
             let said = run(unreadable);
-            assert!(said.contains("2.7.0") && !said.contains("started"), "{said}");
+            assert!(
+                said.contains("2.7.0") && !said.contains("started"),
+                "{said}"
+            );
         }
-        assert_eq!(sandbox_agent_invocation(&inv(&builtin("codex"))), agent_invocation(&inv(&builtin("codex"))));
+        assert_eq!(
+            sandbox_agent_invocation(&inv(&builtin("codex"))),
+            agent_invocation(&inv(&builtin("codex")))
+        );
     }
 }

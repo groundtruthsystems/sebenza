@@ -126,9 +126,7 @@ impl ProjectRuntime {
         let Some(state) = self.worktrees.get_mut(worktree_id) else {
             return;
         };
-        if !is_opencode_state(state)
-            || state.agent.runtime != HOST_RUNTIME
-            || !state.session.exists
+        if !is_opencode_state(state) || state.agent.runtime != HOST_RUNTIME || !state.session.exists
         {
             return;
         }

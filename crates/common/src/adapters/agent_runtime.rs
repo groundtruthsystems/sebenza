@@ -406,7 +406,11 @@ mod tests {
             assert_eq!(plugins.join("theirs.js").exists(), others, "{name}");
             assert_eq!(wt.join(".opencode").exists(), others || !gone, "{name}");
             let flagged = scan_untrusted_agent_plugins(&g, &w);
-            assert_eq!(flagged.iter().any(|p| p.ends_with("sebenza.js")), !gone, "{name}");
+            assert_eq!(
+                flagged.iter().any(|p| p.ends_with("sebenza.js")),
+                !gone,
+                "{name}"
+            );
             fs::remove_dir_all(&base).ok();
         }
         assert!(!AGENTCTL_SCRIPT.contains("opencode-"));
