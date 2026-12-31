@@ -5,6 +5,8 @@
 //! method blocks: call from `spawn_blocking`.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::Path;
 
 /// Why the service could not do something.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +52,10 @@ pub enum SessionActivity {
 }
 
 pub trait OpencodeService: Send + Sync {
+    /// The `opencode` that [`OpencodeService::check_cli`] checks, and that panes must run.
+    fn binary(&self) -> String {
+        opencode_binary()
+    }
     /// Refuse an installed CLI Sebenza cannot use.
     fn check_cli(&self) -> Result<(), OpencodeError>;
     /// Reach the service without starting it.
@@ -154,13 +160,36 @@ pub fn same_directory(a: &str, b: &str) -> bool {
     a == b || crate::adapters::git::canonical_path(a) == crate::adapters::git::canonical_path(b)
 }
 
-/// Where OpenCode installs itself is not on every server's `PATH`.
+/// The one `opencode` Sebenza uses, as a full path when it is installed: OpenCode's own
+/// install folder, which is not on every server's `PATH`, then the `PATH`.
 pub fn opencode_binary() -> String {
-    std::env::var_os("HOME")
-        .map(|home| std::path::Path::new(&home).join(".opencode/bin/opencode"))
-        .filter(|p| p.is_file())
+    find_opencode(std::env::var_os("HOME"), std::env::var_os("PATH"))
+}
+
+fn find_opencode(home: Option<OsString>, path: Option<OsString>) -> String {
+    let own = home.map(|home| Path::new(&home).join(".opencode/bin/opencode"));
+    let on_path = path
+        .iter()
+        .flat_map(std::env::split_paths)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("opencode"));
+    own.into_iter()
+        .chain(on_path)
+        .find(|p| is_executable(p))
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_else(|| "opencode".to_string())
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// What this `opencode` reports as its version, run without the caller's environment.
+pub fn opencode_version(binary: &str) -> Option<String> {
+    let mut command = std::process::Command::new(binary);
+    command.env_clear().envs(basic_env());
+    crate::util::cli_version::reported_version(command)
 }
 
 /// The environment every `opencode` process Sebenza starts begins from. In 2.7 an agent's
@@ -197,6 +226,30 @@ mod tests {
         ] {
             assert!(!is_session_id(bad), "{bad}");
         }
+    }
+
+    // TS-11: the file that is checked is the one that is launched, so it is a full path.
+    #[test]
+    fn one_opencode_is_chosen_and_named_in_full() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("sebenza-oc-find-{}", std::process::id()));
+        let (home, bin) = (base.join("home"), base.join("bin"));
+        let own = home.join(".opencode/bin/opencode");
+        let on_path = bin.join("opencode");
+        for file in [&own, &on_path] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        let find = || find_opencode(Some(home.clone().into()), Some(bin.clone().into()));
+        let runnable =
+            |p: &Path| std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(find(), "opencode", "neither can be run");
+        runnable(&on_path);
+        assert_eq!(find(), on_path.to_string_lossy());
+        runnable(&own);
+        assert_eq!(find(), own.to_string_lossy());
+        assert_eq!(find_opencode(None, None), "opencode");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     // TS-19: nothing of the server's own environment is passed on.

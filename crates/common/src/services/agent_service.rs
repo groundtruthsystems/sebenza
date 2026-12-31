@@ -384,7 +384,7 @@ fn codex_invocation(inv: &AgentInvocation, prompt_suffix: &str) -> String {
 ///   is a new session made by the service;
 /// - the initial prompt goes in `--prompt`, and bypass is `--auto`;
 /// - **there is no system-prompt flag**, so a per-launch `system_prompt` is dropped.
-fn opencode_invocation(inv: &AgentInvocation) -> String {
+fn opencode_invocation(program: &str, inv: &AgentInvocation) -> String {
     let yolo = if inv.yolo { " --auto" } else { "" };
     let prompt = inv
         .prompt
@@ -395,7 +395,7 @@ fn opencode_invocation(inv: &AgentInvocation) -> String {
         None if inv.launch_mode == AgentLaunchMode::Resume => " --continue".to_string(),
         None => String::new(),
     };
-    format!("opencode{yolo}{target}{prompt}")
+    format!("{program}{yolo}{target}{prompt}")
 }
 
 /// The agent command inside a container. OpenCode is checked there first, because the
@@ -430,7 +430,7 @@ fn built_in_invocation(agent: BuiltinAgentId, inv: &AgentInvocation) -> String {
         BuiltinAgentId::Codex => codex_invocation(inv, &prompt_suffix),
         // opencode takes its prompt via --prompt, so it builds its own rather than
         // using the shared `-- <prompt>` suffix.
-        BuiltinAgentId::Opencode => opencode_invocation(inv),
+        BuiltinAgentId::Opencode => opencode_invocation("opencode", inv),
     }
 }
 
@@ -498,6 +498,20 @@ pub fn build_agent_pane_command(runtime_env_path: &str, inv: &AgentInvocation) -
         runtime_bootstrap(runtime_env_path),
         agent_invocation(inv)
     )
+}
+
+/// [`build_agent_pane_command`] on the host. `opencode` is the file whose version was
+/// checked; the pane's own `PATH` could find another one.
+pub fn build_host_agent_pane_command(
+    runtime_env_path: &str,
+    inv: &AgentInvocation,
+    opencode: &str,
+) -> String {
+    if !crate::services::agent_registry::is_opencode(inv.agent) {
+        return build_agent_pane_command(runtime_env_path, inv);
+    }
+    let agent = opencode_invocation(&quote_shell(opencode), inv);
+    format!("{}; {agent}", runtime_bootstrap(runtime_env_path))
 }
 
 /// The managed shell pane command: source the runtime env, then exec an
@@ -931,6 +945,16 @@ mod tests {
         assert_eq!(
             agent_invocation(&i),
             "opencode --session 'ses_a' --prompt 'go'"
+        );
+        // On the host the checked file is launched, whatever the pane's PATH holds.
+        assert_eq!(
+            build_host_agent_pane_command("/e", &i, "/my home/opencode"),
+            "set -a; . '/e'; set +a; '/my home/opencode' --session 'ses_a' --prompt 'go'"
+        );
+        let claude = builtin("claude");
+        assert_eq!(
+            build_host_agent_pane_command("/e", &inv(&claude), "/my home/opencode"),
+            build_agent_pane_command("/e", &inv(&claude))
         );
     }
 

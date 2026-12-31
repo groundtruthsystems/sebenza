@@ -13,9 +13,9 @@ mod tests;
 use common::adapters::git::canonical_path;
 use common::services::opencode_service::{
     OpencodeError, OpencodeService, OpencodeSession, SessionActivity, basic_env, is_session_id,
-    opencode_binary, same_directory,
+    opencode_binary, opencode_version, same_directory,
 };
-use common::util::cli_version::{opencode_version_problem, tool_version};
+use common::util::cli_version::opencode_version_problem;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -107,6 +107,9 @@ fn unavailable<T>(message: &str) -> Result<T, OpencodeError> {
 }
 
 const NOT_RUNNING: &str = "The OpenCode service is not running. Opening an OpenCode tab starts it";
+/// A 2xx answer Sebenza cannot read says nothing about a session, so it is never taken for
+/// "not found" or "idle".
+const UNREADABLE: &str = "The OpenCode service sent an answer Sebenza cannot read";
 const UNREACHABLE: &str = "The OpenCode service did not answer";
 
 impl OpencodeClient {
@@ -154,7 +157,7 @@ impl OpencodeClient {
         let alive = file
             .get("pid")
             .and_then(Value::as_u64)
-            .is_some_and(|pid| process_owner(pid) == Some(own_uid));
+            .is_some_and(|pid| is_own_process(process_owner(pid), own_uid));
         if !alive {
             return unavailable(NOT_RUNNING);
         }
@@ -178,7 +181,7 @@ impl OpencodeClient {
         method: Method,
         path: &str,
         body: Option<Value>,
-    ) -> Result<(StatusCode, Value), OpencodeError> {
+    ) -> Result<(StatusCode, Option<Value>), OpencodeError> {
         let mut request = self
             .http
             .request(method, format!("{}{path}", endpoint.base))
@@ -206,10 +209,9 @@ impl OpencodeClient {
                 Err(_) => return unavailable(UNREACHABLE),
             }
         }
-        Ok((
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        ))
+        // Every answer the service gives is an object.
+        let answer = serde_json::from_slice(&bytes).ok().filter(Value::is_object);
+        Ok((status, answer))
     }
 
     /// One request; `None` for a 404.
@@ -222,7 +224,10 @@ impl OpencodeClient {
         let endpoint = self.endpoint()?;
         let (status, value) = self.send(&endpoint, method, path, body).await?;
         match status {
-            s if s.is_success() => Ok(Some(value)),
+            s if s.is_success() => match value {
+                Some(value) => Ok(Some(value)),
+                None => unavailable(UNREADABLE),
+            },
             StatusCode::NOT_FOUND => Ok(None),
             s => unavailable(&format!(
                 "The OpenCode service refused the request (HTTP {})",
@@ -264,21 +269,29 @@ impl OpencodeClient {
     }
 
     pub(crate) async fn activity_of(&self, id: &str) -> Result<SessionActivity, OpencodeError> {
-        let active = self
-            .call(Method::GET, "/api/session/active", None)
-            .await?
-            .unwrap_or_default();
-        if active["data"].get(id).is_none() {
+        if self.active().await?.get(id).is_none() {
             return Ok(SessionActivity::Inactive);
         }
         let open = self
             .call(Method::GET, &format!("/api/session/{id}/permission"), None)
+            .await?;
+        match open.as_ref().map(|v| v["data"].as_array()) {
+            Some(Some(list)) if !list.is_empty() => Ok(SessionActivity::AwaitingPermission),
+            Some(None) => unavailable(UNREADABLE),
+            _ => Ok(SessionActivity::Running),
+        }
+    }
+
+    /// The sessions running a turn, by id.
+    async fn active(&self) -> Result<Value, OpencodeError> {
+        match self
+            .call(Method::GET, "/api/session/active", None)
             .await?
-            .unwrap_or_default();
-        Ok(match open["data"].as_array() {
-            Some(list) if !list.is_empty() => SessionActivity::AwaitingPermission,
-            _ => SessionActivity::Running,
-        })
+            .map(|mut v| v["data"].take())
+        {
+            Some(map) if map.is_object() => Ok(map),
+            _ => unavailable(UNREADABLE),
+        }
     }
 
     /// Have the status follower read this session's state again soon.
@@ -335,10 +348,16 @@ impl OpencodeClient {
     }
 
     pub(crate) async fn interrupt_of(&self, id: &str) -> Result<bool, OpencodeError> {
-        Ok(self
+        match self
             .call(Method::POST, &format!("/api/session/{id}/interrupt"), None)
             .await?
-            .is_some_and(|v| v["interrupted"] == true))
+        {
+            None => Ok(false),
+            Some(v) => match v["interrupted"].as_bool() {
+                Some(stopped) => Ok(stopped),
+                None => unavailable(UNREADABLE),
+            },
+        }
     }
 
     fn start_service(&self) -> Result<(), OpencodeError> {
@@ -467,6 +486,10 @@ fn own_uid() -> u32 {
 }
 
 /// The user running `pid`, or `None` when it is not running.
+fn is_own_process(owner: Option<u32>, own_uid: u32) -> bool {
+    owner == Some(own_uid)
+}
+
 fn process_owner(pid: u64) -> Option<u32> {
     #[cfg(target_os = "linux")]
     {
@@ -525,16 +548,19 @@ fn model_ref(model: &str) -> Option<Value> {
 }
 
 impl OpencodeService for OpencodeClient {
+    fn binary(&self) -> String {
+        self.options.binary.clone()
+    }
+
     fn check_cli(&self) -> Result<(), OpencodeError> {
-        match opencode_version_problem(tool_version(&self.options.binary).as_deref()) {
+        match opencode_version_problem(opencode_version(&self.options.binary).as_deref()) {
             Some(problem) => Err(OpencodeError::Unsupported(problem)),
             None => Ok(()),
         }
     }
 
     fn check(&self) -> Result<(), OpencodeError> {
-        self.call_blocking(Method::GET, "/api/session/active", None)
-            .map(|_| ())
+        self.runtime.block_on(self.active()).map(|_| ())
     }
 
     fn ensure_running(&self) -> Result<(), OpencodeError> {
@@ -563,9 +589,13 @@ impl OpencodeService for OpencodeClient {
         if !is_session_id(id) {
             return Ok(None);
         }
-        Ok(self
-            .call_blocking(Method::GET, &format!("/api/session/{id}"), None)?
-            .and_then(|v| parse_session(&v["data"])))
+        match self.call_blocking(Method::GET, &format!("/api/session/{id}"), None)? {
+            None => Ok(None),
+            Some(v) => match parse_session(&v["data"]).filter(|s| s.id == id) {
+                Some(session) => Ok(Some(session)),
+                None => unavailable(UNREADABLE),
+            },
+        }
     }
 
     fn sessions_in(&self, directory: &str) -> Result<Vec<OpencodeSession>, OpencodeError> {
@@ -576,10 +606,12 @@ impl OpencodeService for OpencodeClient {
         let list = self
             .call_blocking(Method::GET, &path, None)?
             .unwrap_or_default();
-        Ok(list["data"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let Some(list) = list["data"].as_array() else {
+            return unavailable(UNREADABLE);
+        };
+        // One entry that is not a usable session does not hide the others.
+        Ok(list
+            .iter()
             .filter_map(parse_session)
             .filter(|s| s.parent_id.is_none() && same_directory(&s.directory, directory))
             .collect())
@@ -612,28 +644,30 @@ impl OpencodeService for OpencodeClient {
         if !is_session_id(id) {
             return Ok(None);
         }
-        Ok(self
-            .call_blocking(
-                Method::POST,
-                &format!("/api/session/{id}/fork"),
-                Some(json!({})),
-            )?
-            .and_then(|v| parse_session(&v["data"]))
-            .filter(|s| s.id != id))
+        let path = format!("/api/session/{id}/fork");
+        match self.call_blocking(Method::POST, &path, Some(json!({})))? {
+            None => Ok(None),
+            Some(v) => match parse_session(&v["data"]).filter(|s| s.id != id) {
+                Some(copy) => Ok(Some(copy)),
+                None => unavailable(UNREADABLE),
+            },
+        }
     }
 
     fn has_messages(&self, id: &str) -> Result<bool, OpencodeError> {
         if !is_session_id(id) {
             return Ok(false);
         }
-        let list = self
-            .call_blocking(
-                Method::GET,
-                &format!("/api/session/{id}/message?limit=1&type=user"),
-                None,
-            )?
-            .unwrap_or_default();
-        Ok(list["data"].as_array().is_some_and(|l| !l.is_empty()))
+        let list = self.call_blocking(
+            Method::GET,
+            &format!("/api/session/{id}/message?limit=1&type=user"),
+            None,
+        )?;
+        match list.as_ref().map(|v| v["data"].as_array()) {
+            None => Ok(false),
+            Some(Some(list)) => Ok(!list.is_empty()),
+            Some(None) => unavailable(UNREADABLE),
+        }
     }
 
     fn interrupt(&self, id: &str) -> Result<bool, OpencodeError> {

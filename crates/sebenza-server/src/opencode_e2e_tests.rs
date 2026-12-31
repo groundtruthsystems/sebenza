@@ -363,6 +363,82 @@ async fn ts27_a_saved_id_that_is_not_an_id_is_never_used() {
     assert!(b.stub.calls_with("touch").is_empty());
 }
 
+// TS-08: an answer that cannot be read replaces no saved session.
+#[tokio::test]
+async fn ts08_an_unreadable_answer_keeps_the_saved_session() {
+    if in_private_tmux("opencode_e2e_tests::ts08_an_unreadable_answer_keeps_the_saved_session")
+        .await
+    {
+        return;
+    }
+    let b = Bench::new().await;
+    let wt = b.p.worktree("feat", "opencode", "host", Some("ses_mine"));
+    b.stub.add_session("ses_mine", &wt, CREATED_MS);
+    for (end, body) in [
+        ("/ses_mine", "{}"),
+        ("/ses_mine", "<html>"),
+        ("/active", "[]"),
+    ] {
+        b.stub.garble(end, body);
+        let (code, v) = b.call("POST", "worktrees/feat/open", Some(json!({}))).await;
+        assert_eq!(code, 503, "{end} {body} {v}");
+        assert_eq!(b.saved(&wt, "root").as_deref(), Some("ses_mine"));
+    }
+    assert_eq!(b.stub.sessions().len(), 1, "none was created");
+}
+
+// TS-11: a different `opencode` first on the pane's PATH is not the one launched.
+#[tokio::test]
+async fn ts11_the_checked_opencode_is_the_one_launched() {
+    if in_private_tmux("opencode_e2e_tests::ts11_the_checked_opencode_is_the_one_launched").await {
+        return;
+    }
+    let b = Bench::new().await;
+    let on_path = std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join("bin/opencode");
+    std::fs::remove_file(&on_path).unwrap();
+    let used = b.stub.dir.join("wrong-one");
+    std::fs::write(&on_path, format!("#!/bin/sh\n: > '{}'\n", used.display())).unwrap();
+    crate::opencode_test_support::stub::chmod(&on_path, 0o755);
+    b.opened("a", "ses_a").await;
+    assert_eq!(b.launched(1).await, ["ses_a"]);
+    assert!(!used.exists());
+}
+
+// TS-27 (chat stream): a saved id of another worktree, or none, shows no live chat.
+#[tokio::test]
+async fn ts27_a_foreign_session_is_never_streamed() {
+    use futures_util::StreamExt;
+    let stub = Stub::start().await;
+    let d = Daemon::start_with(Default::default(), Some(stub.client())).await;
+    let p = Project::new(&d);
+    let mine = p.worktree("mine", "opencode", "host", Some("ses_other"));
+    let other = p.worktree("other", "opencode", "host", Some("ses_other"));
+    p.worktree("box", "opencode", "lxc", Some("ses_other"));
+    stub.add_session("ses_other", &other, CREATED_MS);
+    let first = async |branch: &str| -> serde_json::Value {
+        let url = format!(
+            "ws://127.0.0.1:{}/{}/ws/agents/worktrees/{branch}",
+            d.port, p.app.prefix
+        );
+        let mut ws = tokio_tungstenite::connect_async(url).await.unwrap().0;
+        let next = tokio::time::timeout(std::time::Duration::from_secs(10), ws.next());
+        let text = next.await.expect("a frame").unwrap().unwrap();
+        serde_json::from_str(text.to_text().unwrap()).unwrap()
+    };
+    for saved in [Some("ses_other"), Some("ses_gone"), None] {
+        p.edit_meta(&mine, |m| {
+            m.tabs.as_mut().unwrap()[0].session_id = saved.map(str::to_string)
+        });
+        let v = first("mine").await;
+        assert_eq!(v["type"], "error", "{saved:?} {v}");
+        assert!(v.to_string().contains("reopen the worktree"), "{v}");
+    }
+    assert_eq!(first("box").await["type"], "error");
+    stub.stop_service();
+    assert_eq!(first("other").await["type"], "error");
+    assert_eq!(d.state.agent_stream.opencode_listeners("ses_other"), 0);
+}
+
 /// A daemon with the stub service, following its events; no terminals.
 async fn followed() -> (Stub, Daemon, Project) {
     let stub = Stub::start().await;

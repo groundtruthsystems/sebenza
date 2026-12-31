@@ -26,6 +26,7 @@ interface Props {
   worktree: WorktreeInfo;
   /** Whether the worktree's agent declares in-app chat (`capabilities.inAppChat`). */
   supportsChat: boolean;
+  supportsInterrupt: boolean;
   onConversationMessageSent?: () => void;
 }
 
@@ -49,6 +50,7 @@ const REFRESH_POLL_SETTLE_TICKS = 3;
 export default function MobileChatSurface({
   worktree,
   supportsChat,
+  supportsInterrupt,
   onConversationMessageSent = () => {},
 }: Props) {
   const [conversation, setConversationState] = useState<AgentsUiConversationState | null>(null);
@@ -335,7 +337,7 @@ export default function MobileChatSurface({
     if (!conversationRef.current || isSendingRef.current || isAnsweringQuestionRef.current) return;
     isAnsweringQuestionRef.current = true;
     try {
-      if (conversationRef.current.running) {
+      if (conversationRef.current.running && supportsInterrupt) {
         await interruptSelectedConversation();
       }
       await sendConversationText(text);
@@ -434,6 +436,7 @@ export default function MobileChatSurface({
     <WorktreeConversationPanel
       worktree={worktree}
       supportsChat={supportsChat}
+      supportsInterrupt={supportsInterrupt}
       conversation={conversation}
       conversationError={conversationError}
       conversationLoading={conversationLoading}

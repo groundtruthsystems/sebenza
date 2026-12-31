@@ -39,7 +39,7 @@ use crate::services::agent_registry::{
     AgentDefinition, AgentImplementation, BuiltinAgentId, get_agent_definition, is_opencode,
 };
 use crate::services::agent_service::{
-    AgentInvocation, AgentLaunchMode, build_agent_pane_command, build_managed_shell_command,
+    AgentInvocation, AgentLaunchMode, build_host_agent_pane_command, build_managed_shell_command,
 };
 use crate::services::archive_service::set_archived_worktree_state;
 use crate::services::auto_name_service::generate_branch_name;
@@ -1249,6 +1249,14 @@ impl LifecycleService {
             &host_home,
         )
         .map_err(|e| LifecycleError::new(e, 422))?;
+        let agent_command = match profile.profile.runtime {
+            crate::domain::config::RuntimeKind::Host => build_host_agent_pane_command(
+                &runtime_env_path,
+                &invocation,
+                &self.opencode.binary(),
+            ),
+            _ => agent_command,
+        };
 
         let plan = plan_session_layout(
             &self.project_root,
@@ -1470,7 +1478,11 @@ impl LifecycleService {
             pin_session_id: pin_session_id.as_deref(),
             model: None,
         };
-        let agent_command = build_agent_pane_command(slot.runtime_env_path(), &invocation);
+        let agent_command = build_host_agent_pane_command(
+            slot.runtime_env_path(),
+            &invocation,
+            &self.opencode.binary(),
+        );
         // Snapshot known session ids before launching so the new one can be spotted.
         let before = list_session_ids(agent_kind, &slot.worktree_path);
         let created_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
@@ -1568,7 +1580,11 @@ impl LifecycleService {
             pin_session_id: None,
             model: None,
         };
-        let command = build_agent_pane_command(slot.runtime_env_path(), &invocation);
+        let command = build_host_agent_pane_command(
+            slot.runtime_env_path(),
+            &invocation,
+            &self.opencode.binary(),
+        );
         let meta = slot.meta.clone();
         let seq = next_fork_seq(&meta);
         self.attach_tab_pane(&slot, meta, Some(&command), true, |pane_id| {
@@ -1639,7 +1655,11 @@ impl LifecycleService {
             pin_session_id: pin_session_id.as_deref(),
             model: None,
         };
-        let agent_command = build_agent_pane_command(slot.runtime_env_path(), &invocation);
+        let agent_command = build_host_agent_pane_command(
+            slot.runtime_env_path(),
+            &invocation,
+            &self.opencode.binary(),
+        );
 
         let before = discoverable
             .map(|kind| list_session_ids(kind, &slot.worktree_path))
@@ -2021,7 +2041,11 @@ impl LifecycleService {
             };
             let command = match no_session.get(&tab.tab_id) {
                 Some(reason) => pane_message_command(reason),
-                None => build_agent_pane_command(runtime_env_path, &invocation),
+                None => build_host_agent_pane_command(
+                    runtime_env_path,
+                    &invocation,
+                    &self.opencode.binary(),
+                ),
             };
             let pane_id = park(Some(&command))?;
             restored.push(WorktreeTab {
@@ -2089,7 +2113,11 @@ impl LifecycleService {
             model,
         };
         ReviewerLaunch {
-            command: build_agent_pane_command(runtime_env_path, &invocation),
+            command: build_host_agent_pane_command(
+                runtime_env_path,
+                &invocation,
+                &self.opencode.binary(),
+            ),
             pinned_session_id,
         }
     }

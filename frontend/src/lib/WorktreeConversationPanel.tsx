@@ -22,6 +22,8 @@ interface Props {
    *  because the panel has no access to the agent registry; the caller reads
    *  `capabilities.inAppChat`. Never inferred from the agent id. */
   supportsChat: boolean;
+  /** Whether it declares the interrupt capability here; read the same way. */
+  supportsInterrupt: boolean;
   conversation: AgentsUiConversationState | null;
   conversationError: string | null;
   conversationLoading: boolean;
@@ -79,6 +81,7 @@ function StopIcon() {
 export default function WorktreeConversationPanel({
   worktree,
   supportsChat,
+  supportsInterrupt,
   conversation,
   conversationError,
   conversationLoading,
@@ -97,9 +100,10 @@ export default function WorktreeConversationPanel({
   const agentLabel = worktree.agentLabel ?? worktree.agentName ?? "Agent";
   const supportsAgentChat = supportsChat;
   const chatAvailable = supportsAgentChat && worktree.mux === "✓";
-  const showInterrupt = chatAvailable && (conversation?.running ?? false);
+  const turnRunning = chatAvailable && (conversation?.running ?? false);
+  const showInterrupt = turnRunning && supportsInterrupt;
   const showComposerInterrupt = showInterrupt && !conversationError;
-  const showProcessingIndicator = isSending || showComposerInterrupt;
+  const showProcessingIndicator = isSending || (turnRunning && !conversationError);
   const transcriptItems = buildTranscriptItems((conversation?.messages ?? []).filter(isVisibleTranscriptMessage));
   const canSend =
     chatAvailable
@@ -284,7 +288,7 @@ export default function WorktreeConversationPanel({
                   ? "OpenCode is waiting for your permission in the terminal."
                   : "OpenCode is working on a turn started outside this chat."}
               </span>
-              {interruptButton()}
+              {supportsInterrupt && interruptButton()}
             </div>
           )}
         </div>

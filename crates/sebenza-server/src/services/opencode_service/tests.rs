@@ -77,13 +77,103 @@ async fn only_this_directorys_top_level_sessions_are_listed() {
     );
 }
 
+/// A running process of another user, if there is one.
+fn foreign_pid() -> Option<u64> {
+    let out = std::process::Command::new("ps")
+        .args(["-A", "-o", "pid=,uid="])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().find_map(|l| {
+        let (pid, uid) = l.trim().split_once(char::is_whitespace)?;
+        let pid = pid.parse().ok()?;
+        (uid.trim().parse() != Ok(own_uid()) && process_owner(pid).is_some()).then_some(pid)
+    })
+}
+
+// TS-32: only a live process of this very user is accepted.
+#[test]
+fn ts32_the_service_process_must_be_this_users() {
+    assert!(is_own_process(Some(1000), 1000));
+    assert!(!is_own_process(Some(0), 1000));
+    assert!(!is_own_process(None, 1000));
+}
+
+// A 200 Sebenza cannot read is a failure, never "no such session", "idle" or "no messages".
+#[tokio::test]
+async fn an_unreadable_answer_is_never_taken_for_an_empty_one() {
+    let stub = Stub::start().await;
+    stub.add_session("ses_a", &stub.dir, 1);
+    stub.set_active("ses_a", false);
+    let c = stub.client();
+    let dir = stub.dir.to_string_lossy().to_string();
+    for body in ["", "<html>", "{}", "[]", r#"{"data":7}"#] {
+        let failed = |what: &str, r: Result<(), OpencodeError>| {
+            assert_eq!(r.expect_err(what).status(), 503, "{what} {body:?}");
+        };
+        stub.garble("/ses_a", body);
+        failed("session", on(&c, |c| c.session("ses_a").map(|_| ())).await);
+        stub.garble("/api/session", body);
+        let d = dir.clone();
+        failed("list", on(&c, move |c| c.sessions_in(&d).map(|_| ())).await);
+        stub.garble("/active", body);
+        failed("check", on(&c, |c| c.check()).await);
+        failed(
+            "activity",
+            on(&c, |c| c.activity("ses_a").map(|_| ())).await,
+        );
+        stub.garble("/permission", body);
+        failed(
+            "permission",
+            on(&c, |c| c.activity("ses_a").map(|_| ())).await,
+        );
+        stub.garble("/message", body);
+        failed(
+            "messages",
+            on(&c, |c| c.has_messages("ses_a").map(|_| ())).await,
+        );
+        stub.garble("/fork", body);
+        failed("fork", on(&c, |c| c.fork("ses_a").map(|_| ())).await);
+        stub.garble("/interrupt", body);
+        failed(
+            "interrupt",
+            on(&c, |c| c.interrupt("ses_a").map(|_| ())).await,
+        );
+    }
+    stub.garble("/nowhere", "");
+    assert_eq!(
+        on(&c, |c| c.session("ses_gone")).await.unwrap(),
+        None,
+        "a 404 is an answer"
+    );
+}
+
+// TS-19: the version check gets no more of the server's environment than other calls.
+#[tokio::test]
+async fn ts19_the_version_check_has_a_bare_environment() {
+    let stub = Stub::stopped();
+    on(&stub.client(), |c| c.check_cli()).await.unwrap();
+    let env = std::fs::read_to_string(stub.dir.join("version-env")).unwrap();
+    assert!(env.contains("PATH="));
+    for line in env.lines() {
+        let key = line.split('=').next().unwrap();
+        // The shell sets the last three itself.
+        assert!(
+            matches!(
+                key,
+                "PATH" | "HOME" | "LANG" | "LANGUAGE" | "PWD" | "SHLVL" | "_"
+            ) || key.starts_with("LC_")
+                || key.starts_with("XDG_"),
+            "{key}"
+        );
+    }
+}
+
 // TS-32: whatever is wrong with `service.json`, nothing is sent to the port it names.
 #[tokio::test]
 async fn ts32_an_untrustworthy_service_file_never_gets_the_password() {
     type Change = Box<dyn FnOnce(&mut Value)>;
-    let cases: Vec<(&str, Change)> = vec![
+    let mut cases: Vec<(&str, Change)> = vec![
         ("dead process", Box::new(|v| v["pid"] = json!(dead_pid()))),
-        ("another user's process", Box::new(|v| v["pid"] = json!(1))),
         ("no process", Box::new(|v| v["pid"] = Value::Null)),
         ("no password", Box::new(|v| v["password"] = json!(""))),
         ("old version", Box::new(|v| v["version"] = json!("2.6.9"))),
@@ -105,6 +195,13 @@ async fn ts32_an_untrustworthy_service_file_never_gets_the_password() {
             }),
         ),
     ];
+    // In some containers every process is this user's.
+    if let Some(pid) = foreign_pid() {
+        cases.push((
+            "another user's process",
+            Box::new(move |v| v["pid"] = json!(pid)),
+        ));
+    }
     for (name, change) in cases {
         let stub = Stub::start().await;
         stub.patch_service_file(change);

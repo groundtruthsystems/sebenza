@@ -2062,7 +2062,8 @@ async fn agents_stream_socket(
     branch: String,
     agent_stream: Arc<crate::services::agent_stream::AgentStreamManager>,
 ) {
-    // Resolve the conversation id + history length (for the starting order).
+    // Resolve the conversation id + history length (for the starting order), or say why not.
+    let not_found = || "Worktree not found".to_string();
     let resolved = {
         let app = app.clone();
         let branch = branch.clone();
@@ -2077,6 +2078,23 @@ async fn agents_stream_socket(
                     let conv =
                         common::services::conversation_router::read_worktree_conversation(&w)?
                             .conversation;
+                    // The live stream is looked up by session id alone, so a saved id must
+                    // first be shown to belong to this worktree, as for history.
+                    if conv.provider == "opencode" {
+                        if let Some(reason) = unavailable(&w, "Chat", |c| c.in_app_chat) {
+                            return Some(Err(reason));
+                        }
+                        let service = app.opencode_service();
+                        if let Err((_, reason)) =
+                            common::services::opencode_conversation_service::confirmed_root_session(
+                                service.as_ref(),
+                                &w,
+                                false,
+                            )
+                        {
+                            return Some(Err(reason));
+                        }
+                    }
                     // OpenCode's messages are not read here, so live ones are numbered
                     // after any history the panel can have loaded.
                     let next_order = match conv.provider.as_str() {
@@ -2084,24 +2102,23 @@ async fn agents_stream_socket(
                         _ => conv.messages.len() as u64,
                     };
                     let opencode = conv.provider == "opencode";
-                    Some((conv.conversation_id, next_order, opencode))
+                    Some(Ok((conv.conversation_id, next_order, opencode)))
                 })
         })
         .await
         .ok()
         .flatten()
+        .unwrap_or_else(|| Err(not_found()))
     };
 
     let (mut sink, mut stream) = socket.split();
-    let Some((conversation_id, next_order, opencode)) = resolved else {
-        let _ = sink
-            .send(Message::Text(
-                serde_json::json!({"type":"error","message":"Worktree not found"})
-                    .to_string()
-                    .into(),
-            ))
-            .await;
-        return;
+    let (conversation_id, next_order, opencode) = match resolved {
+        Ok(found) => found,
+        Err(message) => {
+            let error = serde_json::json!({"type": "error", "message": message});
+            let _ = sink.send(Message::Text(error.to_string().into())).await;
+            return;
+        }
     };
 
     let mut session = AgentsStreamSession::new(conversation_id.clone(), next_order);

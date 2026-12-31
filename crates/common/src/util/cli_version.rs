@@ -11,11 +11,14 @@ pub const MIN_OPENCODE_VERSION: Version = (2, 7, 0);
 /// Any `agy` command can replace the installed binary with a newer one, so the
 /// updater is switched off. It honours only the exact value `true`.
 pub fn tool_version(path: &str) -> Option<String> {
-    let out = std::process::Command::new(path)
-        .arg("--version")
-        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
-        .output()
-        .ok()?;
+    let mut command = std::process::Command::new(path);
+    command.env("AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+    reported_version(command)
+}
+
+/// The first non-empty line `command --version` prints, capped.
+pub(crate) fn reported_version(mut command: std::process::Command) -> Option<String> {
+    let out = command.arg("--version").output().ok()?;
     if !out.status.success() {
         return None;
     }

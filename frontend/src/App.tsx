@@ -1388,6 +1388,7 @@ export default function App() {
                 key={selectedBranch ?? ""}
                 worktree={selectedWorktree!}
                 supportsChat={supportsWorktreeChat(selectedWorktree)}
+                supportsInterrupt={worktreeCan(config.agents, selectedWorktree, "interrupt")}
                 onConversationMessageSent={() => void refresh()}
               />
             )

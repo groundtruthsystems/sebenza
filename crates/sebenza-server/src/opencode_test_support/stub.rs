@@ -29,6 +29,8 @@ struct Inner {
     authorized: usize,
     /// Answer every request with this status.
     fail: Option<u16>,
+    /// Answer known requests whose path ends with this with 200 and this body.
+    garble: Option<(String, String)>,
     /// Answer every request with a redirect to this address.
     redirect: Option<String>,
     next: usize,
@@ -209,6 +211,10 @@ impl Stub {
         self.inner().fail = status;
     }
 
+    pub(crate) fn garble(&self, path_end: &str, body: &str) {
+        self.inner().garble = Some((path_end.to_string(), body.to_string()));
+    }
+
     pub(crate) fn redirect_to(&self, url: &str) {
         self.inner().redirect = Some(url.to_string());
     }
@@ -341,7 +347,7 @@ pub(crate) async fn eventually(what: &str, check: impl Fn() -> bool) {
 
 const CLI: &str = r#"#!/bin/sh
 D='@DIR@'
-if [ "$1" = --version ]; then cat "$D/version"; exit 0; fi
+if [ "$1" = --version ]; then env > "$D/version-env"; cat "$D/version"; exit 0; fi
 C=$(mktemp -d "$D/calls/c.XXXXXX")
 for a in "$@"; do printf '%s\n' "$a"; done > "$C/args"
 env > "$C/env"
@@ -415,6 +421,9 @@ async fn handle(
     }
     if let Some(status) = inner.fail {
         return reply(status, json!({"message": PASSWORD}));
+    }
+    if let Some((_, garbled)) = inner.garble.as_ref().filter(|(end, _)| path.ends_with(end)) {
+        return (StatusCode::OK, garbled.clone()).into_response();
     }
     let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let parts: Vec<&str> = path.trim_start_matches("/api/session").split('/').collect();

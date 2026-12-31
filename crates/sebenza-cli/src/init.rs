@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use common::services::init_authoring::{
     InitAgent, analyze_config, detect_init_project_context, scaffold_config,
 };
+use common::services::opencode_service::{opencode_binary, opencode_version};
 use common::util::cli_version::{opencode_version_problem, tool_version};
 
 fn optional_init_tools() -> Vec<&'static str> {
@@ -197,7 +198,13 @@ pub fn run(cwd: &str) -> i32 {
         }
     }
     for tool in optional {
-        let found = resolve_optional_tool(tool).map(|path| tool_version(&path));
+        // OpenCode: the very file, and the way of asking it, that the server uses.
+        let found = match tool {
+            "opencode" => Some(opencode_binary())
+                .filter(|path| path.starts_with('/'))
+                .map(|path| opencode_version(&path)),
+            _ => resolve_optional_tool(tool).map(|path| tool_version(&path)),
+        };
         println!("{}", tool_line(tool, found.as_ref().map(Option::as_deref)));
     }
     if !missing_required.is_empty() {
