@@ -1294,7 +1294,7 @@
     {
       "id": "phase-8",
       "name": "Documentation and final verification",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -1396,7 +1396,7 @@
             "TS-40",
             "TS-41"
           ],
-          "commit_sha": "08f5c25"
+          "commit_sha": "6ea8765"
         },
         {
           "id": "phase-8-task-5",
@@ -1422,9 +1422,11 @@
           "id": "phase-8-task-6",
           "name": "Phase verification & checkpoint",
           "description": "Report AC outcomes, coverage and the T-010 release blocker, then verify per workflow.md.",
-          "status": "doing"
+          "status": "done",
+          "commit_sha": "6ea8765"
         }
-      ]
+      ],
+      "checkpoint_sha": "6ea8765"
     }
   ]
 }

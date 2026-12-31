@@ -130,3 +130,4 @@ Linux, server on 5112, throwaway repository, code commit `d103772`. 9 calls: 6 r
 - This changes OpenCode's launch, status, chat and interrupt code after `d103772`. Checked again on 5112 with the
   real service and no model calls: launch, idle status, history, refused interrupt, no saved session. Steps
   3, 4, 5 and 10 (a chat reply and stopping a running turn) are covered by the automated tests only since then.
+- Round 2 (Codex, `01MB6NCTKDCQ0YRSJ5NMPX0W3F`): agreed, no findings.
