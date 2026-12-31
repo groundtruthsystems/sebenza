@@ -10,6 +10,7 @@ use crate::services::chat::gate::ChatGate;
 use crate::services::role_runner::HELPER_AGENT;
 use crate::services::standards_review::launcher::egress::provider_endpoint;
 use crate::services::system_agent::isolation::child_env;
+use common::util::cli_version::parse_version;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -361,17 +362,6 @@ fn provider_name(env: &HashMap<String, String>) -> String {
     format!("{HELPER_AGENT} at {host}")
 }
 
-/// `2.1.358 (Claude Code)` as numbers.
-fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
-    let mut parts = text.split_whitespace().next()?.split('.');
-    let version = (
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-    );
-    parts.next().is_none().then_some(version)
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -641,14 +631,5 @@ pub(crate) mod tests {
             m.host().ready().await.unwrap_err(),
             HelperRefusal::NotInstalled
         );
-    }
-
-    #[test]
-    fn versions_are_compared_as_numbers() {
-        assert_eq!(parse_version("2.1.358 (Claude Code)"), Some((2, 1, 358)));
-        assert!(parse_version("2.10.0") > Some(MIN_VERSION));
-        for bad in ["", "claude", "2.1", "2.1.x", "2.1.3.4"] {
-            assert_eq!(parse_version(bad), None, "{bad}");
-        }
     }
 }

@@ -8,9 +8,10 @@ use std::process::{Command, Stdio};
 use common::services::init_authoring::{
     InitAgent, analyze_config, detect_init_project_context, scaffold_config,
 };
+use common::util::cli_version::{opencode_version_problem, tool_version};
 
 fn optional_init_tools() -> Vec<&'static str> {
-    let mut tools = vec!["gh", "claude", "grok", "codex", "goose", "opencode"];
+    let mut tools = vec!["gh", "claude", "grok", "codex", "goose", "opencode", "agy"];
     if cfg!(target_os = "linux") {
         tools.push("lxc-create");
     } else if cfg!(target_os = "macos") {
@@ -57,19 +58,41 @@ fn home_relative_candidates(tool: &str) -> &'static [&'static str] {
         // grok installs to ~/.grok/bin, which is not on a default PATH either.
         "grok" => &[".grok/bin/grok"],
         "goose" => &[".local/bin/goose"],
+        "agy" => &[".local/bin/agy"],
         _ => &[],
     }
 }
 
-fn resolve_optional_tool(tool: &str) -> Option<String> {
-    if which(tool) {
+fn locate_tool(tool: &str, on_path: bool, home: Option<&Path>) -> Option<String> {
+    if on_path {
         return Some(tool.to_string());
     }
-    let home = std::env::var_os("HOME")?;
     home_relative_candidates(tool).iter().find_map(|rel| {
-        let p = std::path::Path::new(&home).join(rel);
+        let p = home?.join(rel);
         p.is_file().then(|| p.to_string_lossy().to_string())
     })
+}
+
+/// One report line. `found` is `None` when the tool is missing, and otherwise
+/// holds the version it printed, if any.
+fn tool_line(tool: &str, found: Option<Option<&str>>) -> String {
+    let Some(version) = found else {
+        return format!("  ○ {tool} — missing (optional)");
+    };
+    if tool == "opencode"
+        && let Some(problem) = opencode_version_problem(version)
+    {
+        return format!("  ✗ opencode — {problem}");
+    }
+    match version {
+        Some(v) => format!("  ✓ {tool} ({v})"),
+        None => format!("  ✓ {tool}"),
+    }
+}
+
+fn resolve_optional_tool(tool: &str) -> Option<String> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    locate_tool(tool, which(tool), home.as_deref())
 }
 
 /// Plugin id of the Sebenza skills: marketplace `sebenza` (this repository's
@@ -140,23 +163,6 @@ fn report_sebenza_plugin() {
     );
 }
 
-/// Best-effort `--version`. Reported so a user can see WHICH version they have when a
-/// session-format or hook change breaks history, rather than guessing.
-fn tool_version(path: &str) -> Option<String> {
-    let out = std::process::Command::new(path)
-        .arg("--version")
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .map(|l| l.chars().take(60).collect())
-}
-
 pub fn run(cwd: &str) -> i32 {
     println!("sebenza-cli init");
 
@@ -185,14 +191,8 @@ pub fn run(cwd: &str) -> i32 {
         }
     }
     for tool in optional {
-        if let Some(path) = resolve_optional_tool(tool) {
-            match tool_version(&path) {
-                Some(v) => println!("  ✓ {tool} ({v})"),
-                None => println!("  ✓ {tool}"),
-            }
-        } else {
-            println!("  ○ {tool} — not found (optional)");
-        }
+        let found = resolve_optional_tool(tool).map(|path| tool_version(&path));
+        println!("{}", tool_line(tool, found.as_ref().map(Option::as_deref)));
     }
     if !missing_required.is_empty() {
         println!("\nInstall these required dependencies, then re-run sebenza-cli init:");
@@ -291,6 +291,53 @@ mod tests {
         for agent in ["claude", "grok", "codex", "opencode"] {
             assert!(tools.contains(&agent), "{agent} is a built-in agent");
         }
+    }
+
+    /// agy is reported although it is not a built-in agent (UC-04).
+    #[test]
+    fn agy_is_detected_on_the_path_or_in_its_install_folder() {
+        assert!(optional_init_tools().contains(&"agy"));
+
+        let home = std::env::temp_dir().join(format!(
+            "sebenza-init-home-{}",
+            common::util::id::random_ulid()
+        ));
+        std::fs::create_dir_all(home.join(".local/bin")).unwrap();
+        assert_eq!(
+            locate_tool("agy", true, Some(&home)).as_deref(),
+            Some("agy")
+        );
+        assert_eq!(locate_tool("agy", false, Some(&home)), None);
+        assert_eq!(locate_tool("agy", false, None), None);
+
+        let installed = home.join(".local/bin/agy");
+        std::fs::write(&installed, "").unwrap();
+        assert_eq!(
+            locate_tool("agy", false, Some(&home)).as_deref(),
+            installed.to_str()
+        );
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn each_tool_is_reported_with_its_version_or_as_missing() {
+        assert_eq!(tool_line("agy", None), "  ○ agy — missing (optional)");
+        assert_eq!(tool_line("agy", Some(Some("1.6.7"))), "  ✓ agy (1.6.7)");
+        assert_eq!(tool_line("agy", Some(None)), "  ✓ agy");
+        assert_eq!(
+            tool_line("opencode", Some(Some("opencode v2.7.0"))),
+            "  ✓ opencode (opencode v2.7.0)"
+        );
+    }
+
+    #[test]
+    fn an_opencode_sebenza_cannot_use_is_flagged_with_the_required_version() {
+        for reported in [Some("1.18.18"), Some("garbage"), None] {
+            let line = tool_line("opencode", Some(reported));
+            assert!(line.starts_with("  ✗ opencode"), "{line}");
+            assert!(line.contains("2.7.0"), "{line}");
+        }
+        assert!(!tool_line("opencode", None).contains('✗'));
     }
 
     /// grok installs to `~/.grok/bin` and opencode to `~/.opencode/bin`, neither on a
