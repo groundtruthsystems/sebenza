@@ -58,4 +58,24 @@
   ran on 5112, no worktree was prepared, and web chat can only be turned on in the browser console.
 - Checked again on 5112 without model calls: creating an OpenCode worktree in the dashboard, its terminal,
   idle status, and the empty chat panel with its session name all work.
-- Not proven: a chat reply, interrupt, fork, running and permission status, and auto-naming.
+
+## Results of TS-37 and TS-35 (run by the agent, 2026-12-31, awaiting the operator's confirmation)
+
+The operator allowed the agent to run these with at most 10 short model calls. Real OpenCode 2.7.0, Grok,
+Linux, server on 5112, throwaway repository. About 9 calls, estimated from the prompts, not measured.
+
+| Step | Result |
+|---|---|
+| 1 Status | Pass: running, awaiting permission, running, idle |
+| 2 History in chat | Pass: the terminal turn shows, with its session named |
+| 3 Chat | Pass: one reply, back to idle |
+| 4 Interrupt a chat turn | Pass: stopped at 751 of 3000; terminal says interrupted |
+| 5 Interrupt a terminal turn | Pass: named as started outside chat; the `sleep` process ended |
+| 6 Fork | Pass: "Fork 1" in the UI and "Fork 2" with the CLI; Fork 1 shows the earlier messages |
+| 7 `/new` in the terminal | Pass: chat stays on the saved session |
+| 8 Auto-naming (TS-35) | Pass: `explain-hash-map-one-sentence`; the task ran |
+
+- Changed from the written steps: step 8 used a prompt without tools, to stay within the calls.
+- The service password is in no file under the test folder, including the server log.
+- Not tried: Fork 2's messages were not looked at; an interrupt while a second OpenCode worktree runs;
+  service death; macOS; other providers.
