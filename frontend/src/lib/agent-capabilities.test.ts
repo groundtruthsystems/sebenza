@@ -78,6 +78,18 @@ describe("agentCan", () => {
     expect(agentCan([stale], "grok", "permissionInterception")).toBe(false);
   });
 
+  it("falls back to the design's table for opencode", () => {
+    const stale = agent("opencode", "builtin");
+    for (const key of Object.keys(stale.capabilities)) {
+      delete (stale.capabilities as Record<string, unknown>)[key];
+    }
+    for (const key of ["fork", "inAppChat", "conversationHistory", "interrupt", "resume"] as const) {
+      expect(agentCan([stale], "opencode", key)).toBe(true);
+    }
+    expect(agentCan([stale], "opencode", "pinnableSessionId")).toBe(false);
+    expect(agentCan([stale], "opencode", "permissionInterception")).toBe(false);
+  });
+
   it("resolves inAppChat the same way, so chat and fork share one table", () => {
     const agents = [agent("codex", "builtin"), agent("opencode", "custom")];
     expect(agentCan(agents, "codex", "inAppChat")).toBe(true);

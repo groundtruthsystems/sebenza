@@ -151,22 +151,17 @@ pub fn capabilities_for(id: BuiltinAgentId) -> AgentCapabilities {
             pinnable_session_id: false,
             permission_interception: false,
         },
-        // opencode arrives incrementally: the terminal works as soon as the agent is
-        // registered, while chat, history and lifecycle status depend on the generated
-        // plugin and the export-based adapter landing later in this phase. Each flag is
-        // flipped by the task that makes it true, so the UI never advertises something
-        // that does not work yet.
+        // Everything but the terminal goes through OpenCode's service, which only a host
+        // worktree can reach: see `effective_capabilities`.
         BuiltinAgentId::Opencode => AgentCapabilities {
             terminal: true,
-            // Chat still needs a StreamProvider; history does not.
-            in_app_chat: false,
-            // Enabled by phase-2 tasks 5-7: the export-based adapter plus the
-            // session.created -> agentctl -> runtime-state round trip.
+            // `opencode run --session <id>`.
+            in_app_chat: true,
+            // `opencode session export <id>`.
             conversation_history: true,
-            interrupt: false,
-            // `-c` / `--session <id>` resume works from launch.
+            interrupt: true,
+            // `--session <id>`; `--continue` in a container.
             resume: true,
-            // `--fork` plus session.parent_id lineage.
             fork: true,
             // Its id comes from the service, which creates the session before the launch.
             pinnable_session_id: false,
@@ -573,20 +568,9 @@ mod tests {
             !oc.capabilities.pinnable_session_id,
             "its id comes from the service, which creates the session before the launch"
         );
-        // These three are enabled by later tasks in this phase. They must stay false until
-        // the code behind them exists, or the UI advertises features that do not work.
-        assert!(
-            !oc.capabilities.in_app_chat,
-            "chat depends on the generated plugin + export adapter, not yet landed"
-        );
-        assert!(
-            oc.capabilities.conversation_history,
-            "the export-based adapter and the session.created round trip both landed"
-        );
-        assert!(
-            !oc.capabilities.interrupt,
-            "interrupt needs the streaming provider"
-        );
+        assert!(oc.capabilities.in_app_chat);
+        assert!(oc.capabilities.conversation_history);
+        assert!(oc.capabilities.interrupt);
         assert!(
             !oc.capabilities.permission_interception,
             "permission.ask was not observed firing (phase-0-task-2); gated on the phase-3 spike"
@@ -674,7 +658,10 @@ mod tests {
             for runtime in ["lxc", "apple", "docker", "something-new"] {
                 let c = effective_capabilities(&agent, runtime);
                 assert!(c.terminal && c.resume, "{id:?} {runtime}");
-                assert!(!c.in_app_chat && !c.interrupt && !c.fork, "{id:?} {runtime}");
+                assert!(
+                    !c.in_app_chat && !c.interrupt && !c.fork,
+                    "{id:?} {runtime}"
+                );
                 assert_eq!(
                     c.conversation_history,
                     id != BuiltinAgentId::Opencode,

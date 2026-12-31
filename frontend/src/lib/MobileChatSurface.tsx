@@ -67,6 +67,9 @@ export default function MobileChatSurface({
   const streamConnectionRef = useRef<StreamConnection | null>(null);
   const nextRefreshPollingTokenRef = useRef(1);
   const lastStreamRevisionRef = useRef(0);
+  /** Turns the stream reported as over; a fast one can end before its send returns. */
+  const endedTurnsRef = useRef(0);
+  const [turnNote, setTurnNote] = useState<string | null>(null);
 
   function setConversation(next: AgentsUiConversationState | null): void {
     conversationRef.current = next;
@@ -95,6 +98,12 @@ export default function MobileChatSurface({
     return nextConversation?.provider != null;
   }
 
+  // OpenCode's chat, terminal and other clients share one session, so what the stream
+  // showed is only a live view: history replaces it after every turn.
+  function isOpencode(nextConversation: AgentsUiConversationState | null): boolean {
+    return nextConversation?.provider === "opencode";
+  }
+
   function hasActiveConversationStream(conversationId: string): boolean {
     return streamConnectionRef.current?.conversationId === conversationId;
   }
@@ -102,7 +111,21 @@ export default function MobileChatSurface({
   function applyConversationResponse(response: AgentsUiWorktreeConversationResponse): void {
     setConversation(mergeConversationSnapshot(conversationRef.current, response.conversation));
     setConversationError(null);
-    syncConversationStream();
+    // Connected before the first send, so no event of a short turn is missed.
+    syncConversationStream(isOpencode(response.conversation));
+  }
+
+  /** Replace the live view with history, keeping any error the turn ended with. */
+  async function reloadAfterTurn(): Promise<void> {
+    try {
+      const { conversation: saved } = await requestConversation("history");
+      if (conversationRef.current?.running) return;
+      setConversation(mergeConversationSnapshot(null, saved));
+      syncConversationStream(true);
+    } catch (error) {
+      if (conversationRef.current?.running) return;
+      setConversationError((shown) => shown ?? (error instanceof Error ? error.message : String(error)));
+    }
   }
 
   function handleConversationStreamFailure(conversationId: string, message: string): void {
@@ -130,6 +153,11 @@ export default function MobileChatSurface({
       case "conversationStatus":
         setConversation(applyConversationStatus(conversationRef.current, event));
         syncConversationStream();
+        if (!event.running && isOpencode(conversationRef.current)) {
+          endedTurnsRef.current += 1;
+          setTurnNote(null);
+          void reloadAfterTurn();
+        }
         break;
       case "error":
         setConversationError(event.message);
@@ -248,7 +276,15 @@ export default function MobileChatSurface({
     setConversationError(null);
     try {
       syncConversationStream(true);
+      const endedBefore = endedTurnsRef.current;
       const response = await sendWorktreeConversationMessage(worktree.branch, { text: trimmed });
+      if (isOpencode(conversationRef.current)) {
+        if (endedTurnsRef.current !== endedBefore) {
+          void reloadAfterTurn();
+          return true;
+        }
+        setTurnNote(response.note ?? null);
+      }
       const base = conversationRef.current ?? currentConversation;
       const withConversationId = base.conversationId !== response.conversationId
         ? { ...base, conversationId: response.conversationId }
@@ -316,6 +352,28 @@ export default function MobileChatSurface({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Reopening a worktree can give its Work tab another OpenCode session.
+  const rootSessionId = worktree.tabs.find((tab) => tab.kind === "root")?.sessionId ?? null;
+  useEffect(() => {
+    const current = conversationRef.current;
+    if (isOpencode(current) && rootSessionId && current?.conversationId !== rootSessionId) {
+      void loadConversation("attach");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rootSessionId]);
+
+  // A turn typed in the OpenCode terminal is not on the stream; show it once it is over.
+  const agentBusy = worktree.agent === "working" || worktree.agent === "awaiting-permission";
+  const agentWasBusyRef = useRef(agentBusy);
+  useEffect(() => {
+    const ended = agentWasBusyRef.current && !agentBusy;
+    agentWasBusyRef.current = agentBusy;
+    if (ended && isOpencode(conversationRef.current) && !conversationRef.current?.running) {
+      void reloadAfterTurn();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentBusy]);
+
   useEffect(() => {
     // A Claude turn started in the terminal (the initial worktree prompt, or anything
     // typed in the pane) is not a backend-owned run, so there is no stream to subscribe
@@ -381,6 +439,7 @@ export default function MobileChatSurface({
       conversationLoading={conversationLoading}
       composerText={composerText}
       isSending={isSending}
+      turnNote={turnNote}
       onAttach={() => void loadConversation("attach")}
       onComposerInput={(value) => {
         setComposerText(value);

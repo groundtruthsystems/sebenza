@@ -1497,6 +1497,7 @@ async fn agents_conversation(
     name: &str,
 ) -> Result<Json<crate::services::agents_ui::AgentsUiConversationResponse>, ApiError> {
     let app = state.project(prefix)?;
+    let agent_stream = state.agent_stream.clone();
     let branch = name.to_string();
     let response = tokio::task::spawn_blocking(move || {
         let snapshot = reconcile_and_snapshot(&app);
@@ -1505,16 +1506,28 @@ async fn agents_conversation(
             .into_iter()
             .find(|w| w.branch == branch)
             .ok_or((404u16, format!("Worktree not found: {branch}")))?;
-        if let Some(reason) =
-            unavailable(&worktree, "Conversation history", |c| c.conversation_history)
-        {
+        if let Some(reason) = unavailable(&worktree, "Conversation history", |c| {
+            c.conversation_history
+        }) {
             return Err((409u16, reason));
         }
         if worktree.agent_name.as_deref() == Some("opencode") {
-            return common::services::opencode_conversation_service::read_worktree_conversation(
-                app.opencode_service().as_ref(),
-                &worktree,
-            );
+            let mut response =
+                common::services::opencode_conversation_service::read_worktree_conversation(
+                    app.opencode_service().as_ref(),
+                    &worktree,
+                )?;
+            let conversation = &mut response.conversation;
+            if let Some((turn_id, since)) = agent_stream.active_turn(&conversation.conversation_id)
+            {
+                // The live stream shows this turn from its beginning.
+                let since = chrono::DateTime::from_timestamp_millis(since)
+                    .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+                conversation.messages.retain(|m| m.created_at < since);
+                conversation.running = true;
+                conversation.active_turn_id = Some(turn_id);
+            }
+            return Ok(response);
         }
         common::services::conversation_router::read_worktree_conversation(&worktree).ok_or_else(
             || {
@@ -1573,6 +1586,122 @@ async fn agents_history(
 #[derive(Deserialize)]
 struct AgentsSendBody {
     text: String,
+}
+
+/// The worktree of `branch`, when it is run by OpenCode.
+fn opencode_worktree(app: &ProjectApp, branch: &str) -> Option<WorktreeSnapshot> {
+    reconcile_and_snapshot(app)
+        .worktrees
+        .into_iter()
+        .find(|w| w.branch == branch && w.agent_name.as_deref() == Some("opencode"))
+}
+
+/// Shown when a message joins a turn that Sebenza did not start.
+const SHARED_REPLY: &str = "OpenCode was already working in this session, for example in the terminal. It may answer both messages together, or leave one reply out.";
+
+/// Send a message to the root session of an OpenCode worktree. Returns the turn id, and a
+/// note when the session was busy. Blocking.
+fn send_to_opencode(
+    app: &ProjectApp,
+    agent_stream: &crate::services::agent_stream::AgentStreamManager,
+    worktree: &WorktreeSnapshot,
+    text: &str,
+) -> Result<serde_json::Value, (u16, String)> {
+    use crate::adapters::fs::{build_runtime_env_map, load_dotenv_local, read_worktree_meta};
+    use common::services::opencode_conversation_service::{
+        confirmed_root_session, root_session_id,
+    };
+    use common::services::opencode_service::{OpencodeService, SessionActivity};
+
+    if let Some(reason) = unavailable(worktree, "Chat", |c| c.in_app_chat) {
+        return Err((409, reason));
+    }
+    if !worktree.mux {
+        return Err((
+            409,
+            "Open this worktree in the main dashboard before sending messages here".to_string(),
+        ));
+    }
+    if root_session_id(&worktree.tabs).is_some_and(|id| agent_stream.has_active_run(id)) {
+        return Err((
+            409,
+            "The agent is already responding in this conversation".to_string(),
+        ));
+    }
+    let git_dir = app
+        .git
+        .resolve_worktree_git_dir(&worktree.path)
+        .map_err(|e| (422u16, e))?;
+    let meta =
+        read_worktree_meta(&git_dir).ok_or((409u16, "Worktree metadata is missing".to_string()))?;
+    let config = app.config();
+    let profile = config
+        .profiles
+        .get(&meta.profile)
+        .ok_or((400u16, format!("Unknown profile: {}", meta.profile)))?;
+    let client = app.opencode.clone().ok_or((
+        503u16,
+        "The OpenCode service is not available here".to_string(),
+    ))?;
+
+    let session = confirmed_root_session(client.as_ref(), worktree, true)?;
+    let busy = client
+        .activity(&session)
+        .map_err(|e| (e.status(), e.message().to_string()))?
+        != SessionActivity::Inactive;
+    let extra = std::collections::HashMap::from([(
+        "SEBENZA_WORKTREE_PATH".to_string(),
+        worktree.path.clone(),
+    )]);
+    let turn_id = agent_stream
+        .start_opencode(crate::services::agent_stream::opencode::OpencodeTurn {
+            client,
+            session: session.clone(),
+            cwd: worktree.path.clone(),
+            prompt: text.to_string(),
+            pane_env: build_runtime_env_map(&meta, &extra, &load_dotenv_local(&worktree.path)),
+            bypass: profile.yolo == Some(true),
+        })
+        .map_err(|e| (409, e))?;
+    let mut sent = serde_json::json!({
+        "conversationId": session,
+        "turnId": turn_id,
+        "running": true,
+        "streaming": true,
+    });
+    if busy {
+        sent["note"] = SHARED_REPLY.into();
+    }
+    Ok(sent)
+}
+
+/// Stop whatever the root session of an OpenCode worktree is doing, whoever started it.
+/// OpenCode's service decides whether anything was running. Blocking.
+fn interrupt_opencode(
+    app: &ProjectApp,
+    agent_stream: &crate::services::agent_stream::AgentStreamManager,
+    worktree: &WorktreeSnapshot,
+) -> Result<serde_json::Value, (u16, String)> {
+    if let Some(reason) = unavailable(worktree, "Interrupt", |c| c.interrupt) {
+        return Err((409, reason));
+    }
+    let service = app.opencode_service();
+    let session = common::services::opencode_conversation_service::confirmed_root_session(
+        service.as_ref(),
+        worktree,
+        false,
+    )?;
+    let turn = agent_stream.active_turn(&session).map(|(id, _)| id);
+    match service.interrupt(&session) {
+        Err(e) => Err((e.status(), e.message().to_string())),
+        Ok(false) => Err((409, "No active agent response to interrupt".to_string())),
+        Ok(true) => Ok(serde_json::json!({
+            "conversationId": session,
+            "turnId": turn.unwrap_or_else(|| "opencode-turn:terminal".to_string()),
+            "interrupted": true,
+            "streaming": true,
+        })),
+    }
 }
 
 /// Build the streaming run input for a worktree (blocking: reconcile + fs).
@@ -1664,6 +1793,15 @@ fn prepare_agent_send(
     })
 }
 
+async fn run_blocking_status<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, (u16, String)> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| ApiError::new(500, "task panicked".to_string()))?
+        .map_err(|(status, message)| ApiError::new(status, message))
+}
+
 async fn agents_send(
     State(state): State<AppState>,
     Path((prefix, name)): Path<(String, String)>,
@@ -1675,6 +1813,22 @@ async fn agents_send(
     let app = state.project(&prefix)?;
     let branch = name.clone();
     let text = body.text.clone();
+    {
+        let (app, branch, text) = (app.clone(), branch.clone(), text.clone());
+        let agent_stream = state.agent_stream.clone();
+        let runtime = tokio::runtime::Handle::current();
+        let sent = run_blocking_status(move || {
+            // Starting the turn spawns its task on this runtime.
+            let _in_runtime = runtime.enter();
+            opencode_worktree(&app, &branch)
+                .map(|w| send_to_opencode(&app, &agent_stream, &w, &text))
+                .transpose()
+        })
+        .await?;
+        if let Some(sent) = sent {
+            return Ok(Json(sent));
+        }
+    }
     let input = tokio::task::spawn_blocking(move || prepare_agent_send(&app, &branch, &text))
         .await
         .map_err(|_| ApiError::new(500, "task panicked".to_string()))?
@@ -1700,6 +1854,19 @@ async fn agents_interrupt(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let app = state.project(&prefix)?;
     let branch = name.clone();
+    {
+        let (app, branch) = (app.clone(), branch.clone());
+        let agent_stream = state.agent_stream.clone();
+        let stopped = run_blocking_status(move || {
+            opencode_worktree(&app, &branch)
+                .map(|w| interrupt_opencode(&app, &agent_stream, &w))
+                .transpose()
+        })
+        .await?;
+        if let Some(stopped) = stopped {
+            return Ok(Json(stopped));
+        }
+    }
     // Resolve the conversation id for the worktree (blocking).
     let conversation_id = {
         let app2 = app.clone();
@@ -1905,7 +2072,8 @@ async fn agents_stream_socket(
                         "opencode" => 1_000_000,
                         _ => conv.messages.len() as u64,
                     };
-                    Some((conv.conversation_id, next_order))
+                    let opencode = conv.provider == "opencode";
+                    Some((conv.conversation_id, next_order, opencode))
                 })
         })
         .await
@@ -1914,7 +2082,7 @@ async fn agents_stream_socket(
     };
 
     let (mut sink, mut stream) = socket.split();
-    let Some((conversation_id, next_order)) = resolved else {
+    let Some((conversation_id, next_order, opencode)) = resolved else {
         let _ = sink
             .send(Message::Text(
                 serde_json::json!({"type":"error","message":"Worktree not found"})
@@ -1927,7 +2095,11 @@ async fn agents_stream_socket(
 
     let mut session = AgentsStreamSession::new(conversation_id.clone(), next_order);
 
-    match agent_stream.subscribe(&conversation_id) {
+    let subscription = match opencode {
+        true => Some(agent_stream.subscribe_opencode(&conversation_id)),
+        false => agent_stream.subscribe(&conversation_id),
+    };
+    match subscription {
         Some(subscription) => {
             for event in subscription.replay {
                 let frame = session.frame_for(event);

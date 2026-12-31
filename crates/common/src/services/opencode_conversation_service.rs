@@ -42,14 +42,18 @@ pub fn conversation_of(worktree: &WorktreeSnapshot) -> AgentsUiConversationRespo
 }
 
 /// The root tab's session, confirmed by the service to exist in this worktree; or the
-/// status and reason a route answers with.
+/// status and reason a route answers with. Only with `start` is a stopped service started.
 pub fn confirmed_root_session(
     service: &dyn OpencodeService,
     worktree: &WorktreeSnapshot,
+    start: bool,
 ) -> Result<String, (u16, String)> {
     let refused = |e: OpencodeError| (e.status(), e.message().to_string());
     let id = root_session_id(&worktree.tabs).ok_or((409, NO_SAVED_SESSION.to_string()))?;
     service.check_cli().map_err(refused)?;
+    if start {
+        service.ensure_running().map_err(refused)?;
+    }
     match usable_session(service, Some(id), &worktree.path).map_err(refused)? {
         Some(session) => Ok(session.id),
         None => Err((409, NOT_FOUND.to_string())),
@@ -62,7 +66,7 @@ pub fn read_worktree_conversation(
     worktree: &WorktreeSnapshot,
 ) -> Result<AgentsUiConversationResponse, (u16, String)> {
     // `session export` would start a stopped service, so it is asked first.
-    let id = confirmed_root_session(service, worktree)?;
+    let id = confirmed_root_session(service, worktree, false)?;
     let export = service
         .export(&id, &worktree.path)
         .map_err(|e| (e.status(), e.message().to_string()))?;

@@ -48,14 +48,15 @@ const BUILTIN_FALLBACK: Record<string, Partial<Record<CapabilityKey, boolean>>> 
     // Codex assigns its own session id; it must be discovered by polling.
     pinnableSessionId: false,
   },
-  // opencode belongs here too, or it would fall back to all-false while its siblings
-  // fall back to something sensible. Chat/history/interrupt are deliberately absent:
-  // in-app chat needs a StreamProvider that does not exist yet.
+  // Through OpenCode's own service, on the host only; the snapshot says where that is.
   opencode: {
     fork: true,
-    resume: true,
+    inAppChat: true,
     conversationHistory: true,
-    pinnableSessionId: true,
+    interrupt: true,
+    resume: true,
+    // The service creates the session before the launch.
+    pinnableSessionId: false,
   },
 };
 

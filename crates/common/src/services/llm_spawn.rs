@@ -117,8 +117,30 @@ pub fn run_short_llm_task(
     timeout: Duration,
 ) -> RunLlmResult {
     let args = build_llm_args(config, system_prompt, user_prompt);
-    let mut child = match Command::new(&args[0])
-        .args(&args[1..])
+    if config.provider == AutoNameProvider::Opencode {
+        let mut command = Command::new(crate::services::opencode_service::opencode_binary());
+        // An agent's commands inherit the client's environment, and `run` reads a stdin
+        // that is not a terminal.
+        command
+            .args(&args[1..])
+            .env_clear()
+            .envs(crate::services::opencode_service::basic_env())
+            .stdin(Stdio::null());
+        return run_command(command, timeout, Some(Duration::from_secs(2)));
+    }
+    let mut command = Command::new(&args[0]);
+    command.args(&args[1..]);
+    run_command(command, timeout, None)
+}
+
+/// `interrupt_grace`: on a timeout, ask the process to stop with SIGINT and wait this long
+/// before killing it. OpenCode's turn runs in its service, which only the client can stop.
+fn run_command(
+    mut command: Command,
+    timeout: Duration,
+    interrupt_grace: Option<Duration>,
+) -> RunLlmResult {
+    let mut child = match command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -150,6 +172,14 @@ pub fn run_short_llm_task(
             }
             Ok(None) => {
                 if Instant::now() >= deadline {
+                    if let Some(grace) = interrupt_grace {
+                        let pid = child.id().to_string();
+                        let _ = Command::new("kill").args(["-INT", &pid]).status();
+                        let end = Instant::now() + grace;
+                        while Instant::now() < end && matches!(child.try_wait(), Ok(None)) {
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
+                    }
                     let _ = child.kill();
                     return RunLlmResult::Timeout;
                 }
@@ -250,6 +280,32 @@ mod tests {
             llm_provider_label(&config(AutoNameProvider::Opencode, None)),
             "opencode"
         );
+    }
+
+    // TS-19: a timed-out OpenCode call is asked to stop before it is killed.
+    #[test]
+    fn a_timeout_interrupts_opencode_before_killing_it() {
+        let dir =
+            std::env::temp_dir().join(format!("sebenza-llm-{}", crate::util::id::random_hex(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let run = |name: &str, grace| {
+            let mark = dir.join(name);
+            // Installs its own handler, as OpenCode does: a shell cannot trap a signal that
+            // was ignored when it started.
+            let mut c = Command::new("python3");
+            c.arg("-c").arg(format!(
+                "import signal, sys, time\n\
+                 def stop(*_):\n    open('{}', 'w').close(); sys.exit(1)\n\
+                 signal.signal(signal.SIGINT, stop)\ntime.sleep(60)",
+                mark.display()
+            ));
+            let result = run_command(c, Duration::from_secs(1), grace);
+            assert!(matches!(result, RunLlmResult::Timeout));
+            mark.exists()
+        };
+        assert!(run("opencode", Some(Duration::from_secs(5))));
+        assert!(!run("others", None), "other providers are killed as before");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

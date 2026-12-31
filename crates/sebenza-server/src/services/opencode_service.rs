@@ -55,6 +55,7 @@ pub struct OpencodeOptions {
     /// Limits for one `session export`: a whole conversation, tool output included.
     pub export_timeout: Duration,
     pub max_export: usize,
+    pub turn: crate::services::agent_stream::opencode::TurnLimits,
     /// Largest single event line.
     pub max_event: usize,
     /// The service sends a heartbeat every 15 s; silence beyond this is a dead stream.
@@ -81,6 +82,7 @@ impl Default for OpencodeOptions {
             max_body: 8 * 1024 * 1024,
             export_timeout: Duration::from_secs(30),
             max_export: 32 * 1024 * 1024,
+            turn: Default::default(),
             max_event: 4 * 1024 * 1024,
             event_silence: Duration::from_secs(45),
             retry_min: Duration::from_secs(1),
@@ -330,6 +332,13 @@ impl OpencodeClient {
                 unavailable(&format!("{failed}: {detail}"))
             }
         }
+    }
+
+    pub(crate) async fn interrupt_of(&self, id: &str) -> Result<bool, OpencodeError> {
+        Ok(self
+            .call(Method::POST, &format!("/api/session/{id}/interrupt"), None)
+            .await?
+            .is_some_and(|v| v["interrupted"] == true))
     }
 
     fn start_service(&self) -> Result<(), OpencodeError> {
@@ -631,9 +640,7 @@ impl OpencodeService for OpencodeClient {
         if !is_session_id(id) {
             return Ok(false);
         }
-        Ok(self
-            .call_blocking(Method::POST, &format!("/api/session/{id}/interrupt"), None)?
-            .is_some_and(|v| v["interrupted"] == true))
+        self.runtime.block_on(self.interrupt_of(id))
     }
 
     fn activity(&self, id: &str) -> Result<SessionActivity, OpencodeError> {

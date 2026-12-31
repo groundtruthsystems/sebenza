@@ -111,6 +111,7 @@ pub fn parse_export(export: &str) -> Option<ExportedSession> {
                 out.push(message_id, "user", "text", text(&message["text"]));
             }
             "assistant" => {
+                let open = message["time"]["completed"].is_null();
                 for (n, part) in message["content"]
                     .as_array()
                     .into_iter()
@@ -128,11 +129,19 @@ pub fn parse_export(export: &str) -> Option<ExportedSession> {
                     };
                     let said = text(&part["text"]);
                     if !said.trim().is_empty() {
-                        out.push(format!("{message_id}:{n}"), "assistant", kind, said);
+                        let m = out.push(format!("{message_id}:{n}"), "assistant", kind, said);
+                        if open {
+                            m.status = "inProgress".to_string();
+                        }
                     }
                 }
             }
             "idle" => {
+                // Whatever the turn left open stopped with it.
+                for m in out.messages.iter_mut().filter(|m| m.status == "inProgress") {
+                    let stopped = m.kind.starts_with("tool");
+                    m.status = if stopped { "failed" } else { "completed" }.to_string();
+                }
                 if let Some(error) = message["error"]["message"].as_str() {
                     out.push(message_id, "assistant", "text", error).status = "failed".to_string();
                 }
@@ -219,10 +228,16 @@ mod tests {
                 ("assistant", "toolResult", "x", "completed"),
                 ("assistant", "toolUse", "{\"path\":\"p\"}", "failed"),
                 ("assistant", "toolResult", "denied", "failed"),
-                ("assistant", "toolUse", "{\"pa", "inProgress"),
+                ("assistant", "toolUse", "{\"pa", "failed"),
                 ("assistant", "text", "no login", "failed"),
             ]
         );
+        // Before the turn is over its text may still grow.
+        let mut open = export.clone();
+        open["messages"].as_array_mut().unwrap().truncate(2);
+        let open = parse_export(&open.to_string()).unwrap();
+        assert_eq!(kinds(&open)[1].3, "inProgress");
+        assert_eq!(kinds(&open)[6].3, "inProgress");
         assert_eq!(s.messages[3].exit_code, Some(0));
         assert_eq!(s.messages[2].tool_call_id, s.messages[3].tool_call_id);
         assert!(s.messages.iter().all(|m| m.turn_id == "msg_1"));

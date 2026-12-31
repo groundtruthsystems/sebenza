@@ -27,6 +27,8 @@ interface Props {
   conversationLoading: boolean;
   composerText: string;
   isSending: boolean;
+  /** What the server said about the running turn, if anything. */
+  turnNote?: string | null;
   onAttach: () => void;
   onComposerInput: (value: string) => void;
   onInterrupt: () => void;
@@ -82,6 +84,7 @@ export default function WorktreeConversationPanel({
   conversationLoading,
   composerText,
   isSending,
+  turnNote = null,
   onAttach,
   onComposerInput,
   onInterrupt,
@@ -105,6 +108,14 @@ export default function WorktreeConversationPanel({
     && composerText.trim().length > 0
     && !isSending
     && !(conversation?.running ?? false);
+
+  // OpenCode's service can run a turn of this session that Sebenza did not start.
+  const opencodeSession = conversation?.provider === "opencode" ? conversation.conversationId : null;
+  const busyElsewhere =
+    opencodeSession !== null
+    && !isSending
+    && !conversation?.running
+    && (worktree.agent === "working" || worktree.agent === "awaiting-permission");
 
   const transcriptViewportRef = useRef<HTMLDivElement>(null);
 
@@ -258,6 +269,26 @@ export default function WorktreeConversationPanel({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
+      {opencodeSession && (
+        <div className="border-b border-edge bg-topbar px-4 py-2 text-xs text-muted">
+          <div>
+            Chat uses the Work tab's session{" "}
+            <span className="break-all font-mono text-primary">{opencodeSession}</span>, even if you
+            switch sessions inside the terminal.
+          </div>
+          {turnNote && <div role="status" className="mt-1 text-primary">{turnNote}</div>}
+          {busyElsewhere && (
+            <div className="mt-2 flex items-center gap-2">
+              <span>
+                {worktree.agent === "awaiting-permission"
+                  ? "OpenCode is waiting for your permission in the terminal."
+                  : "OpenCode is working on a turn started outside this chat."}
+              </span>
+              {interruptButton()}
+            </div>
+          )}
+        </div>
+      )}
       {conversationError && (
         <div className="mx-4 mt-4 rounded-md border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-primary">
           <div>{conversationError}</div>

@@ -3,6 +3,7 @@
 use crate::opencode_test_support::stub::{self, Stub, eventually};
 use crate::opencode_test_support::{Bench, CREATED_AT, CREATED_MS, Project, in_private_tmux};
 use crate::operator_e2e_tests::{Daemon, TOKEN};
+use crate::services::agent_stream::StreamEvent;
 use common::domain::model::{AgentLifecycle, WorktreeTab};
 use serde_json::json;
 use std::path::PathBuf;
@@ -594,4 +595,469 @@ async fn ts31_unavailable_history_says_why_and_starts_nothing() {
     history("oc", 503, "Opening an OpenCode tab starts it").await;
     assert_eq!(stub.cli_calls(&["session"]).len(), exports);
     assert!(stub.cli_calls(&["service"]).is_empty());
+}
+
+/// Shell printing a turn that answers `text` and ends normally.
+fn answer(text: &str) -> String {
+    format!(
+        r#"cat <<EOF
+{{"type":"step_start","sessionID":"$SESSION","part":{{}}}}
+{{"type":"text","sessionID":"$SESSION","part":{{"id":"prt_$$","text":"{text}"}}}}
+{{"type":"step_finish","sessionID":"$SESSION","part":{{"reason":"stop"}}}}
+EOF
+"#
+    )
+}
+
+/// Shell of a turn that works until it is interrupted, then ends as OpenCode's does.
+const UNTIL_INTERRUPTED: &str = r#"
+echo "{\"type\":\"text\",\"sessionID\":\"$SESSION\",\"part\":{\"id\":\"p\",\"text\":\"working\"}}"
+while [ ! -e "$D/interrupted-$SESSION" ] && [ ! -e "$D/finish-$SESSION" ]; do sleep 0.02; done
+if [ -e "$D/finish-$SESSION" ]; then
+  echo "{\"type\":\"step_finish\",\"sessionID\":\"$SESSION\",\"part\":{\"reason\":\"stop\"}}"; exit 0
+fi
+echo "{\"type\":\"error\",\"sessionID\":\"$SESSION\",\"error\":{\"type\":\"aborted\",\"message\":\"Session interrupted: user\"}}"; exit 1
+"#;
+
+type Events = tokio::sync::broadcast::Receiver<StreamEvent>;
+
+fn listen(b: &Bench, session: &str) -> Events {
+    b.d.state.agent_stream.subscribe_opencode(session).receiver
+}
+
+/// The turn's agent messages and errors, once it is over.
+async fn turn(events: &mut Events) -> (Vec<String>, Vec<String>) {
+    let (mut said, mut errors) = (Vec::new(), Vec::new());
+    loop {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv());
+        match event.await.expect("the turn ends").unwrap() {
+            StreamEvent::Upsert { message, .. } if message.role == "assistant" => {
+                said.push(message.text)
+            }
+            StreamEvent::Error { message } => errors.push(message),
+            StreamEvent::Status { running: false, .. } => return (said, errors),
+            _ => {}
+        }
+    }
+}
+
+// TS-18, TS-19: the message reaches the root session as text, whatever it looks like, and
+// the process gets only the variables it may have.
+#[tokio::test]
+async fn ts18_ts19_chat_text_goes_to_the_root_session_on_stdin() {
+    if in_private_tmux("opencode_e2e_tests::ts18_ts19_chat_text_goes_to_the_root_session_on_stdin")
+        .await
+    {
+        return;
+    }
+    let b = Bench::new().await;
+    let wt = b.opened("a", "ses_a").await;
+    std::fs::write(wt.join(".env.local"), "MINE=1\nSEBENZA_CONTROL_TOKEN=x\n").unwrap();
+    b.stub.on_run(&answer("hello $(id)"));
+    let hostile = "--auto\n--session ses_b $(touch /tmp/x) '\"; {\"a\":1}";
+    let mut events = listen(&b, "ses_a");
+    for bypass in [false, true] {
+        let mut config = (*b.p.app.config()).clone();
+        config.profiles.get_mut("default").unwrap().yolo = Some(bypass);
+        b.p.app.set_config(config);
+        let (code, v) = b.chat("a", hostile).await;
+        assert_eq!(code, 200, "{v}");
+        assert_eq!(v["conversationId"], "ses_a");
+        assert!(v.get("note").is_none());
+        let (said, errors) = turn(&mut events).await;
+        assert_eq!((said.len(), errors), (1, vec![]));
+        let call = b.stub.cli_calls(&["run"]).pop().unwrap();
+        let mut args = vec!["run", "--format", "json", "--session", "ses_a"];
+        if bypass {
+            args.push("--auto");
+        }
+        assert_eq!(call.args, args);
+        assert_eq!(call.stdin, hostile);
+        let env = call.env;
+        assert_eq!(env["SEBENZA_BRANCH"], "a");
+        assert_eq!(env["MINE"], "1");
+        assert!(
+            !env.keys().any(|k| k.starts_with("SEBENZA_CONTROL")),
+            "{env:?}"
+        );
+        // Set for the test process, but neither basic nor a pane variable.
+        assert!(!env.contains_key("SEBENZA_TEST_PRIVATE_TMUX"));
+    }
+    assert!(b.stub.cli_calls(&["service"]).is_empty());
+}
+
+// TS-14 (chat), TS-21, TS-40, TS-27 (chat, interrupt): what is refused, and what is not.
+#[tokio::test]
+async fn ts21_ts40_chat_refuses_what_it_cannot_do() {
+    if in_private_tmux("opencode_e2e_tests::ts21_ts40_chat_refuses_what_it_cannot_do").await {
+        return;
+    }
+    let b = Bench::new().await;
+    let wt = b.opened("a", "ses_a").await;
+    b.stub.on_run(UNTIL_INTERRUPTED);
+    let runs = || b.stub.cli_calls(&["run"]).len();
+    assert_eq!(b.chat("a", "  \n").await.0, 400);
+    b.stub.set_version("1.18.18");
+    let (code, v) = b.chat("a", "x").await;
+    assert_eq!(code, 409);
+    assert!(v.to_string().contains("2.7.0"), "{v}");
+    b.stub.set_version("opencode v2.7.0");
+    let elsewhere = "ses_elsewhere";
+    b.stub.add_session(elsewhere, &b.p.root, CREATED_MS);
+    for saved in [
+        None,
+        Some("ses_x; touch y"),
+        Some("ses_gone"),
+        Some(elsewhere),
+    ] {
+        b.p.edit_meta(&wt, |m| {
+            m.tabs.as_mut().unwrap()[0].session_id = saved.map(str::to_string)
+        });
+        for (code, v) in [b.chat("a", "x").await, b.interrupt("a").await] {
+            assert_eq!(code, 409, "{saved:?} {v}");
+            assert!(v.to_string().contains("reopen the worktree"), "{v}");
+        }
+    }
+    assert!(
+        b.stub
+            .calls()
+            .iter()
+            .all(|c| !c.contains("touch") && !c.starts_with("POST"))
+    );
+    b.p.edit_meta(&wt, |m| {
+        m.tabs.as_mut().unwrap()[0].session_id = Some("ses_a".into())
+    });
+    assert_eq!(runs(), 0);
+
+    // A terminal turn is running: accepted, with a note.
+    b.stub.set_active("ses_a", false);
+    let mut events = listen(&b, "ses_a");
+    let (code, v) = b.chat("a", "first").await;
+    assert_eq!(code, 200, "{v}");
+    assert!(
+        v["note"]
+            .as_str()
+            .unwrap()
+            .contains("both messages together"),
+        "{v}"
+    );
+    // Sebenza's own turn is: refused.
+    let (code, v) = b.chat("a", "second").await;
+    assert_eq!(code, 409, "{v}");
+    std::fs::write(b.stub.dir.join("finish-ses_a"), "").unwrap();
+    assert_eq!(
+        turn(&mut events).await,
+        (vec!["working".to_string()], vec![])
+    );
+    assert_eq!(runs(), 1);
+
+    // A stopped service is started once for a message, and not for an interrupt.
+    b.stub.stop_service();
+    assert_eq!(b.interrupt("a").await.0, 503);
+    assert!(b.stub.cli_calls(&["service"]).is_empty());
+    b.stub.start_error("no");
+    assert_eq!(b.chat("a", "x").await.0, 503);
+    assert_eq!((b.stub.cli_calls(&["service"]).len(), runs()), (1, 1));
+    b.stub.startable().await;
+    assert_eq!(b.chat("a", "x").await.0, 200);
+    assert_eq!(b.stub.cli_calls(&["service"]).len(), 2);
+    turn(&mut events).await;
+    assert_eq!(runs(), 2);
+}
+
+/// Everything logged by this process.
+#[derive(Clone, Default)]
+struct Logged(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+impl std::io::Write for Logged {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+// TS-16, TS-22, TS-39, TS-33: every abnormal end is an error, is not retried, and leaks
+// neither the password nor the conversation.
+#[tokio::test]
+async fn ts16_ts22_ts33_a_turn_that_goes_wrong_ends_with_an_error() {
+    if in_private_tmux(
+        "opencode_e2e_tests::ts16_ts22_ts33_a_turn_that_goes_wrong_ends_with_an_error",
+    )
+    .await
+    {
+        return;
+    }
+    let log = Logged::default();
+    let writer = log.clone();
+    tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(move || writer.clone())
+        .init();
+    let mut stub = Stub::start().await;
+    stub.limits.silence = std::time::Duration::from_millis(1500);
+    stub.limits.total = std::time::Duration::from_secs(4);
+    stub.limits.line = 200_000;
+    stub.limits.output = 400_000;
+    stub.limits.grace = std::time::Duration::from_millis(500);
+    let b = Bench::with(stub).await;
+    let wt = b.opened("a", "ses_a").await;
+    let mut events = listen(&b, "ses_a");
+    let secret = "marker-transcript";
+    let say = r#"echo "{\"type\":\"text\",\"sessionID\":\"$SESSION\",\"part\":{\"id\":\"p\",\"text\":\"marker-transcript\"}}"; "#;
+    let foreign = say.replace("$SESSION", "ses_other") + "sleep 60";
+    let password = stub::PASSWORD;
+    // Script, what the error says, and whether the turn had to be interrupted.
+    let cases = [
+        (
+            format!("{say} echo 'bad {password}' >&2; exit 3"),
+            "exit code 3): bad [removed]",
+            false,
+        ),
+        (say.to_string(), "before finishing", false),
+        (
+            format!("echo garbage {secret}; exit 0"),
+            "before finishing",
+            false,
+        ),
+        (foreign, "another session", false),
+        (format!("{say} sleep 60"), "silent for too long", true),
+        (
+            format!("while :; do {say} sleep 0.1; done"),
+            "longer than",
+            true,
+        ),
+        (
+            "head -c 250000 /dev/zero | tr '\\0' x; sleep 60".to_string(),
+            "printed more",
+            true,
+        ),
+        (
+            "while :; do head -c 90000 /dev/zero | tr '\\0' x; echo; done".to_string(),
+            "printed more",
+            true,
+        ),
+    ];
+    for (n, (script, says, interrupted)) in cases.iter().enumerate() {
+        b.stub.on_run(script);
+        b.stub.set_active("ses_a", false);
+        let interrupts = b.stub.calls_with("/interrupt").len();
+        let (code, v) = b.chat("a", secret).await;
+        assert_eq!(code, 200, "{v}");
+        let (said, errors) = turn(&mut events).await;
+        assert_eq!(errors.len(), 1, "{says}: {errors:?}");
+        assert!(errors[0].contains(says), "{says}: {errors:?}");
+        assert!(!errors[0].contains(password));
+        assert_eq!(
+            said.is_empty(),
+            !script.starts_with(say) && !script.contains("do echo"),
+            "{says}"
+        );
+        let now = b.stub.calls_with("/api/session/ses_a/interrupt").len();
+        assert_eq!(now - interrupts, usize::from(*interrupted), "{says}");
+        assert_eq!(
+            b.stub.cli_calls(&["run"]).len(),
+            n + 1,
+            "nothing is sent twice"
+        );
+        b.stub.set_inactive("ses_a");
+    }
+
+    // The service dies in the middle: an error, unknown status, and no second attempt.
+    b.d.state.manager.follow_opencode();
+    b.stub.on_run(&format!(
+        "{say} touch \"$D/up\"; while [ ! -e \"$D/down\" ]; do sleep 0.02; done; exit 1"
+    ));
+    assert_eq!(b.chat("a", secret).await.0, 200);
+    eventually("the turn to begin", || b.stub.dir.join("up").exists()).await;
+    b.stub.stop_service();
+    std::fs::write(b.stub.dir.join("down"), "").unwrap();
+    let (_, errors) = turn(&mut events).await;
+    assert!(errors[0].contains("service is not running"), "{errors:?}");
+    becomes(&b.p, "a", AgentLifecycle::Unknown).await;
+    assert_eq!(b.stub.cli_calls(&["run"]).len(), cases.len() + 1);
+
+    let log = String::from_utf8_lossy(&log.0.lock().unwrap()).to_string();
+    assert!(!log.is_empty());
+    assert!(
+        !log.contains(password) && !log.contains(secret),
+        "leaked to the log"
+    );
+    for dir in [&wt, &b.p.root] {
+        let found = std::process::Command::new("grep")
+            .args(["-rl", password])
+            .arg(dir)
+            .output();
+        assert!(found.unwrap().stdout.is_empty(), "written to {dir:?}");
+    }
+    for call in b.stub.cli_calls(&[]) {
+        assert!(!call.args.join(" ").contains(password));
+        assert!(!call.env.values().any(|v| v.contains(password)));
+    }
+}
+
+// TS-24, TS-25, TS-26: an interrupt stops one session through the service, whoever started
+// its turn.
+#[tokio::test]
+async fn ts24_ts25_ts26_interrupt_stops_only_its_own_session() {
+    if in_private_tmux("opencode_e2e_tests::ts24_ts25_ts26_interrupt_stops_only_its_own_session")
+        .await
+    {
+        return;
+    }
+    use AgentLifecycle::*;
+    let b = Bench::new().await;
+    b.d.state.manager.follow_opencode();
+    b.opened("a", "ses_a").await;
+    b.opened("b", "ses_b").await;
+    b.stub.on_run(UNTIL_INTERRUPTED);
+    let (mut a, mut other) = (listen(&b, "ses_a"), listen(&b, "ses_b"));
+    // Idle: the service says nothing runs.
+    assert_eq!(b.interrupt("a").await.0, 409);
+    for branch in ["a", "b"] {
+        assert_eq!(b.chat(branch, "go").await.0, 200);
+        b.stub.set_active(&format!("ses_{branch}"), false);
+        b.stub
+            .emit("session.execution.started", &format!("ses_{branch}"));
+        becomes(&b.p, branch, Running).await;
+    }
+    // A page opened now sees the turn from its beginning.
+    let replay = b.d.state.agent_stream.subscribe_opencode("ses_b").replay;
+    assert!(matches!(
+        replay[0],
+        StreamEvent::Status { running: true, .. }
+    ));
+
+    let (code, v) = b.interrupt("a").await;
+    assert_eq!(code, 200, "{v}");
+    assert!(v["turnId"].as_str().unwrap().starts_with("opencode-turn:"));
+    assert_eq!(turn(&mut a).await, (vec!["working".to_string()], vec![]));
+    becomes(&b.p, "a", Idle).await;
+    assert_eq!(status(&b.p, "b").0, Running);
+    assert!(b.d.state.agent_stream.has_active_run("ses_b"));
+    std::fs::write(b.stub.dir.join("finish-ses_b"), "").unwrap();
+    assert_eq!(turn(&mut other).await.1, Vec::<String>::new());
+    // Its process is gone but the session works on, as after a restart of Sebenza: the
+    // service's word counts, and it can still be stopped.
+    let reads = b.stub.calls_with("/api/session/active").len();
+    eventually("a reread", || {
+        b.stub.calls_with("/api/session/active").len() > reads
+    })
+    .await;
+    assert_eq!(status(&b.p, "b").0, Running);
+    let (code, v) = b.interrupt("b").await;
+    assert_eq!(
+        (code, v["turnId"].as_str()),
+        (200, Some("opencode-turn:terminal"))
+    );
+    becomes(&b.p, "b", Idle).await;
+    assert_eq!(
+        b.stub.calls_with("/interrupt"),
+        ["ses_a", "ses_a", "ses_b"].map(|s| format!("POST /api/session/{s}/interrupt"))
+    );
+    assert_eq!(b.stub.cli_calls(&["run"]).len(), 2);
+
+    // TS-13: a refused password is not guessed around.
+    b.stub.set_active("ses_a", false);
+    b.stub
+        .patch_service_file(|v| v["password"] = json!("wrong"));
+    let (code, v) = b.interrupt("a").await;
+    assert_eq!(code, 503, "{v}");
+    b.stub.emit_close();
+    becomes(&b.p, "a", Unknown).await;
+    assert!(b.stub.cli_calls(&["service"]).is_empty());
+}
+
+// TS-18 (in the browser's place): one connection shows turn after turn, and a page opened
+// during a turn gets it from the stream and not twice.
+#[tokio::test]
+async fn ts18_one_connection_carries_every_turn() {
+    if in_private_tmux("opencode_e2e_tests::ts18_one_connection_carries_every_turn").await {
+        return;
+    }
+    use futures_util::StreamExt;
+    let b = Bench::new().await;
+    let wt = b.opened("a", "ses_a").await;
+    let connect = async || {
+        let url = format!(
+            "ws://127.0.0.1:{}/{}/ws/agents/worktrees/a",
+            b.d.port, b.p.app.prefix
+        );
+        tokio_tungstenite::connect_async(url).await.unwrap().0
+    };
+    // Frames until the turn is over, without the user's own message.
+    async fn frames<S>(ws: &mut S) -> Vec<serde_json::Value>
+    where
+        S: StreamExt<
+                Item = Result<
+                    tokio_tungstenite::tungstenite::Message,
+                    tokio_tungstenite::tungstenite::Error,
+                >,
+            > + Unpin,
+    {
+        let mut out = Vec::new();
+        loop {
+            let next = tokio::time::timeout(std::time::Duration::from_secs(10), ws.next());
+            let text = next.await.expect("a frame").unwrap().unwrap();
+            let v: serde_json::Value = serde_json::from_str(text.to_text().unwrap()).unwrap();
+            let over = v["type"] == "conversationStatus" && v["running"] == false;
+            if v["message"]["role"] != "user" {
+                out.push(v);
+            }
+            if over {
+                return out;
+            }
+        }
+    }
+    let mut page = connect().await;
+    eventually("the page to be connected", || {
+        b.d.state.agent_stream.opencode_listeners("ses_a") == 1
+    })
+    .await;
+    let mut last_order = 0;
+    for text in ["one", "two"] {
+        b.stub.on_run(&answer(text));
+        assert_eq!(b.chat("a", "hi").await.0, 200);
+        let seen = frames(&mut page).await;
+        let said = seen.iter().find(|v| v["type"] == "messageUpsert").unwrap();
+        assert_eq!(said["message"]["text"], text);
+        assert_eq!(said["conversationId"], "ses_a");
+        assert!(said["message"]["order"].as_u64().unwrap() > last_order);
+        last_order = said["message"]["order"].as_u64().unwrap();
+    }
+
+    // A second page opens while a turn runs.
+    b.stub.on_run(UNTIL_INTERRUPTED);
+    assert_eq!(b.chat("a", "three").await.0, 200);
+    let now = chrono::Utc::now().timestamp_millis() + 1000;
+    let export = json!({"info": {"id": "ses_a", "location": {"directory": wt.to_string_lossy()}},
+        "messages": [
+            {"id": "msg_1", "type": "user", "time": {"created": 1}, "text": "earlier"},
+            {"id": "msg_2", "type": "user", "time": {"created": now}, "text": "three"}]});
+    b.stub.on_export(&format!("cat <<'EOF'\n{export}\nEOF\n"));
+    let (_, v) = b.call("POST", "agents/worktrees/a/attach", None).await;
+    let conversation = &v["conversation"];
+    assert_eq!(conversation["running"], true, "{v}");
+    assert_eq!(conversation["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(conversation["messages"][0]["text"], "earlier");
+    let mut second = connect().await;
+    let first = second.next().await.unwrap().unwrap();
+    let first: serde_json::Value = serde_json::from_str(first.to_text().unwrap()).unwrap();
+    assert_eq!(first["running"], true, "{first}");
+    std::fs::write(b.stub.dir.join("finish-ses_a"), "").unwrap();
+    assert!(
+        frames(&mut second)
+            .await
+            .iter()
+            .any(|v| v["message"]["text"] == "working")
+    );
+    // Once it is over, history has it and a new connection does not repeat it.
+    assert!(
+        b.d.state
+            .agent_stream
+            .subscribe_opencode("ses_a")
+            .replay
+            .is_empty()
+    );
 }

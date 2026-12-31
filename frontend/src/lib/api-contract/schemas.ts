@@ -486,6 +486,8 @@ export const AgentsUiSendMessageResponseSchema = z.object({
   turnId: z.string(),
   running: z.literal(true),
   streaming: z.boolean(),
+  /** Something to know about this turn, such as that its reply may be shared. */
+  note: z.string().optional(),
 });
 
 export const AgentsUiInterruptResponseSchema = z.object({

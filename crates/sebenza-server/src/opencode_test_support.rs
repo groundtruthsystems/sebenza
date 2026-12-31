@@ -108,6 +108,28 @@ impl Bench {
         self.d.send(c).await
     }
 
+    /// A worktree whose terminal is open on `session`.
+    pub(crate) async fn opened(&self, branch: &str, session: &str) -> PathBuf {
+        let wt = self.p.worktree(branch, "opencode", "host", Some(session));
+        self.stub.add_session(session, &wt, CREATED_MS);
+        let path = format!("worktrees/{branch}/open");
+        let (code, v) = self.call("POST", &path, Some(serde_json::json!({}))).await;
+        assert_eq!(code, 200, "{v}");
+        assert_eq!(self.saved(&wt, "root").as_deref(), Some(session));
+        wt
+    }
+
+    pub(crate) async fn chat(&self, branch: &str, text: &str) -> (u16, serde_json::Value) {
+        let path = format!("agents/worktrees/{branch}/messages");
+        let body = serde_json::json!({"text": text});
+        self.call("POST", &path, Some(body)).await
+    }
+
+    pub(crate) async fn interrupt(&self, branch: &str) -> (u16, serde_json::Value) {
+        let path = format!("agents/worktrees/{branch}/interrupt");
+        self.call("POST", &path, None).await
+    }
+
     /// The `--session` ids of the OpenCode terminals started so far, once there are `n`.
     pub(crate) async fn launched(&self, n: usize) -> Vec<String> {
         let sessions = || -> Vec<String> {

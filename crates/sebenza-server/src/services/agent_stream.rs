@@ -1,3 +1,5 @@
+pub mod opencode;
+
 use crate::adapters::claude_cli::parse_claude_stream_line;
 use crate::util::id::random_uuid;
 use indexmap::IndexMap;
@@ -43,9 +45,8 @@ impl StreamProvider {
             // `stream-json` wire format, verified against grok 1.0.5 down to the
             // snake_case `session_id` field, so it shares Claude's line parser.
             BuiltinAgentId::Grok => Some(StreamProvider::Grok),
-            // opencode has no streaming provider yet: in-app chat depends on the
-            // generated plugin and the export-based history adapter, later in this phase.
-            // Its capabilities declare in_app_chat: false, so nothing offers chat for it.
+            // Its turns belong to OpenCode's service, not to the child process, so they
+            // start through `AgentStreamManager::start_opencode`.
             BuiltinAgentId::Opencode => None,
         }
     }
@@ -90,6 +91,7 @@ pub enum StreamEvent {
 
 struct RunState {
     turn_id: String,
+    started_ms: i64,
     completed: AtomicBool,
     tx: broadcast::Sender<StreamEvent>,
     live: Mutex<IndexMap<String, DraftMessage>>,
@@ -255,6 +257,8 @@ pub struct Subscription {
 #[derive(Default)]
 pub struct AgentStreamManager {
     runs: Mutex<HashMap<String, Arc<RunState>>>,
+    /// One channel per OpenCode session, shared by all its turns.
+    opencode: Mutex<HashMap<String, broadcast::Sender<StreamEvent>>>,
 }
 
 impl AgentStreamManager {
@@ -288,15 +292,19 @@ impl AgentStreamManager {
         }))
     }
 
-    fn start(
+    /// Register a turn and show its user message, before the process starts. `Err` when
+    /// this conversation already has one open.
+    fn begin(
         &self,
-        input: StartRunInput,
-    ) -> Result<(String, tokio::sync::oneshot::Receiver<RunOutcome>), String> {
-        let prefix = input.provider.id_prefix();
+        prefix: &str,
+        conversation_id: &str,
+        prompt: &str,
+        tx: broadcast::Sender<StreamEvent>,
+    ) -> Result<Arc<RunState>, String> {
         let turn_id = format!("{prefix}-turn:{}", random_uuid());
-        let (tx, _rx) = broadcast::channel::<StreamEvent>(1024);
         let run = Arc::new(RunState {
             turn_id: turn_id.clone(),
+            started_ms: chrono::Utc::now().timestamp_millis(),
             completed: AtomicBool::new(false),
             tx,
             live: Mutex::new(IndexMap::new()),
@@ -311,22 +319,19 @@ impl AgentStreamManager {
             // both see the conversation idle (TA-R2).
             let mut runs = self.runs.lock().unwrap();
             if runs
-                .get(&input.conversation_id)
+                .get(conversation_id)
                 .is_some_and(|r| !r.completed.load(Ordering::Relaxed))
             {
                 return Err("The agent is already responding in this conversation".to_string());
             }
-            runs.insert(input.conversation_id.clone(), run.clone());
+            runs.insert(conversation_id.to_string(), run.clone());
         }
-        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
-
-        // Optimistic user message + running status, before the process starts.
         let user_msg = DraftMessage {
             id: format!("{prefix}-user:{turn_id}"),
             turn_id: turn_id.clone(),
             role: "user".to_string(),
             kind: "text".to_string(),
-            text: input.prompt.clone(),
+            text: prompt.to_string(),
             status: "completed".to_string(),
             created_at: None,
             tool_name: None,
@@ -334,6 +339,22 @@ impl AgentStreamManager {
         };
         emit_status(&run, true);
         emit_upsert(&run, user_msg.clone(), user_msg.id.clone());
+        Ok(run)
+    }
+
+    fn start(
+        &self,
+        input: StartRunInput,
+    ) -> Result<(String, tokio::sync::oneshot::Receiver<RunOutcome>), String> {
+        let (tx, _rx) = broadcast::channel::<StreamEvent>(1024);
+        let run = self.begin(
+            input.provider.id_prefix(),
+            &input.conversation_id,
+            &input.prompt,
+            tx,
+        )?;
+        let turn_id = run.turn_id.clone();
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
 
         // The completed run stays in the map (marked completed) so a subscriber
         // that connects mid/just-after the turn can replay it; the next turn for

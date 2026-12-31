@@ -1,6 +1,7 @@
 //! A stand-in for OpenCode 2.7: its loopback service, and a CLI that records how it was
 //! called. Shapes follow the recorded fixtures and the service's own API description.
 
+use crate::services::agent_stream::opencode::TurnLimits;
 use crate::services::opencode_service::{OpencodeClient, OpencodeOptions};
 use axum::body::{Body, Bytes};
 use axum::extract::State;
@@ -38,10 +39,13 @@ struct Shared {
     inner: Arc<Mutex<Inner>>,
     /// `None` closes every open event stream.
     events: tokio::sync::broadcast::Sender<Option<Bytes>>,
+    dir: PathBuf,
 }
 
 pub(crate) struct Stub {
     pub(crate) dir: PathBuf,
+    /// Limits for one chat turn; change them before the client is made.
+    pub(crate) limits: TurnLimits,
     shared: Shared,
     listener: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
@@ -76,12 +80,14 @@ impl Stub {
         std::fs::write(dir.join("opencode"), script).unwrap();
         chmod(&dir.join("opencode"), 0o755);
         Stub {
-            dir,
+            limits: Default::default(),
             shared: Shared {
+                dir: dir.clone(),
                 inner: Default::default(),
                 events: tokio::sync::broadcast::channel(256).0,
             },
             listener: Mutex::new(None),
+            dir,
         }
     }
 
@@ -158,6 +164,7 @@ impl Stub {
             retry_min: Duration::from_millis(20),
             retry_max: Duration::from_millis(200),
             poll: Duration::from_millis(20),
+            turn: self.limits.clone(),
             ..OpencodeOptions::default()
         }
     }
@@ -470,6 +477,8 @@ async fn handle(
             let was = inner.active.remove(&id).is_some();
             drop(inner);
             if was {
+                // `run` scripts wait for this to end as an interrupted turn does.
+                std::fs::write(shared.dir.join(format!("interrupted-{id}")), "").unwrap();
                 let event =
                     json!({"type": "session.execution.interrupted", "data": {"sessionID": id}});
                 let _ = shared
