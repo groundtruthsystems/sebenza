@@ -5,23 +5,24 @@
     {
       "id": "phase-1",
       "name": "Fixtures, versions and init",
-      "status": "backlog",
+      "status": "doing",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-1-task-1",
           "name": "Scan, hand-review and commit the gate V0 fixtures",
           "description": "Search every fixture for secrets, account details and home paths, read each one, then commit them.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/adapters/testdata/v0/"
-          ]
+          ],
+          "commit_sha": "3c5bd20"
         },
         {
           "id": "phase-1-task-2",
           "name": "Write tests for version parsing and tool detection",
           "description": "Cover readable, unreadable and missing versions, the 2.7.0 minimum, and agy found on PATH, only in ~/.local/bin, or absent.",
-          "status": "backlog",
+          "status": "doing",
           "files": [
             "crates/common/src/util/cli_version.rs",
             "crates/common/src/util/mod.rs",
