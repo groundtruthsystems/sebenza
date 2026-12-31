@@ -120,3 +120,13 @@ Linux, server on 5112, throwaway repository, code commit `d103772`. 9 calls: 6 r
 - Coverage of the Rust lines this branch adds: 94.2% (target 80%).
 - One unrelated frontend test (`umlLibrary` TS-24) failed once while every suite ran at once. It passed in the
   next full run and three times alone.
+
+## Independent code review
+
+- Round 1 (Codex, `01MB6N05VG5EPX4HKNX4FYAACD`): changes asked, 6 findings, all accepted and fixed in `6ea8765`:
+  interrupt gated on its own capability; the checked `opencode` is the one launched; an unreadable answer is
+  an error, never "no session" or "idle"; live chat confirms the session belongs to the worktree; the
+  version check gets a bare environment; TS-32 no longer assumes who owns process 1.
+- This changes OpenCode's launch, status, chat and interrupt code after `d103772`. Checked again on 5112 with the
+  real service and no model calls: launch, idle status, history, refused interrupt, no saved session. Steps
+  3, 4, 5 and 10 (a chat reply and stopping a running turn) are covered by the automated tests only since then.
