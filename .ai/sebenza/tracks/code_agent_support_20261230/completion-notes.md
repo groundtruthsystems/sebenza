@@ -66,7 +66,8 @@
 ## Results of TS-37 and TS-35 (run by the agent, 2026-12-31, awaiting the operator's confirmation)
 
 The operator allowed the agent to run these with at most 10 short model calls. Real OpenCode 2.7.0, Grok,
-Linux, server on 5112, throwaway repository. About 9 calls, estimated from the prompts, not measured.
+Linux, server on 5112, throwaway repository, code commit `d103772`. 9 calls: 6 replies counted with
+`opencode session export`, plus 1 naming call and 2 session titles (assumed one call each).
 
 | Step | Result |
 |---|---|
@@ -75,11 +76,15 @@ Linux, server on 5112, throwaway repository. About 9 calls, estimated from the p
 | 3 Chat | Pass: one reply, back to idle |
 | 4 Interrupt a chat turn | Pass: stopped at 751 of 3000; terminal says interrupted |
 | 5 Interrupt a terminal turn | Pass: named as started outside chat; the `sleep` process ended |
-| 6 Fork | Pass: "Fork 1" in the UI and "Fork 2" with the CLI; Fork 1 shows the earlier messages |
+| 6 Fork | Pass: "Fork 1" in the UI and "Fork 2" with the CLI; both show the earlier messages |
 | 7 `/new` in the terminal | Pass: chat stays on the saved session |
 | 8 Auto-naming (TS-35) | Pass: `explain-hash-map-one-sentence`; the task ran |
+| 9 Fork with no saved session | Pass: clear error in UI and CLI, no new tab (the id was removed from the test worktree's file by hand) |
 
 - Changed from the written steps: step 8 used a prompt without tools, to stay within the calls.
 - The service password is in no file under the test folder, including the server log.
-- Not tried: Fork 2's messages were not looked at; an interrupt while a second OpenCode worktree runs;
-  service death; macOS; other providers.
+- Left, because it needs more than the one remaining call: an interrupt while a second OpenCode worktree
+  runs (at least 2 calls), and trying the operator's short check with its 2 prompts. Its steps were tried
+  up to sending.
+- Not tried: service death; macOS; other providers.
+- The `sebenza-cli oneshot` output fix is not in this track's plan; proposed for the follow-on track.
