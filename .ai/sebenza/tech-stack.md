@@ -89,9 +89,9 @@ these versions. An upgrade moves all four together. It adds 68 crates to the loc
 | Agent | Minimum verified | Notes |
 |---|---|---|
 | `claude` | — | Session logs under `~/.claude/projects/<encoded-cwd>/` |
-| `grok` | **1.0.5** | xAI "Grok Build" (`curl -fsSL https://x.ai/cli/install.sh \| bash`). Installs to `~/.grok/bin`, which is **not** on a default `PATH`. History from `~/.grok/sessions/<url-encoded-cwd>/<id>/updates.jsonl`. Needs `GROK_CLAUDE_HOOKS_ENABLED=0` and folder trust — see below |
+| `grok` | **1.0.5**; **1.0.122** for the read-only sandbox reviewers use | xAI "Grok Build" (`curl -fsSL https://x.ai/cli/install.sh \| bash`). Installs to `~/.grok/bin`, which is **not** on a default `PATH`. History from `~/.grok/sessions/<url-encoded-cwd>/<id>/updates.jsonl`. Needs `GROK_CLAUDE_HOOKS_ENABLED=0` and folder trust — see below |
 | `codex` | — | Needs `--enable hooks`; assigns its own session id |
-| `opencode` | **1.18.7**; 2.7.0 breaks this integration, see "Gate V0" | Installs to `~/.opencode/bin`, which is **not** on a default `PATH`. History is read via `opencode export <id>` (never `--sanitize`, which redacts the transcript). Session store is SQLite; Sebenza never reads it directly |
+| `opencode` | **2.7.0**; older versions are refused | Installs to `~/.opencode/bin`, which is **not** on a default `PATH`. Status, history, chat, interrupt and fork go through OpenCode's local service (see "Gate V0"); history is `opencode session export <id>`. Session store is SQLite; Sebenza never reads it directly |
 
 **Inbox system agent (dated 2026-10-01).** The per-item inbox system agent reuses the
 installed `claude` CLI headlessly — `claude -p --output-format stream-json`, resumed per item
@@ -202,7 +202,8 @@ by testing rather than reading:
 
 ### Verified opencode integration constraints
 
-Established by direct observation during the opencode track (1.18.7/1.18.9). Each one
+Established by direct observation on 1.18.7/1.18.9, which Sebenza no longer supports; "Gate V0"
+below is the current record for 2.7.0 and wins where they differ. Each one
 contradicted a reasonable assumption, so they are recorded here rather than left to be
 rediscovered:
 

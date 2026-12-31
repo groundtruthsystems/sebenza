@@ -1,6 +1,25 @@
 # TODO
 
-## opencode permission gating — revisit if `permission.ask` starts firing
+## Release blocker: T-010, project routes do not check who is calling
+
+**No release may include OpenCode chat and fork (`code_agent_support_20261230`) until this is fixed.**
+The operator accepted the risk for building it only. See T-010 in `.ai/sebenza/SECURITY.md`. The fix
+covers every project route at once: a `Host` and `Origin` check in the shared routing layer, and a token.
+Do not make agy selectable in a release before it either.
+
+## Built-in agents: follow-on work
+
+- OpenCode as reviewer and in the solution roles, once proven read-only through its own permission
+  settings, supplied by Sebenza for that run.
+- agy as a terminal-only work agent with a once-per-project confirmation enforced by the server.
+  Headless agy stays banned: it runs commands without approval. agy as a reviewer needs something
+  outside agy that prevents writing, and proof of it.
+- `sebenza-cli oneshot` does not print OpenCode's replies.
+- A dashboard setting for web chat on wide screens; today it needs the browser console.
+- Not tested: macOS, other OpenCode providers, the service dying during a turn, and running under systemd.
+
+
+## opencode permission gating (written for 1.18.9) — revisit if `permission.ask` starts firing
 
 Sebenza can currently **observe** opencode permission prompts but not answer them. Verified
 2026-07-28 against opencode **1.18.9** by driving an interactive TUI in tmux with a probe
@@ -160,25 +179,6 @@ that does nothing.
   rather than only allow/deny it?
 - Which tool names should be gated by default? The matcher tests grok's real names
   (`run_terminal_command`, `search_replace`, …) though it also accepts Claude's aliases.
-
-## opencode — `fork: true` is advertised but refused (bug, found while adding grok)
-
-`builtin_capabilities` gives opencode `fork: true` and `pinnable_session_id: true`, but
-`discoverable_agent_kind` returns `None` for it, and `prepare_fork_slot` refuses to fork
-whenever that is `None`. So both capabilities are dead: the UI offers Fork for an opencode
-worktree and the request 409s.
-
-grok avoided this by returning `Some(DiscoverableAgentKind::Grok)` — honest, since its
-sessions are plain directories under `<grok-home>/sessions`. opencode cannot do the same,
-because its store is SQLite behind an internal schema and `session list` has no directory
-column, which is why it was excluded in the first place.
-
-The fix is to stop conflating the two concerns: gate `prepare_fork_slot` on
-`capabilities.fork` and keep `discoverable_agent_kind` for discovery only, then give the
-fork path an opencode branch that uses `--session <id> --fork` with the reported session id
-rather than a discovered one. That is a behaviour change for opencode, so it was left out of
-the grok track. `forkable_builtin_labels` currently derives the refusal message from the
-gate, so the message is at least honest about it today.
 
 ## Sebenza registry — write operations (not started)
 `/registry` reads `~/.ai/sebenza/registry.json` only; the plugin owns writes.
