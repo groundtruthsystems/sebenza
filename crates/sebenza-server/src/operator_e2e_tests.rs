@@ -64,6 +64,14 @@ impl Daemon {
 
     /// A daemon whose chat gate uses `chat` (tests point `binary` at a stub).
     pub(crate) async fn start_with_chat(chat: common::domain::config::ChatConfig) -> Daemon {
+        Self::start_with(chat, None).await
+    }
+
+    /// A daemon whose projects use `opencode` as OpenCode's shared service.
+    pub(crate) async fn start_with(
+        chat: common::domain::config::ChatConfig,
+        opencode: Option<Arc<crate::services::opencode_service::OpencodeClient>>,
+    ) -> Daemon {
         crate::adapters::control_token::pin_control_token(TOKEN);
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
         let base = std::env::temp_dir().join(format!("sebenza-op-e2e-{}-{n}", std::process::id()));
@@ -99,10 +107,16 @@ impl Daemon {
             common::adapters::diagram_space_store::DiagramStore::with_dir(base.join("diagrams")),
         ));
         let state = AppState {
-            manager: Arc::new(crate::services::project_manager::ProjectManager::new(
-                ProjectsRegistry::with_file(base.join("server-projects.json")),
-                "http://127.0.0.1:5111".into(),
-            )),
+            manager: Arc::new({
+                let manager = crate::services::project_manager::ProjectManager::new(
+                    ProjectsRegistry::with_file(base.join("server-projects.json")),
+                    "http://127.0.0.1:5111".into(),
+                );
+                match opencode {
+                    Some(client) => manager.with_opencode(client),
+                    None => manager,
+                }
+            }),
             terminal: Arc::new(crate::adapters::terminal::TerminalManager::new(0)),
             agent_stream,
             project_inits: Arc::new(

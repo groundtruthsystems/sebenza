@@ -89,6 +89,8 @@ impl ConversionRunner for ServerConversionRunner {
             source: None,
             oneshot: None,
         };
+        let _guard = crate::server::BusyGuard::acquire(&app, &target.branch)
+            .map_err(|e| e.message)?;
         app.lifecycle()
             .create_worktrees(&input)
             .map_err(|e| e.message)?;

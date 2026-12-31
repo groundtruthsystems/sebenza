@@ -168,9 +168,8 @@ pub fn capabilities_for(id: BuiltinAgentId) -> AgentCapabilities {
             resume: true,
             // `--fork` plus session.parent_id lineage.
             fork: true,
-            // No pin flag, but `session.created` (plugin event) and `run --format json`
-            // both surface the id at creation, so no polling is needed either.
-            pinnable_session_id: true,
+            // Its id comes from the service, which creates the session before the launch.
+            pinnable_session_id: false,
             // `permission.ask` has a mutable status in the plugin types, but
             // phase-0-task-2 could not observe it firing. Stays false until the
             // phase-3 spike proves it drivable.
@@ -571,9 +570,8 @@ mod tests {
             "`--fork` plus session.parent_id lineage"
         );
         assert!(
-            oc.capabilities.pinnable_session_id,
-            "no pin flag, but session.created and `run --format json` both surface the id \
-             at creation, so no polling is needed"
+            !oc.capabilities.pinnable_session_id,
+            "its id comes from the service, which creates the session before the launch"
         );
         // These three are enabled by later tasks in this phase. They must stay false until
         // the code behind them exists, or the UI advertises features that do not work.

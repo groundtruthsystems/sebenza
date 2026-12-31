@@ -5,8 +5,10 @@ use crate::config::{load_config, project_root};
 use crate::domain::config::ProjectConfig;
 use crate::domain::policies::derive_project_prefix;
 use crate::services::lifecycle_service::LifecycleService;
+use crate::services::opencode_service::OpencodeClient;
 use crate::services::project_runtime::ProjectRuntime;
 use crate::services::reconciliation::ReconciliationService;
+use common::services::opencode_service::{NoOpencodeService, OpencodeService};
 use indexmap::IndexMap;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +35,8 @@ pub struct ProjectApp {
     /// Dashboard notifications recorded from runtime events.
     pub notifications: NotificationStore,
     control_base_url: String,
+    /// OpenCode's shared service; `None` only where a server was built without one.
+    pub opencode: Option<Arc<OpencodeClient>>,
 }
 
 /// In-memory ring of dashboard notifications (max 50), per project.
@@ -156,7 +160,15 @@ impl ProjectApp {
             self.reconciliation.clone(),
             self.runtime.clone(),
             self.control_base_url.clone(),
+            self.opencode_service(),
         )
+    }
+
+    pub fn opencode_service(&self) -> Arc<dyn OpencodeService> {
+        match &self.opencode {
+            Some(client) => client.clone(),
+            None => Arc::new(NoOpencodeService),
+        }
     }
 
     /// Record a per-project API request (for the PR monitor's activity gate).
@@ -195,6 +207,7 @@ fn create_project_app(
     root: String,
     control_base_url: String,
     added_at: u64,
+    opencode: Option<Arc<OpencodeClient>>,
 ) -> Arc<ProjectApp> {
     let config = load_config(&root);
     let git = GitGateway::new();
@@ -220,6 +233,7 @@ fn create_project_app(
         last_pull: Mutex::new(None),
         notifications: NotificationStore::default(),
         control_base_url,
+        opencode,
     })
 }
 
@@ -231,6 +245,7 @@ pub struct ProjectManager {
     control_base_url: String,
     /// Monotonic counter standing in for `Date.now()` on `added_at` (env has no clock).
     added_seq: std::sync::atomic::AtomicU64,
+    opencode: Option<Arc<OpencodeClient>>,
 }
 
 impl ProjectManager {
@@ -240,7 +255,14 @@ impl ProjectManager {
             registry,
             control_base_url,
             added_seq: std::sync::atomic::AtomicU64::new(1),
+            opencode: None,
         }
+    }
+
+    /// Give every project OpenCode's shared service. Call before adding projects.
+    pub fn with_opencode(mut self, client: Arc<OpencodeClient>) -> Self {
+        self.opencode = Some(client);
+        self
     }
 
     pub fn get(&self, prefix: &str) -> Option<Arc<ProjectApp>> {
@@ -308,6 +330,7 @@ impl ProjectManager {
             root,
             self.control_base_url.clone(),
             added_at,
+            self.opencode.clone(),
         );
         projects.insert(prefix, app.clone());
         drop(projects);

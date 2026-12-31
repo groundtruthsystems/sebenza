@@ -142,7 +142,11 @@ async fn serve(port_opt: Option<u16>, host_opt: Option<String>) -> anyhow::Resul
 
     let control_base_url = format!("http://127.0.0.1:{port}");
     let registry = ProjectsRegistry::new();
-    let manager = Arc::new(ProjectManager::new(registry, control_base_url));
+    let manager = Arc::new(
+        ProjectManager::new(registry, control_base_url).with_opencode(Arc::new(
+            services::opencode_service::OpencodeClient::new(Default::default()),
+        )),
+    );
     // Load persisted projects, then serve the launch cwd for this session only.
     manager.load_persisted();
     let launch = manager.add_ephemeral(&project_dir);

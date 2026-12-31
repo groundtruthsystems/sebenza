@@ -320,13 +320,13 @@ impl IntoResponse for ApiError {
 
 /// Guard that marks one or more branches busy for the lifetime of a mutating
 /// request and clears them on drop. Returns 409 if any is already busy.
-struct BusyGuard {
+pub(crate) struct BusyGuard {
     busy: Arc<Mutex<HashSet<String>>>,
     branches: Vec<String>,
 }
 
 impl BusyGuard {
-    fn acquire(app: &ProjectApp, branch: &str) -> Result<BusyGuard, ApiError> {
+    pub(crate) fn acquire(app: &ProjectApp, branch: &str) -> Result<BusyGuard, ApiError> {
         Self::acquire_many(app, &[branch])
     }
 
@@ -1422,6 +1422,10 @@ async fn refresh_agent_terminal(
                 message: format!("Worktree not found: {branch}"),
                 status: 404,
             })?;
+        // OpenCode's root tab has a saved session, which the lifecycle resolves itself.
+        if worktree.agent_name.as_deref() == Some("opencode") {
+            return app.lifecycle().refresh_agent_terminal(&branch, None);
+        }
         let conversation_id = common::services::conversation_router::resolve_conversation_id(
             &worktree,
         )
@@ -1439,7 +1443,7 @@ async fn refresh_agent_terminal(
             });
         }
         app.lifecycle()
-            .refresh_agent_terminal(&branch, &conversation_id)
+            .refresh_agent_terminal(&branch, Some(&conversation_id))
     })
     .await?;
     Ok(Json(serde_json::json!({ "ok": true })))

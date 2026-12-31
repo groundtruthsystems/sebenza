@@ -36,7 +36,7 @@ use crate::domain::policies::{
 };
 use crate::domain::solution::AgentProfile;
 use crate::services::agent_registry::{
-    AgentDefinition, AgentImplementation, BuiltinAgentId, get_agent_definition,
+    AgentDefinition, AgentImplementation, BuiltinAgentId, get_agent_definition, is_opencode,
 };
 use crate::services::agent_service::{
     AgentInvocation, AgentLaunchMode, build_agent_pane_command, build_managed_shell_command,
@@ -44,6 +44,9 @@ use crate::services::agent_service::{
 use crate::services::archive_service::set_archived_worktree_state;
 use crate::services::auto_name_service::generate_branch_name;
 use crate::services::config_view::get_default_profile_name;
+use crate::services::opencode_service::{
+    OpencodeError, OpencodeService, OpencodeSession, new_session_id, usable_session,
+};
 use crate::services::project_runtime::ProjectRuntime;
 use crate::services::reconciliation::{ReconciliationService, make_main_worktree_id};
 use crate::services::sandbox::{self, SandboxLaunchSpec};
@@ -139,6 +142,12 @@ impl LifecycleError {
             message: message.into(),
             status,
         }
+    }
+}
+
+impl From<OpencodeError> for LifecycleError {
+    fn from(e: OpencodeError) -> Self {
+        LifecycleError::new(e.message(), e.status())
     }
 }
 
@@ -339,6 +348,37 @@ fn discoverable_agent_kind(agent: &AgentDefinition) -> Option<DiscoverableAgentK
     }
 }
 
+/// Whether this launch uses OpenCode's shared service. A container has its own OpenCode,
+/// out of Sebenza's reach, so there it is terminal only.
+fn uses_opencode_service(agent: &AgentDefinition, profile: &ResolvedProfile) -> bool {
+    is_opencode(agent) && !is_sandboxed(profile.profile.runtime)
+}
+
+/// The session a reopened root tab without a usable one continues: the most recently used
+/// one of its directory. Skips subagents, sessions other tabs hold, and sessions from
+/// before the worktree, which belong to an earlier worktree at the same path.
+fn adoptable_session(
+    sessions: Vec<OpencodeSession>,
+    taken: &[String],
+    worktree_created_at: &str,
+) -> Option<OpencodeSession> {
+    let created_ms = chrono::DateTime::parse_from_rfc3339(worktree_created_at)
+        .ok()?
+        .timestamp_millis();
+    sessions
+        .into_iter()
+        .filter(|s| s.parent_id.is_none() && s.created_ms >= created_ms && !taken.contains(&s.id))
+        .max_by_key(|s| s.updated_ms)
+}
+
+/// Shown in a pane whose agent could not be started.
+fn pane_message_command(message: &str) -> String {
+    format!(
+        "printf '%s\\n' '{}'",
+        format!("Sebenza: {message}").replace('\'', "'\\''")
+    )
+}
+
 /// Cheap-to-clone bundle of the dependencies the lifecycle ops need.
 pub struct LifecycleService {
     project_root: String,
@@ -348,6 +388,7 @@ pub struct LifecycleService {
     reconciliation: Arc<ReconciliationService>,
     runtime: Arc<Mutex<ProjectRuntime>>,
     control_base_url: String,
+    opencode: Arc<dyn OpencodeService>,
 }
 
 impl LifecycleService {
@@ -360,6 +401,7 @@ impl LifecycleService {
         reconciliation: Arc<ReconciliationService>,
         runtime: Arc<Mutex<ProjectRuntime>>,
         control_base_url: String,
+        opencode: Arc<dyn OpencodeService>,
     ) -> Self {
         LifecycleService {
             project_root,
@@ -369,7 +411,145 @@ impl LifecycleService {
             reconciliation,
             runtime,
             control_base_url,
+            opencode,
         }
+    }
+
+    /// Check the installed OpenCode and reach its service, starting it if need be.
+    fn opencode_ready(&self) -> Result<(), LifecycleError> {
+        self.opencode.check_cli()?;
+        Ok(self.opencode.ensure_running()?)
+    }
+
+    /// A new session in this worktree. Returns its id once the service confirms it.
+    fn new_opencode_session(
+        &self,
+        worktree_path: &str,
+        model: Option<&str>,
+    ) -> Result<String, LifecycleError> {
+        let session = self
+            .opencode
+            .create(&new_session_id(), worktree_path, model)?;
+        Ok(session.id)
+    }
+
+    /// Give the root tab a session and save it before anything is launched on it. On a
+    /// failure nothing is changed. The caller holds the worktree's busy guard, so two
+    /// requests cannot each create one.
+    fn resolve_opencode_root(
+        &self,
+        git_dir: &str,
+        worktree_path: &str,
+        adopt: bool,
+    ) -> Result<String, LifecycleError> {
+        let meta = self.read_meta_or_throw(git_dir)?;
+        let root = root_tab(&meta)
+            .ok_or_else(|| LifecycleError::new("The worktree has no root tab", 409))?;
+        self.opencode_ready()?;
+        let service = self.opencode.as_ref();
+        if let Some(usable) = usable_session(service, root.session_id.as_deref(), worktree_path)? {
+            return Ok(usable.id);
+        }
+        let adopted = if adopt {
+            let taken: Vec<String> = list_tabs(&meta)
+                .into_iter()
+                .filter(|t| t.tab_id != root.tab_id)
+                .filter_map(|t| t.session_id)
+                .collect();
+            adoptable_session(
+                service.sessions_in(worktree_path)?,
+                &taken,
+                &meta.created_at,
+            )
+        } else {
+            None
+        };
+        let id = match adopted {
+            Some(session) => session.id,
+            None => self.new_opencode_session(worktree_path, meta.agent_model.as_deref())?,
+        };
+        let next = update_tab(
+            meta,
+            &root.tab_id,
+            TabPatch {
+                session_id: Some(Some(id.clone())),
+                pane_id: None,
+            },
+        );
+        op(write_worktree_meta(git_dir, &next))?;
+        Ok(id)
+    }
+
+    /// Give every parked OpenCode tab about to be rebuilt a usable session, and save them
+    /// before any is launched. A tab that cannot have one keeps the id it had and is
+    /// returned with the reason, by tab id.
+    fn resolve_opencode_tabs(
+        &self,
+        meta: WorktreeMeta,
+        git_dir: &str,
+        worktree_path: &str,
+    ) -> Result<(WorktreeMeta, HashMap<String, String>), LifecycleError> {
+        let runs_opencode =
+            |id: &str| get_agent_definition(&self.config, id).is_some_and(|a| is_opencode(&a));
+        // (tab, model for a new session)
+        let mut wanted: Vec<(WorktreeTab, Option<String>)> = Vec::new();
+        if let Some(reviewer) = meta.reviewer.as_ref()
+            && runs_opencode(&reviewer.agent)
+            && let Some(agent) = get_agent_definition(&self.config, &reviewer.agent)
+        {
+            let tab = reviewer_tab(&meta)
+                .filter(|t| t.agent.as_deref() == Some(&reviewer.agent))
+                .unwrap_or_else(|| {
+                    let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+                    build_reviewer_tab(&agent.id, &agent.label, None, None, now)
+                });
+            wanted.push((tab, reviewer.model.clone()));
+        }
+        for tab in list_tabs(&meta) {
+            let restored = match tab.kind {
+                WorktreeTabKind::Agent => true,
+                WorktreeTabKind::Fork => tab.session_id.is_some(),
+                _ => false,
+            };
+            if restored && runs_opencode(tab_agent_id(&tab, &meta)) {
+                let model = (tab.kind == WorktreeTabKind::Fork)
+                    .then(|| meta.agent_model.clone())
+                    .flatten();
+                wanted.push((tab, model));
+            }
+        }
+        let mut failed = HashMap::new();
+        if wanted.is_empty() {
+            return Ok((meta, failed));
+        }
+        if let Err(e) = self.opencode_ready() {
+            for (tab, _) in wanted {
+                failed.insert(tab.tab_id, e.message.clone());
+            }
+            return Ok((meta, failed));
+        }
+        let mut next = meta.clone();
+        for (mut tab, model) in wanted {
+            let saved = tab.session_id.as_deref();
+            let id = usable_session(self.opencode.as_ref(), saved, worktree_path)
+                .map_err(LifecycleError::from)
+                .and_then(|usable| match usable {
+                    Some(session) => Ok(session.id),
+                    None => self.new_opencode_session(worktree_path, model.as_deref()),
+                });
+            match id {
+                Ok(id) if tab.session_id.as_ref() == Some(&id) => {}
+                Ok(id) => {
+                    tab.session_id = Some(id);
+                    next = upsert_tab_quietly(next, tab);
+                }
+                Err(e) => {
+                    failed.insert(tab.tab_id, e.message);
+                }
+            }
+        }
+        op(write_worktree_meta(git_dir, &next))?;
+        Ok((next, failed))
     }
 
     fn refuse_invalid_runtime(&self, profile: &ProfileConfig) -> Result<(), LifecycleError> {
@@ -477,6 +657,11 @@ impl LifecycleService {
         ))?;
         warn_on_untrusted_agent_plugins(&resolved.git_dir, &resolved.entry.path);
         warn_if_grok_project_untrusted(&agent, &resolved.git_dir, &resolved.entry.path);
+        let opencode_session = if uses_opencode_service(&agent, &profile) {
+            Some(self.resolve_opencode_root(&resolved.git_dir, &resolved.entry.path, true)?)
+        } else {
+            None
+        };
         // NOTE: codex resume-conversation-id on open is still deferred.
         self.materialize_runtime_session(
             branch,
@@ -488,7 +673,7 @@ impl LifecycleService {
             None,
             prompt,
             None,
-            None,
+            opencode_session.as_deref(),
         )?;
         self.restore_worktree_tabs(
             branch,
@@ -499,6 +684,8 @@ impl LifecycleService {
         )?;
 
         if meta.agent_terminal_stale == Some(true) {
+            // Read again: restoring the tabs saved their panes and sessions.
+            let mut meta = read_worktree_meta(&resolved.git_dir).unwrap_or(meta);
             meta.agent_terminal_stale = Some(false);
             op(write_worktree_meta(&resolved.git_dir, &meta))?;
         }
@@ -822,6 +1009,9 @@ impl LifecycleService {
             mode == CreateMode::New || availability.delete_branch_on_rollback;
 
         self.refuse_invalid_runtime(&profile.profile)?;
+        if uses_opencode_service(&agent, &profile) {
+            self.opencode_ready()?;
+        }
 
         // git worktree add + meta + env (session is built separately below).
         if let Some(parent) = Path::new(&worktree_path).parent() {
@@ -889,6 +1079,12 @@ impl LifecycleService {
             ))?;
             warn_on_untrusted_agent_plugins(&initialized.paths.git_dir, &worktree_path);
             warn_if_grok_project_untrusted(&agent, &initialized.paths.git_dir, &worktree_path);
+            // Never adopts: a session found here belongs to an earlier worktree at this path.
+            let opencode_session = if uses_opencode_service(&agent, &profile) {
+                Some(self.resolve_opencode_root(&git_dir, &worktree_path, false)?)
+            } else {
+                None
+            };
             self.materialize_runtime_session(
                 branch,
                 &profile,
@@ -899,7 +1095,7 @@ impl LifecycleService {
                 input.prompt.as_deref(),
                 None,
                 Some(source),
-                None,
+                opencode_session.as_deref(),
             )?;
             // The fixed Reviewer and Terminal tabs, parked beside the work agent.
             // Not fatal: the worktree and its work agent are up, and every open
@@ -1104,12 +1300,12 @@ impl LifecycleService {
     }
 
     /// Relaunch a worktree's agent pane resuming an existing conversation
-    /// (`resume_conversation_id` from the latest on-disk session). Built-in
-    /// claude/codex only.
+    /// (`resume_conversation_id` from the latest on-disk session). Built-in agents
+    /// only. OpenCode resumes its root tab's saved session instead of the given one.
     pub fn refresh_agent_terminal(
         &self,
         branch: &str,
-        resume_conversation_id: &str,
+        resume_conversation_id: Option<&str>,
     ) -> Result<(), LifecycleError> {
         // No agent pane exists on the main checkout to rebuild.
         self.refuse_for_main_repo(branch, "refresh the agent terminal for")?;
@@ -1133,6 +1329,11 @@ impl LifecycleService {
             &meta,
             &resolved.entry.path,
         )?;
+        let opencode_session = if uses_opencode_service(&agent, &profile) {
+            Some(self.resolve_opencode_root(&resolved.git_dir, &resolved.entry.path, true)?)
+        } else {
+            None
+        };
 
         self.materialize_runtime_session(
             branch,
@@ -1144,7 +1345,7 @@ impl LifecycleService {
             None,
             None,
             None,
-            Some(resume_conversation_id),
+            opencode_session.as_deref().or(resume_conversation_id),
         )?;
         // Rebuilding the agent pane recreated the worktree window, so any parked
         // fork panes (and root.paneId in meta) are now stale — rebuild them.
@@ -1166,12 +1367,15 @@ impl LifecycleService {
     /// tab's pane id, persist, and swap the new pane into the visible slot.
     ///
     /// `build_tab` runs *after* the command is typed so callers can capture a
-    /// freshly-created agent session id inside it.
+    /// freshly-created agent session id inside it. With `save_first` the tab is saved
+    /// before the command is typed, for a session id that is already known; a failure
+    /// then leaves no tab.
     fn attach_tab_pane(
         &self,
         slot: &TabSlot,
         base_meta: WorktreeMeta,
         command: Option<&str>,
+        save_first: bool,
         build_tab: impl FnOnce(&str) -> WorktreeTab,
     ) -> Result<WorktreeTab, LifecycleError> {
         let visible_slot = slot.visible_slot();
@@ -1188,11 +1392,12 @@ impl LifecycleService {
                 &build_managed_shell_command(slot.runtime_env_path()),
             )
             .map_err(|e| LifecycleError::new(e, 422))?;
-        if let Some(command) = command {
+        if let Some(command) = command.filter(|_| !save_first) {
             op(self.tmux.run_command(&pane_id, command))?;
         }
 
         let tab = build_tab(&pane_id);
+        let previous_meta = base_meta.clone();
         let mut next_meta = append_tab(base_meta, tab.clone()); // makes the new tab active
         next_meta = update_tab(
             next_meta,
@@ -1202,6 +1407,18 @@ impl LifecycleService {
                 pane_id: Some(outgoing_pane_id),
             },
         );
+        if let Some(command) = command.filter(|_| save_first) {
+            let launched = write_worktree_meta(&slot.resolved.git_dir, &next_meta)
+                .and_then(|()| self.tmux.run_command(&pane_id, command))
+                .and_then(|()| self.tmux.swap_panes(&pane_id, &visible_slot));
+            if let Err(e) = launched {
+                let _ = self.tmux.kill_pane(&pane_id);
+                op(write_worktree_meta(&slot.resolved.git_dir, &previous_meta))?;
+                return Err(LifecycleError::new(e, 422));
+            }
+            self.reconcile_force();
+            return Ok(tab);
+        }
         op(write_worktree_meta(&slot.resolved.git_dir, &next_meta))?;
         // The new tab is active — bring it into the visible agent slot.
         op(self.tmux.swap_panes(&pane_id, &visible_slot))?;
@@ -1252,7 +1469,7 @@ impl LifecycleService {
         let before = list_session_ids(agent_kind, &slot.worktree_path);
         let created_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
 
-        self.attach_tab_pane(&slot, meta, Some(&agent_command), |pane_id| {
+        self.attach_tab_pane(&slot, meta, Some(&agent_command), false, |pane_id| {
             let session_id = pin_session_id
                 .clone()
                 .or_else(|| capture_new_session_id(agent_kind, &slot.worktree_path, &before));
@@ -1295,10 +1512,17 @@ impl LifecycleService {
             .as_deref()
             .map(|sp| expand_template(sp, &slot.initialized.runtime_env));
         // See the fork path: pinning follows the registry capability, not an agent literal.
-        let pin_session_id = agent
-            .capabilities
-            .pinnable_session_id
-            .then(crate::util::id::random_uuid);
+        // OpenCode's session is created up front instead, so a failure opens no tab.
+        let opencode = uses_opencode_service(&agent, &slot.profile);
+        let pin_session_id = if opencode {
+            self.opencode_ready()?;
+            Some(self.new_opencode_session(&slot.worktree_path, None)?)
+        } else {
+            agent
+                .capabilities
+                .pinnable_session_id
+                .then(crate::util::id::random_uuid)
+        };
 
         let invocation = AgentInvocation {
             agent: &agent,
@@ -1324,21 +1548,27 @@ impl LifecycleService {
         let now = Utc::now();
         let base_meta = slot.meta.clone();
 
-        self.attach_tab_pane(&slot, base_meta, Some(&agent_command), |pane_id| {
-            let session_id = pin_session_id.clone().or_else(|| {
-                discoverable
-                    .and_then(|kind| capture_new_session_id(kind, &slot.worktree_path, &before))
-            });
-            build_agent_tab(AgentTabInput {
-                agent_id: agent.id.clone(),
-                agent_label: agent.label.clone(),
-                ordinal,
-                session_id,
-                pane_id: Some(pane_id.to_string()),
-                created_at: now.to_rfc3339_opts(SecondsFormat::Millis, true),
-                id_suffix: now.timestamp_millis().to_string(),
-            })
-        })
+        self.attach_tab_pane(
+            &slot,
+            base_meta,
+            Some(&agent_command),
+            opencode,
+            |pane_id| {
+                let session_id = pin_session_id.clone().or_else(|| {
+                    discoverable
+                        .and_then(|kind| capture_new_session_id(kind, &slot.worktree_path, &before))
+                });
+                build_agent_tab(AgentTabInput {
+                    agent_id: agent.id.clone(),
+                    agent_label: agent.label.clone(),
+                    ordinal,
+                    session_id,
+                    pane_id: Some(pane_id.to_string()),
+                    created_at: now.to_rfc3339_opts(SecondsFormat::Millis, true),
+                    id_suffix: now.timestamp_millis().to_string(),
+                })
+            },
+        )
     }
 
     /// Create an on-demand shell tab: a parked managed-shell pane swapped into
@@ -1362,7 +1592,7 @@ impl LifecycleService {
         let base_meta = slot.meta.clone();
 
         // The parked pane IS the managed shell — no agent typed on top.
-        self.attach_tab_pane(&slot, base_meta, None, |pane_id| WorktreeTab {
+        self.attach_tab_pane(&slot, base_meta, None, false, |pane_id| WorktreeTab {
             tab_id: format!("shell-{}", now.timestamp_millis()),
             kind: WorktreeTabKind::Shell,
             label,
@@ -1575,6 +1805,7 @@ impl LifecycleService {
         let Some(root) = root_tab(&meta) else {
             return Ok(());
         };
+        let (meta, no_session) = self.resolve_opencode_tabs(meta, git_dir, worktree_path)?;
         let is_restorable =
             |kind: WorktreeTabKind| matches!(kind, WorktreeTabKind::Fork | WorktreeTabKind::Agent);
 
@@ -1620,15 +1851,21 @@ impl LifecycleService {
                 .as_ref()
                 .and_then(|t| t.session_id.clone())
                 .filter(|_| reviewer_agent.capabilities.resume);
-            let launch = self.reviewer_invocation_command(
-                &reviewer_agent,
-                reviewer.model.as_deref(),
-                resume_id.as_deref(),
-                branch,
-                worktree_path,
-                profile,
-                runtime_env_path,
-            );
+            let launch = match no_session.get(REVIEWER_TAB_ID) {
+                Some(reason) => ReviewerLaunch {
+                    command: pane_message_command(reason),
+                    pinned_session_id: None,
+                },
+                None => self.reviewer_invocation_command(
+                    &reviewer_agent,
+                    reviewer.model.as_deref(),
+                    resume_id.as_deref(),
+                    branch,
+                    worktree_path,
+                    profile,
+                    runtime_env_path,
+                ),
+            };
             let pane_id = park(Some(&launch.command))?;
             restored.push(build_reviewer_tab(
                 &reviewer_agent.id,
@@ -1682,7 +1919,10 @@ impl LifecycleService {
                     .then_some(meta.agent_model.as_deref())
                     .flatten(),
             };
-            let command = build_agent_pane_command(runtime_env_path, &invocation);
+            let command = match no_session.get(&tab.tab_id) {
+                Some(reason) => pane_message_command(reason),
+                None => build_agent_pane_command(runtime_env_path, &invocation),
+            };
             let pane_id = park(Some(&command))?;
             restored.push(WorktreeTab {
                 pane_id: Some(pane_id),
@@ -2499,5 +2739,44 @@ mod tests {
         let long = "x".repeat(81);
         let err = normalize_worktree_label(Some(&long)).unwrap_err();
         assert_eq!(err.status, 400);
+    }
+
+    #[test]
+    fn only_a_sessions_own_later_work_is_adopted() {
+        let session =
+            |id: &str, parent: Option<&str>, created_ms: i64, updated_ms: i64| OpencodeSession {
+                id: id.into(),
+                directory: "/wt".into(),
+                parent_id: parent.map(str::to_string),
+                created_ms,
+                updated_ms,
+            };
+        let created_at = "2026-01-01T00:00:00Z";
+        let t = 1_767_225_600_000;
+        let sessions = vec![
+            session("ses_earlier", None, t - 1, t + 90),
+            session("ses_used", None, t + 1, t + 50),
+            session("ses_newer", None, t + 2, t + 3),
+            session("ses_child", Some("ses_used"), t + 3, t + 80),
+            session("ses_other", None, t + 4, t + 70),
+        ];
+        let taken = vec!["ses_other".to_string()];
+        let picked = adoptable_session(sessions.clone(), &taken, created_at);
+        assert_eq!(picked.unwrap().id, "ses_used");
+        assert!(adoptable_session(sessions.clone(), &taken, "not a date").is_none());
+        assert!(adoptable_session(sessions, &taken, "2027-01-01T00:00:00Z").is_none());
+    }
+
+    #[test]
+    fn a_pane_message_is_printed_not_run() {
+        let command = pane_message_command("it's $(touch x); `y`");
+        let out = std::process::Command::new("sh")
+            .args(["-c", &command])
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "Sebenza: it's $(touch x); `y`\n"
+        );
     }
 }
