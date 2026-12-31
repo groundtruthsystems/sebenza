@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { agentCan, worktreeCan } from "./agent-capabilities";
-import type { AgentSummary } from "./types";
+import { agentCan, forkChoice, worktreeCan } from "./agent-capabilities";
+import type { AgentSummary, WorktreeInfo, WorktreeTab } from "./types";
 
 function agent(
   id: string,
@@ -108,5 +108,64 @@ describe("worktreeCan", () => {
   it("falls back to the agent when an older server sends none", () => {
     expect(worktreeCan([], { agentName: "claude" }, "inAppChat")).toBe(true);
     expect(worktreeCan([], undefined, "inAppChat")).toBe(false);
+  });
+});
+
+// TS-05, TS-34: which tab the fork button copies, and what it is called.
+describe("forkChoice", () => {
+  const agents = [
+    agent("claude", "builtin"),
+    agent("opencode", "builtin"),
+    agent("goose", "custom"),
+  ];
+  const tab = (tabId: string, kind: WorktreeTab["kind"], owner?: string): WorktreeTab => ({
+    tabId,
+    kind,
+    label: tabId === "root" ? "Work" : tabId,
+    seq: null,
+    sessionId: null,
+    agent: owner,
+    createdAt: "t",
+  });
+  const choice = (
+    agentName: string,
+    activeTabId: string,
+    capabilities?: WorktreeInfo["capabilities"],
+  ) =>
+    forkChoice(agents, {
+      agentName,
+      activeTabId,
+      capabilities,
+      tabs: [
+        tab("root", "root"),
+        tab("OpenCode", "agent", "opencode"),
+        tab("Claude", "agent", "claude"),
+        tab("terminal", "shell"),
+      ],
+    });
+
+  it("forks the OpenCode tab on show and names it", () => {
+    expect(choice("opencode", "root")).toEqual({ label: "Fork Work", sourceTabId: "root" });
+    for (const worktreeAgent of ["opencode", "claude", "goose"]) {
+      expect(choice(worktreeAgent, "OpenCode")).toEqual({
+        label: "Fork OpenCode",
+        sourceTabId: "OpenCode",
+      });
+    }
+  });
+
+  it("forks the root from any other tab, and says so for OpenCode", () => {
+    expect(choice("opencode", "terminal")).toEqual({ label: "Fork Work" });
+    expect(choice("opencode", "Claude")).toEqual({ label: "Fork Work" });
+    for (const active of ["root", "Claude", "terminal"]) {
+      expect(choice("claude", active)).toEqual({ label: "Fork" });
+    }
+  });
+
+  it("offers nothing where nothing can be forked", () => {
+    const container = { ...agents[1].capabilities, fork: false };
+    expect(choice("opencode", "root", container)).toBeNull();
+    expect(choice("goose", "root")).toBeNull();
+    expect(forkChoice(agents, undefined)).toBeNull();
   });
 });

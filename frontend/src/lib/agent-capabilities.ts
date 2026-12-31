@@ -95,3 +95,41 @@ export function worktreeCan(
 ): boolean {
   return worktree?.capabilities?.[key] ?? agentCan(agents, worktree?.agentName, key);
 }
+
+/** What the fork button does: which tab's conversation it copies, and its label. */
+export interface ForkChoice {
+  label: string;
+  /** Sent only for an OpenCode tab; every other fork copies the root. */
+  sourceTabId?: string;
+}
+
+/**
+ * The fork offered for a worktree, or null for none.
+ *
+ * An OpenCode tab on show is the one forked, whatever agent runs the worktree. Otherwise
+ * the root is. With OpenCode the label names the tab, since it may be either.
+ */
+export function forkChoice(
+  agents: AgentSummary[],
+  worktree:
+    | Pick<WorktreeInfo, "agentName" | "capabilities" | "tabs" | "activeTabId">
+    | undefined,
+): ForkChoice | null {
+  if (!worktree) return null;
+  const selected = worktree.tabs.find((tab) => tab.tabId === worktree.activeTabId);
+  // Fork and agent tabs exist only on the host; the others say so by the worktree's own
+  // capability.
+  const forkable = worktreeCan(agents, worktree, "fork");
+  if (
+    selected &&
+    selected.kind !== "shell" &&
+    (selected.agent ?? worktree.agentName) === "opencode" &&
+    (forkable || selected.kind === "fork" || selected.kind === "agent")
+  ) {
+    return { label: `Fork ${selected.label}`, sourceTabId: selected.tabId };
+  }
+  if (!forkable) return null;
+  if (worktree.agentName !== "opencode") return { label: "Fork" };
+  const root = worktree.tabs.find((tab) => tab.kind === "root");
+  return { label: `Fork ${root?.label ?? "Work"}` };
+}

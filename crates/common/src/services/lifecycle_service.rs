@@ -45,7 +45,8 @@ use crate::services::archive_service::set_archived_worktree_state;
 use crate::services::auto_name_service::generate_branch_name;
 use crate::services::config_view::get_default_profile_name;
 use crate::services::opencode_service::{
-    OpencodeError, OpencodeService, OpencodeSession, new_session_id, usable_session,
+    OpencodeError, OpencodeService, OpencodeSession, is_session_id, new_session_id, same_directory,
+    usable_session,
 };
 use crate::services::project_runtime::ProjectRuntime;
 use crate::services::reconciliation::{ReconciliationService, make_main_worktree_id};
@@ -278,23 +279,21 @@ fn warn_on_untrusted_agent_plugins(git_dir: &str, worktree_path: &str) {
 
 /// Labels of the built-in agents whose tabs can actually be forked.
 ///
-/// Derived from `discoverable_agent_kind`, the gate `prepare_fork_slot` uses - deliberately
-/// NOT from the registry's `fork` capability, which would over-promise: opencode advertises
-/// `fork: true` while that gate refuses it. Deriving it from the gate means the user-facing
-/// message cannot drift from the behaviour, which a hardcoded list already had (it named
-/// Claude and Codex after opencode existed).
+/// Derived from what forking uses - `discoverable_agent_kind`, and OpenCode's service - so
+/// the user-facing message cannot drift from the behaviour, which a hardcoded list already
+/// had (it named Claude and Codex after opencode existed).
 fn forkable_builtin_labels() -> Vec<&'static str> {
     BuiltinAgentId::ALL
         .iter()
         .filter(|id| {
-            discoverable_agent_kind(&AgentDefinition {
+            let agent = AgentDefinition {
                 id: id.as_str().to_string(),
                 label: id.label().to_string(),
                 kind: "builtin",
                 capabilities: crate::services::agent_registry::capabilities_for(**id),
                 implementation: AgentImplementation::Builtin(**id),
-            })
-            .is_some()
+            };
+            is_opencode(&agent) || discoverable_agent_kind(&agent).is_some()
         })
         .map(|id| id.label())
         .collect()
@@ -333,9 +332,8 @@ fn warn_if_grok_project_untrusted(agent: &AgentDefinition, git_dir: &str, worktr
 ///
 /// This gates more than discovery: `prepare_fork_slot` refuses to fork when it is `None`,
 /// so an agent that advertises `fork: true` must appear here or the capability is dead.
-/// (opencode is exactly that case today - `fork: true` in the registry, `None` here. See
-/// TODO.md.) grok's sessions are plain directories under `<grok-home>/sessions`, so unlike
-/// opencode's SQLite store they genuinely are discoverable.
+/// OpenCode is `None` because its sessions are never discovered: its service creates and
+/// copies them. grok's sessions are plain directories under `<grok-home>/sessions`.
 fn discoverable_agent_kind(agent: &AgentDefinition) -> Option<DiscoverableAgentKind> {
     match &agent.implementation {
         AgentImplementation::Builtin(id) => match id {
@@ -1426,10 +1424,18 @@ impl LifecycleService {
         Ok(tab)
     }
 
-    /// Fork the root agent session into a new parked pane and bring it on-screen.
-    pub fn create_worktree_tab(&self, branch: &str) -> Result<WorktreeTab, LifecycleError> {
+    /// Fork an agent session into a new parked pane and bring it on-screen: the root's, or
+    /// that of `source_tab`, which must be an OpenCode tab of this worktree.
+    pub fn create_worktree_tab(
+        &self,
+        branch: &str,
+        source_tab: Option<&str>,
+    ) -> Result<WorktreeTab, LifecycleError> {
         // There is no agent conversation on the main checkout to fork.
         self.refuse_for_main_repo(branch, "fork a tab in")?;
+        if let Some(tab) = self.fork_opencode_tab(branch, source_tab)? {
+            return Ok(tab);
+        }
         let (slot, agent_kind) = self.prepare_fork_slot(branch)?;
         let Some(root_session_id) = self.ensure_root_session_id(&slot, agent_kind)? else {
             return Err(LifecycleError::new(
@@ -1481,6 +1487,100 @@ impl LifecycleService {
                 created_at,
             })
         })
+    }
+
+    /// Fork through OpenCode's service, which copies the source tab's saved session. The
+    /// source tab's agent decides, so an OpenCode tab in a Claude worktree can be forked.
+    /// `None` when no tab was named and the root is run by another agent.
+    fn fork_opencode_tab(
+        &self,
+        branch: &str,
+        source_tab: Option<&str>,
+    ) -> Result<Option<WorktreeTab>, LifecycleError> {
+        let refuse = |message: &str| Err(LifecycleError::new(message, 409));
+        let resolved = self.resolve_existing_worktree(branch)?;
+        let Some(meta) = &resolved.meta else {
+            return Ok(None);
+        };
+        let agent_id = match source_tab {
+            None => meta.agent.clone(),
+            Some(id) => {
+                let Some(tab) = list_tabs(meta).into_iter().find(|t| t.tab_id == id) else {
+                    return Err(LifecycleError::new(
+                        format!("Worktree {branch} has no tab {id}"),
+                        404,
+                    ));
+                };
+                match tab.kind {
+                    WorktreeTabKind::Shell => String::new(),
+                    _ => tab_agent_id(&tab, meta).to_string(),
+                }
+            }
+        };
+        if agent_id != BuiltinAgentId::Opencode.as_str() {
+            return match source_tab {
+                None => Ok(None),
+                Some(_) => refuse("Only an OpenCode tab can be chosen as the one to fork"),
+            };
+        }
+
+        let slot =
+            self.prepare_tab_slot(branch, "Tabs are not supported for sandboxed worktrees")?;
+        let agent = self.resolve_agent_definition(Some(&agent_id))?;
+        let source = source_tab.unwrap_or(ROOT_TAB_ID);
+        let saved = list_tabs(&slot.meta)
+            .into_iter()
+            .find(|t| t.tab_id == source)
+            .and_then(|t| t.session_id);
+        const UNSAVED: &str = "This tab has no saved OpenCode session to fork. Close and reopen the worktree to start one";
+        if !saved.as_deref().is_some_and(is_session_id) {
+            return refuse(UNSAVED);
+        }
+        self.opencode_ready()?;
+        let service = self.opencode.as_ref();
+        let Some(session) = usable_session(service, saved.as_deref(), &slot.worktree_path)? else {
+            return refuse(UNSAVED);
+        };
+        if !service.has_messages(&session.id)? {
+            return refuse(
+                "This OpenCode session has no messages yet — send one before forking it",
+            );
+        }
+        let copy = service
+            .fork(&session.id)?
+            .filter(|c| c.id != session.id && same_directory(&c.directory, &slot.worktree_path))
+            .ok_or_else(|| {
+                LifecycleError::new("The OpenCode service did not copy the session", 503)
+            })?;
+
+        let invocation = AgentInvocation {
+            agent: &agent,
+            yolo: slot.profile.profile.yolo == Some(true),
+            system_prompt: None,
+            prompt: None,
+            launch_mode: AgentLaunchMode::Resume,
+            worktree_path: &slot.worktree_path,
+            repo_root: &self.project_root,
+            branch,
+            profile_name: &slot.profile.name,
+            resume_conversation_id: Some(&copy.id),
+            fork_from_session_id: None,
+            pin_session_id: None,
+            model: None,
+        };
+        let command = build_agent_pane_command(slot.runtime_env_path(), &invocation);
+        let meta = slot.meta.clone();
+        let seq = next_fork_seq(&meta);
+        self.attach_tab_pane(&slot, meta, Some(&command), true, |pane_id| {
+            build_fork_tab(ForkTabInput {
+                seq,
+                agent_id,
+                session_id: Some(copy.id.clone()),
+                pane_id: Some(pane_id.to_string()),
+                created_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+            })
+        })
+        .map(Some)
     }
 
     /// Start a *fresh* session of `agent_id` in a new parked pane and bring it
@@ -2545,10 +2645,8 @@ pub fn managed_worktree_path(project_root: &str, worktree_root: &str, branch: &s
 #[cfg(test)]
 mod tests {
 
-    /// The fork-refusal message must name exactly what the gate allows. A hardcoded list
-    /// here had already drifted once (it said "Claude and Codex" after opencode shipped),
-    /// and the registry's `fork` capability would over-promise, since opencode advertises
-    /// `fork: true` while the gate refuses it.
+    /// The fork-refusal message must name exactly what can be forked. A hardcoded list here
+    /// had already drifted once (it said "Claude and Codex" after opencode shipped).
     #[test]
     fn the_fork_refusal_message_names_exactly_the_agents_the_gate_allows() {
         let forkable = super::forkable_builtin_labels();
@@ -2559,9 +2657,8 @@ mod tests {
         );
         assert!(forkable.contains(&"Codex"));
         assert!(
-            !forkable.contains(&"OpenCode"),
-            "opencode advertises fork: true but discoverable_agent_kind refuses it, so \
-             offering it here would promise something that 409s"
+            forkable.contains(&"OpenCode"),
+            "its service copies the session"
         );
     }
     use super::*;

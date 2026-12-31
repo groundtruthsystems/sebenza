@@ -15,6 +15,7 @@ import {
   BranchListResponseSchema,
   CiLogsResponseSchema,
   CreateAgentTabRequestSchema,
+  CreateTabRequestSchema,
   WorktreeAgentProfileSchema,
   CreateTabResponseSchema,
   CreateWorktreeRequestSchema,
@@ -580,7 +581,7 @@ export const apiContract = c.router(
       method: "POST",
       path: apiPaths.createWorktreeTab,
       pathParams: WorktreeNameParamsSchema,
-      body: c.noBody(),
+      body: CreateTabRequestSchema,
       responses: {
         201: CreateTabResponseSchema,
         ...commonErrorResponses,

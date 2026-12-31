@@ -169,6 +169,7 @@ import {
   api,
   attachWorktreeConversation,
   createWorktreeAgentTab,
+  createWorktreeTab,
   connectWorktreeConversationStream,
   fetchActiveWorktrees,
   fetchTracks,
@@ -1156,6 +1157,37 @@ describe("App create selection", () => {
     expect(selectWorktreeTab).not.toHaveBeenCalled();
     fireEvent.click(bar.getByRole("button", { name: "Reviewer · Codex" }));
     await waitFor(() => expect(selectWorktreeTab).toHaveBeenCalledWith("feature/x", "reviewer"));
+  });
+
+  // TS-05, TS-34
+  it.each([
+    ["claude", "claude", "Fork", ["feature/x"]],
+    ["opencode", "opencode", "Fork OpenCode 2", ["feature/x", "agent-2"]],
+    ["claude", "opencode", "Fork OpenCode 2", ["feature/x", "agent-2"]],
+  ])("in a %s worktree, forks from a selected %s tab", async (agentName, owner, label, sent) => {
+    const open = createWorktree("feature/x", {
+      mux: "\u2713",
+      agentName,
+      agentLabel: agentName,
+      tabs: [
+        { tabId: "root", kind: "root", label: "Work", seq: null, sessionId: null, createdAt: "t" },
+        { tabId: "agent-2", kind: "agent", label: "OpenCode 2", seq: null, sessionId: null, agent: owner, createdAt: "t" },
+      ],
+      activeTabId: "agent-2",
+    });
+    vi.mocked(fetchWorktrees).mockResolvedValue([open]);
+    vi.mocked(createWorktreeTab).mockClear();
+    vi.mocked(createWorktreeTab).mockRejectedValueOnce(new Error("no messages yet"));
+
+    render(<App />);
+    await screen.findByTitle("feature/x");
+    fireEvent.click(screen.getByLabelText("New tab"));
+    const menu = within(document.querySelector(".tab-add-container") as HTMLElement);
+    fireEvent.click(menu.getByRole("button", { name: label }));
+
+    // The refusal is shown.
+    expect(await screen.findByText(/no messages yet/)).toBeInTheDocument();
+    expect(vi.mocked(createWorktreeTab).mock.calls).toEqual([sent]);
   });
 
   it("offers New session but not Fork for a custom-agent worktree", async () => {

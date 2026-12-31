@@ -40,7 +40,7 @@ export function createProjectClient(base: string): ProjectClient {
       await api.openWorktree({ params: { name: branch }, body: {} });
     },
     async createTab(branch) {
-      await api.createWorktreeTab({ params: { name: branch } });
+      await api.createWorktreeTab({ params: { name: branch }, body: {} });
     },
     async createShellTab(branch) {
       await api.createWorktreeShellTab({ params: { name: branch } });

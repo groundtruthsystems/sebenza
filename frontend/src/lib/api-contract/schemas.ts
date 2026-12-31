@@ -296,6 +296,11 @@ export const WorktreeTabSchema = z.object({
   createdAt: z.string(),
 });
 
+/** `sourceTabId` names the OpenCode tab to fork; without it the root is forked. */
+export const CreateTabRequestSchema = z.object({
+  sourceTabId: z.string().optional(),
+});
+
 export const CreateAgentTabRequestSchema = z.object({
   agent: AgentIdSchema,
 });

@@ -1061,3 +1061,164 @@ async fn ts18_one_connection_carries_every_turn() {
             .is_empty()
     );
 }
+
+async fn fork(b: &Bench, branch: &str, source: Option<&str>) -> (u16, serde_json::Value) {
+    let body = source.map(|id| json!({"sourceTabId": id}));
+    b.call("POST", &format!("worktrees/{branch}/tabs"), body)
+        .await
+}
+
+// TS-28, TS-34: a fork copies the root's or the chosen tab's session and opens on the copy,
+// also from an OpenCode tab beside another agent.
+#[tokio::test]
+async fn ts28_a_fork_opens_on_a_copy_of_the_chosen_session() {
+    if in_private_tmux("opencode_e2e_tests::ts28_a_fork_opens_on_a_copy_of_the_chosen_session")
+        .await
+    {
+        return;
+    }
+    let b = Bench::new().await;
+    let wt = b.opened("a", "ses_a").await;
+    b.stub.give_messages("ses_a");
+    // No body, an empty one and the root's own id all fork the root.
+    for (n, body) in [None, Some(json!({})), Some(json!({"sourceTabId": "root"}))]
+        .into_iter()
+        .enumerate()
+    {
+        let (code, v) = b.call("POST", "worktrees/a/tabs", body).await;
+        assert_eq!(code, 201, "{v}");
+        let id = v["tab"]["sessionId"].as_str().unwrap().to_string();
+        assert!(id.starts_with("ses_fork"), "{v}");
+        assert_eq!(v["tab"]["kind"], "fork");
+        assert_eq!(v["tab"]["label"], format!("Fork {}", n + 1));
+        assert_eq!(b.launched(n + 2).await[n + 1], id);
+        assert_eq!(b.saved(&wt, &format!("fork-{}", n + 1)), Some(id));
+    }
+    assert_eq!(b.saved(&wt, "root").as_deref(), Some("ses_a"));
+    assert_eq!(
+        b.stub.calls_with("/fork"),
+        vec!["POST /api/session/ses_a/fork"; 3]
+    );
+
+    // A Claude worktree with an OpenCode tab.
+    let claude = b.p.worktree("c", "claude", "host", None);
+    let open = b.call("POST", "worktrees/c/open", Some(json!({}))).await;
+    assert_eq!(open.0, 200, "{}", open.1);
+    let (code, v) = b
+        .call(
+            "POST",
+            "worktrees/c/agent-tabs",
+            Some(json!({"agent": "opencode"})),
+        )
+        .await;
+    assert_eq!(code, 201, "{v}");
+    let source = v["tab"]["tabId"].as_str().unwrap();
+    let session = v["tab"]["sessionId"].as_str().unwrap();
+    b.stub.give_messages(session);
+    let (code, v) = fork(&b, "c", Some(source)).await;
+    assert_eq!(code, 201, "{v}");
+    assert_eq!(v["tab"]["agent"], "opencode");
+    let copy = v["tab"]["sessionId"].as_str().unwrap();
+    assert_ne!(copy, session);
+    assert_eq!(b.launched(6).await[5], copy);
+    assert_eq!(b.saved(&claude, source).as_deref(), Some(session));
+
+    // Without a tab id that worktree's root is forked by its own agent's rules.
+    let forks = b.stub.calls_with("/fork").len();
+    let (code, v) = fork(&b, "c", None).await;
+    assert_eq!(code, 409, "{v}");
+    assert!(v.to_string().contains("root session"), "{v}");
+    let (code, v) = fork(&b, "c", Some("root")).await;
+    assert_eq!(code, 409, "{v}");
+    assert_eq!(b.stub.calls_with("/fork").len(), forks);
+}
+
+// TS-29, TS-14, TS-27, TS-10 (fork): a refused fork creates no tab and copies nothing.
+#[tokio::test]
+async fn ts29_a_refused_fork_creates_no_tab() {
+    if in_private_tmux("opencode_e2e_tests::ts29_a_refused_fork_creates_no_tab").await {
+        return;
+    }
+    let b = Bench::new().await;
+    let wt = b.opened("a", "ses_a").await;
+    b.opened("other", "ses_other").await;
+    b.stub.give_messages("ses_other");
+    let refused = async |source: Option<&str>, want: u16, says: &str| {
+        let panes = || {
+            let out = std::process::Command::new("tmux")
+                .args(["list-panes", "-a", "-F", "#{pane_id}"])
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let before = (serde_json::to_value(b.p.meta(&wt)).unwrap(), panes());
+        let (code, v) = fork(&b, "a", source).await;
+        assert_eq!(code, want, "{v}");
+        assert!(v.to_string().contains(says), "{v}");
+        assert_eq!(
+            (serde_json::to_value(b.p.meta(&wt)).unwrap(), panes()),
+            before
+        );
+    };
+    refused(None, 409, "no messages yet").await;
+    b.stub.give_messages("ses_a");
+    refused(Some("fork-9"), 404, "no tab").await;
+    // A body that does not say it is JSON, as another site's page could send, is refused.
+    let mut c = b.d.spa("POST", &b.p.path("worktrees/a/tabs"), TOKEN);
+    c.extra = vec![("Content-Type", "text/plain".to_string())];
+    assert_eq!(b.d.send(c).await.0, 415);
+    for saved in [
+        None,
+        Some("ses_x; touch y"),
+        Some("ses_gone"),
+        Some("ses_other"),
+    ] {
+        b.p.edit_meta(&wt, |m| {
+            m.tabs.as_mut().unwrap()[0].session_id = saved.map(str::to_string)
+        });
+        refused(None, 409, "no saved OpenCode session").await;
+    }
+    b.p.edit_meta(&wt, |m| {
+        m.tabs.as_mut().unwrap()[0].session_id = Some("ses_a".into())
+    });
+    b.stub.set_version("1.18.18");
+    refused(None, 409, "2.7.0").await;
+    b.stub.set_version("opencode v2.7.0");
+    b.stub.stop_service();
+    b.stub.start_error(&format!(
+        "port in use {}",
+        crate::opencode_test_support::stub::PASSWORD
+    ));
+    refused(None, 503, "opencode service set port").await;
+    let (_, v) = fork(&b, "a", None).await;
+    assert!(
+        !v.to_string()
+            .contains(crate::opencode_test_support::stub::PASSWORD),
+        "{v}"
+    );
+    assert_eq!(b.stub.cli_calls(&["service", "start"]).len(), 2);
+    assert!(b.stub.calls_with("/fork").is_empty());
+    assert!(b.stub.calls_with("touch").is_empty());
+    assert_eq!(b.launched(2).await.len(), 2);
+
+    // Started once when it can be, and then forked.
+    b.stub.startable().await;
+    // The copy is made but its tab does not open.
+    let wrapper = PathBuf::from(std::env::var_os("HOME").unwrap()).join("bin/tmux");
+    let real = std::process::Command::new("sh")
+        .args(["-c", "command -v tmux"])
+        .output()
+        .unwrap();
+    let real = String::from_utf8(real.stdout).unwrap();
+    let script = format!(
+        "#!/bin/sh\ncase \" $* \" in *\" swap-pane \"*) echo broken >&2; exit 1;; esac\nexec {} \"$@\"\n",
+        real.trim()
+    );
+    std::fs::write(&wrapper, script).unwrap();
+    crate::opencode_test_support::stub::chmod(&wrapper, 0o755);
+    refused(None, 422, "broken").await;
+    assert_eq!(b.stub.calls_with("/fork").len(), 1);
+    std::fs::remove_file(&wrapper).unwrap();
+    assert_eq!(fork(&b, "a", None).await.0, 201);
+    assert_eq!(b.stub.cli_calls(&["service", "start"]).len(), 3);
+}

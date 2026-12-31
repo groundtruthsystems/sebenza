@@ -21,6 +21,7 @@ export default function TabBar({
   agents = [],
   busy = false,
   canFork = false,
+  forkLabel = "Fork",
   canAdd = true,
   oncreate,
   oncreateshell,
@@ -40,6 +41,8 @@ export default function TabBar({
   agents?: AgentSummary[];
   busy?: boolean;
   canFork?: boolean;
+  /** Says whose conversation is forked where that is not always the root's. */
+  forkLabel?: string;
   /** Whether the "+" menu is offered (only for an open worktree). */
   canAdd?: boolean;
   oncreate: () => void;
@@ -199,11 +202,11 @@ export default function TabBar({
         </button>
         {addMenuOpen && (
           <div className="absolute right-0 top-full z-20 min-w-[170px] bg-sidebar border border-edge rounded-md shadow-lg overflow-hidden">
-            {/* Forking continues the root conversation, so it needs an agent
+            {/* Forking continues an earlier conversation, so it needs an agent
                 whose sessions can be forked. */}
             {canFork && (
               <button type="button" className={menuItemClass} disabled={busy} onClick={chooseFork}>
-                Fork
+                {forkLabel}
               </button>
             )}
             <button type="button" className={menuItemClass} disabled={busy} onClick={chooseTerminal}>

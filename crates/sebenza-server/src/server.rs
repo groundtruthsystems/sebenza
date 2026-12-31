@@ -989,15 +989,26 @@ async fn open_worktree(
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ForkTabBody {
+    /// The OpenCode tab to fork. Without one the root is forked, whatever its agent.
+    source_tab_id: Option<String>,
+}
+
 async fn create_worktree_tab(
     State(state): State<AppState>,
     Path((prefix, name)): Path<(String, String)>,
+    // A body must say it is JSON, which a page of another site cannot send unasked.
+    body: Option<Json<ForkTabBody>>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     let app = state.project(&prefix)?;
     let _guard = BusyGuard::acquire(&app, &name)?;
     let lifecycle = app.lifecycle();
     let branch = name.clone();
-    let tab = run_blocking(move || lifecycle.create_worktree_tab(&branch)).await?;
+    let source = body.unwrap_or_default().0.source_tab_id;
+    let tab =
+        run_blocking(move || lifecycle.create_worktree_tab(&branch, source.as_deref())).await?;
     Ok((
         StatusCode::CREATED,
         Json(serde_json::json!({ "tab": serde_json::to_value(&tab).unwrap() })),

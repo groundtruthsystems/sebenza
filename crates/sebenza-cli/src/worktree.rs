@@ -92,7 +92,7 @@ fn usage(command: &str) -> String {
         "tab" => [
             "Usage:",
             "  sebenza-cli tab <branch>                 List the agent tabs (★ marks the active one)",
-            "  sebenza-cli tab <branch> new             Create a new tab (forks the current session by default)",
+            "  sebenza-cli tab <branch> new [tabId]     Create a new tab: forks the Work tab's session, or that of the OpenCode tab <tabId>",
             "  sebenza-cli tab <branch> switch <tabId>  Switch the visible agent pane to a tab",
             "  sebenza-cli tab <branch> close <tabId>   Delete a tab",
             "",
@@ -430,6 +430,9 @@ fn parse_tab(args: &[String]) -> Result<Parse<TabArgs>> {
     if agent.is_some() && !matches!(action, TabAction::New) {
         return Err(anyhow!("--agent is only valid for the \"new\" action"));
     }
+    if agent.is_some() && tab_id.is_some() {
+        return Err(anyhow!("Use either --agent or a <tabId> to fork, not both"));
+    }
     Ok(Parse::Parsed(TabArgs {
         branch,
         action,
@@ -708,7 +711,10 @@ async fn run_inner(ctx: &WorktreeContext) -> Result<i32> {
                 TabAction::New => {
                     let tab = match parsed.agent.as_deref() {
                         Some(agent) => http.create_agent_tab(&base, &parsed.branch, agent).await?,
-                        None => http.create_tab(&base, &parsed.branch).await?,
+                        None => {
+                            http.create_tab(&base, &parsed.branch, parsed.tab_id.as_deref())
+                                .await?
+                        }
                     };
                     println!(
                         "Created {} ({}) in {}",
@@ -1273,5 +1279,25 @@ mod tests {
         assert_eq!(parsed(&["--force"]), "Unknown option: --force");
         assert_eq!(parsed(&["extra", "--help"]), "Unexpected argument: extra");
         assert_eq!(parsed(&[""]), "Unexpected argument: ");
+    }
+
+    // TS-28: `tab <branch> new [tabId]`.
+    #[test]
+    fn a_new_tab_may_name_the_tab_to_fork() {
+        let parsed = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            match parse_tab(&args) {
+                Ok(Parse::Parsed(p)) => Ok((p.tab_id, p.agent)),
+                Ok(Parse::Help) => panic!("help"),
+                Err(e) => Err(e.to_string()),
+            }
+        };
+        assert_eq!(parsed(&["b", "new"]), Ok((None, None)));
+        assert_eq!(
+            parsed(&["b", "new", "agent-1"]),
+            Ok((Some("agent-1".into()), None))
+        );
+        assert!(parsed(&["b", "new", "agent-1", "--agent", "codex"]).is_err());
+        assert!(parsed(&["b", "new", "x", "y"]).is_err());
     }
 }
