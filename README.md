@@ -698,8 +698,8 @@ takes a brief through design and review before any worktree exists. It opens on 
 
 The reviewer must be independent of the designer: a different agent, or the same agent with
 a different, explicitly set model that is at least as capable. Lightweight models (Haiku-class)
-never review. Grok is shown as **read-only unverified**: it may coordinate or design once you
-choose it, but it cannot review. Set the agents per item on the Design tab, globally in the
+never review. Claude, Codex and Grok can all review; Grok runs in its own read-only sandbox,
+tested with version 1.0.122 on Linux. Set the agents per item on the Design tab, globally in the
 `factory:` block of `~/.ai/sebenza.yaml`, or with `sebenza-cli inbox factory set|item`.
 Notes, documents and code go to the provider of the agent you pick.
 

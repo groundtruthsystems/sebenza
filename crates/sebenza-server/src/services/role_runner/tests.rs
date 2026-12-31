@@ -98,16 +98,21 @@ fn the_conformance_table_gates_roles() {
         role_allowed("codex", Role::SystemAnalyst, false),
         Ok(Enforcement::Verified)
     );
+    assert_eq!(
+        role_allowed("grok", Role::SolutionReviewer, false),
+        Ok(Enforcement::Verified)
+    );
+    let unproven = |role, ack| gate(Enforcement::Unverified, "new-cli", role, ack);
     assert!(matches!(
-        role_allowed("grok", Role::SolutionReviewer, true),
+        unproven(Role::SolutionReviewer, true),
         Err(RoleRefusal::UnverifiedReviewer { .. })
     ));
     assert!(matches!(
-        role_allowed("grok", Role::Coordinator, false),
+        unproven(Role::Coordinator, false),
         Err(RoleRefusal::NeedsAcknowledgement(_))
     ));
     assert_eq!(
-        role_allowed("grok", Role::Coordinator, true),
+        unproven(Role::Coordinator, true),
         Ok(Enforcement::Unverified)
     );
     assert!(matches!(
@@ -171,6 +176,7 @@ fn each_cli_launches_read_only() {
 
     let grok = mk("grok");
     let a = grok_args(&grok);
+    assert_eq!(after(&a, "--sandbox"), "read-only");
     assert_eq!(after(&a, "--tools"), "read_file,list_dir,grep");
     assert!(after(&a, "--disallowed-tools").contains("run_terminal_command"));
     assert_eq!(after(&a, "--permission-mode"), "plan");
@@ -186,8 +192,7 @@ async fn a_job_runs_on_each_cli_and_returns_a_validated_reply() {
     let b = base("each");
     let r = runner(&b, 2);
     for agent in ["claude", "codex", "grok"] {
-        let mut j = job(&b, "01ITEM", Role::Coordinator, agent, COORD_REPLY, "reply");
-        j.acknowledged_unverified = agent == "grok";
+        let j = job(&b, "01ITEM", Role::Coordinator, agent, COORD_REPLY, "reply");
         let out = r.run(j).await.unwrap_or_else(|e| panic!("{agent}: {e}"));
         assert_eq!(out.reply.as_deref(), Some("Noted."), "{agent}");
         assert_eq!(out.note_proposals.unwrap()[0].note_type, "constraints");
@@ -284,25 +289,17 @@ async fn a_job_with_code_sees_read_only_project_copies() {
 async fn refusals_come_before_any_launch() {
     let b = base("refuse");
     let r = runner(&b, 2);
-    let mut grok = job(&b, "01ITEM", Role::SolutionReviewer, "grok", "{}", "reply");
-    grok.acknowledged_unverified = true;
-    assert!(matches!(
-        r.run(grok).await,
-        Err(RoleJobError::Refused(
-            RoleRefusal::UnverifiedReviewer { .. }
-        ))
-    ));
-    let unacked = job(
+    let unknown = job(
         &b,
         "01ITEM",
-        Role::Coordinator,
-        "grok",
-        COORD_REPLY,
+        Role::SolutionReviewer,
+        "opencode",
+        "{}",
         "reply",
     );
     assert!(matches!(
-        r.run(unacked).await,
-        Err(RoleJobError::Refused(RoleRefusal::NeedsAcknowledgement(_)))
+        r.run(unknown).await,
+        Err(RoleJobError::Refused(RoleRefusal::UnknownAgent(_)))
     ));
     let bare = RoleRunner::new(Arc::new(AgentStreamManager::new()), b.join("s"), 2)
         .with_search_path("/nonexistent");
@@ -581,11 +578,11 @@ async fn ts76_the_history_gate_runs_at_dispatch_for_both_flag_values() {
     .unwrap();
     let err = r.run(coord("codex")).await.unwrap_err();
     assert_eq!(err.code(), "cli_unverified", "{err}");
-    // grok also needs the existing unverified-agent acknowledgement; the
-    // history gate still refuses it.
-    let mut grok = coord("grok");
-    grok.acknowledged_unverified = true;
-    assert_eq!(r.run(grok).await.unwrap_err().code(), "cli_unverified");
+    // grok cannot write, but nothing proves it cannot read the store.
+    assert_eq!(
+        r.run(coord("grok")).await.unwrap_err().code(),
+        "cli_unverified"
+    );
     r.run(coord("claude")).await.expect("claude is isolated");
 
     std::fs::write(
@@ -603,4 +600,11 @@ async fn ts76_the_history_gate_runs_at_dispatch_for_both_flag_values() {
         "cli_unverified",
         "an unreadable config is the conservative default"
     );
+}
+
+/// A reply grok 1.0.122 gave in a reviewer's launch (shortened).
+#[test]
+fn groks_review_reply_is_accepted() {
+    let reply = r#"{"role":"solution-reviewer","schema_version":1,"verdict":"changes","problems":[{"problem_id":"P-1","title":"Review pack missing","detail":"The workspace contains only README.md."}],"report":"No design pack is present, so the solution cannot be handed over."}"#;
+    super::output::parse_role_output(Role::SolutionReviewer, reply, &[]).expect("valid reply");
 }

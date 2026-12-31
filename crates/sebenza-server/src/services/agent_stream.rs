@@ -738,6 +738,10 @@ pub fn grok_args(input: &StartRunInput) -> Vec<String> {
         args.push(model.clone());
     }
     if let Some(tools) = &input.tools {
+        // The kernel refuses writes outside grok's own folder and the temp
+        // folders, whatever the tool lists or a repository's settings allow.
+        args.push("--sandbox".into());
+        args.push("read-only".into());
         if !tools.allowed.is_empty() {
             args.push("--tools".into());
             args.push(tools.allowed.join(","));

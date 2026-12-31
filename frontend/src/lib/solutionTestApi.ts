@@ -55,7 +55,7 @@ export function fakeApi(over: Partial<Record<keyof SolutionApi, unknown>> = {}):
       agents: [
         { agent: "claude", installed: true, enforcement: "verified", canReview: true },
         { agent: "codex", installed: true, enforcement: "verified", canReview: true },
-        { agent: "grok", installed: true, enforcement: "unverified", canReview: false },
+        { agent: "grok", installed: true, enforcement: "verified", canReview: true },
       ],
     }),
     config: vi.fn().mockResolvedValue({ config: {}, effective: null }),

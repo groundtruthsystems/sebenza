@@ -1017,8 +1017,8 @@ async fn solution_actions_refuse_the_shared_token() {
         .find(|a| a["agent"] == "grok")
         .unwrap()
         .clone();
-    assert_eq!(grok["enforcement"], "unverified");
-    assert_eq!(grok["canReview"], false);
+    assert_eq!(grok["enforcement"], "verified");
+    assert_eq!(grok["canReview"], true);
 }
 
 // --- Phase 6: approvals and handover ---------------------------------------

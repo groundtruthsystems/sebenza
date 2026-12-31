@@ -113,8 +113,9 @@ reviewers) run headless and read-only through one role runner on `claude`, `code
 Each runs in an empty scratch directory (the coordinator's and analyst's hold hard-linked,
 read-only snapshots of the registered projects at `projects/<slug>/`, cached by HEAD and status)
 or a read-only review snapshot, returns a validated JSON
-envelope, and is gated by a per-CLI conformance table; `grok` is "read-only unverified" and never
-reviews. Approvals bind SHA-256 hashes, which added the `sha2` crate (the SHA-1 helper is still
+envelope, and is gated by a per-CLI conformance table. All three are verified; `grok` since
+2026-12-31, on 1.0.122 and Linux, where its `--sandbox read-only` makes the kernel refuse writes
+outside its own and the temp folders (`conformance_grok_is_read_only`). Approvals bind SHA-256 hashes, which added the `sha2` crate (the SHA-1 helper is still
 used for concurrency hashes only). Solution state is an event-sourced fold over the item's event
 log, and operator routes need an in-memory operator token rather than the control token. The
 Claude Code skills plugin lives in `skills/` (Python stdlib scripts, tested with `unittest`),
