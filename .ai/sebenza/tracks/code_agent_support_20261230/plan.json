@@ -1398,14 +1398,20 @@
           "id": "phase-8-task-5",
           "name": "Execute manual scenarios TS-35 and TS-37",
           "description": "The operator runs both against real OpenCode 2.7 in a throwaway repository, with few model calls.",
-          "status": "backlog",
+          "status": "blocked",
           "test_scenarios": [
             "TS-35",
             "TS-37"
           ],
           "depends_on": [
             "phase-8-task-4"
-          ]
+          ],
+          "blocked_reason": "Waiting for the operator to run the manual steps TS-35 and TS-37 (requested before phase 8, as agreed).",
+          "request": {
+            "request_id": "01MB6E2RX51DNAMM51MZHESJZN",
+            "status": "open",
+            "raised_at": "2026-12-31T16:14:12Z"
+          }
         },
         {
           "id": "phase-8-task-6",
