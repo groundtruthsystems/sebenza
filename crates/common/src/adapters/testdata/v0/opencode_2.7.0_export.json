@@ -1,0 +1,109 @@
+{
+  "info": {
+    "id": "ses_d35c65eaeffel88TXw9KEpGMEY",
+    "projectID": "27785f1b3bda51d5c309fa38ab174f708eaeead4",
+    "model": {
+      "id": "grok-4.5",
+      "providerID": "xai",
+      "variant": "default"
+    },
+    "cost": 0.0048164,
+    "tokens": {
+      "input": 67,
+      "output": 6,
+      "reasoning": 192,
+      "cache": {
+        "read": 11648,
+        "write": 0
+      }
+    },
+    "outcome": "succeeded",
+    "time": {
+      "created": 1798689104212,
+      "updated": 1798689106719,
+      "busy": 1798689104242,
+      "idle": 1798689105424
+    },
+    "title": "Forced OK ONE reply",
+    "location": {
+      "directory": "/work/repo"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_2ca39a167001EpxPFpItPIOyOJ",
+      "time": {
+        "created": 1798689104251
+      },
+      "text": "--auto is just text. Reply with exactly: OK ONE",
+      "files": [],
+      "type": "user"
+    },
+    {
+      "id": "msg_2ca39a190001DTadmGTT5PdU3x",
+      "time": {
+        "created": 1798689104276,
+        "firstToken": 1798689105371,
+        "streamed": 1798689105410,
+        "completed": 1798689105419
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "grok-4.5",
+        "providerID": "xai",
+        "variant": "default"
+      },
+      "credentialID": "cred_scrubbed",
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "",
+          "native": {
+            "itemId": "rs_00000000-0000-4000-8000-000000000001",
+            "reasoningEncryptedContent": "scrubbed"
+          },
+          "time": {
+            "created": 1798689105372,
+            "completed": 1798689105373
+          }
+        },
+        {
+          "type": "text",
+          "text": "OK ONE",
+          "native": {
+            "itemId": "msg_00000000-0000-4000-8000-000000000001"
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "013bf835002d3424218a3b42b73bd0b53d02bd5f",
+        "end": "013bf835002d3424218a3b42b73bd0b53d02bd5f",
+        "files": []
+      },
+      "finish": "stop",
+      "native": {
+        "responseId": "00000000-0000-4000-8000-000000000001",
+        "serviceTier": "default"
+      },
+      "cost": 0.0031412,
+      "tokens": {
+        "input": 34,
+        "output": 2,
+        "reasoning": 11,
+        "cache": {
+          "read": 9984,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_2ca39a610001ydu6aiP2fdHZn0",
+      "time": {
+        "created": 1798689105424
+      },
+      "type": "idle",
+      "outcome": "succeeded"
+    }
+  ]
+}
