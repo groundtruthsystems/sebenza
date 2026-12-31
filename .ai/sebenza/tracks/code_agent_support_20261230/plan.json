@@ -575,14 +575,14 @@
     {
       "id": "phase-5",
       "name": "Status and history",
-      "status": "backlog",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-5-task-1",
           "name": "Write tests for the status rule, recovery and history",
           "description": "Cover each status event, events from other sessions, service loss and return, export parsing and every reason history is unavailable.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/opencode_conversation_service.rs",
             "crates/common/src/services/conversation_router.rs",
@@ -611,13 +611,14 @@
             "crates/common/src/services/snapshot.rs",
             "crates/common/src/domain/model.rs",
             "crates/common/src/services/reconciliation.rs"
-          ]
+          ],
+          "commit_sha": "e981f8a"
         },
         {
           "id": "phase-5-task-2",
           "name": "Implement status from service events",
           "description": "Map root session events to worktree status, reread the state on reconnect, and stop using reported_session_id for OpenCode.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/opencode_conversation_service.rs",
             "crates/common/src/services/conversation_router.rs",
@@ -649,13 +650,14 @@
           ],
           "depends_on": [
             "phase-5-task-1"
-          ]
+          ],
+          "commit_sha": "e981f8a"
         },
         {
           "id": "phase-5-task-3",
           "name": "Implement history from opencode session export",
           "description": "Export the root tab's saved session, parse the 2.7 format, and explain when history is unavailable without starting the service.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/opencode_conversation_service.rs",
             "crates/common/src/services/conversation_router.rs",
@@ -687,13 +689,14 @@
           ],
           "depends_on": [
             "phase-5-task-1"
-          ]
+          ],
+          "commit_sha": "e981f8a"
         },
         {
           "id": "phase-5-task-4",
           "name": "Execute test scenarios TS-12, TS-15, TS-30, TS-31",
           "description": "Run these scenarios as written in test-plan.md and fix what fails within this phase's files.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/opencode_conversation_service.rs",
             "crates/common/src/services/conversation_router.rs",
@@ -731,15 +734,18 @@
           ],
           "depends_on": [
             "phase-5-task-3"
-          ]
+          ],
+          "commit_sha": "e981f8a"
         },
         {
           "id": "phase-5-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "e981f8a"
         }
-      ]
+      ],
+      "checkpoint_sha": "e981f8a"
     },
     {
       "id": "phase-6",
