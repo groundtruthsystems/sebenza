@@ -1070,14 +1070,14 @@
     {
       "id": "phase-7",
       "name": "Fork",
-      "status": "backlog",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-7-task-1",
           "name": "Write tests for fork in the server, CLI and UI",
           "description": "Cover root and chosen tabs, an OpenCode tab in a Claude worktree, every refusal, and labels that name the session.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs",
@@ -1116,13 +1116,14 @@
             "crates/sebenza-cli/src/worktree.rs",
             "crates/sebenza-cli/src/http.rs",
             "crates/common/src/services/llm_spawn.rs"
-          ]
+          ],
+          "commit_sha": "d103772"
         },
         {
           "id": "phase-7-task-2",
           "name": "Implement fork through the service",
           "description": "Gate fork on the source tab's agent, copy its saved session, open the new tab with --session, and create nothing on failure.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs",
@@ -1164,13 +1165,14 @@
           ],
           "depends_on": [
             "phase-7-task-1"
-          ]
+          ],
+          "commit_sha": "d103772"
         },
         {
           "id": "phase-7-task-3",
           "name": "Implement the source tab in the CLI and UI",
           "description": "Send sourceTabId from the optional CLI tab id and from the selected OpenCode tab, name the session on the button, and set fork true on the host.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs",
@@ -1212,13 +1214,14 @@
           ],
           "depends_on": [
             "phase-7-task-1"
-          ]
+          ],
+          "commit_sha": "d103772"
         },
         {
           "id": "phase-7-task-4",
           "name": "Execute test scenarios TS-03, TS-05, TS-10, TS-14, TS-19, TS-27, TS-28, TS-29, TS-33, TS-34",
           "description": "Run these scenarios as written in test-plan.md and fix what fails within this phase's files.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs",
@@ -1275,15 +1278,18 @@
           ],
           "depends_on": [
             "phase-7-task-3"
-          ]
+          ],
+          "commit_sha": "d103772"
         },
         {
           "id": "phase-7-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "d103772"
         }
-      ]
+      ],
+      "checkpoint_sha": "d103772"
     },
     {
       "id": "phase-8",
