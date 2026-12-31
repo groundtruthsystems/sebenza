@@ -1408,9 +1408,9 @@
           ],
           "blocked_reason": "Waiting for the operator to run the manual steps TS-35 and TS-37 (requested before phase 8, as agreed).",
           "request": {
-            "request_id": "01MB6E2RX51DNAMM51MZHESJZN",
+            "request_id": "01MB6FJX3HX40YS8GRXVYWTM25",
             "status": "open",
-            "raised_at": "2026-12-31T16:14:12Z"
+            "raised_at": "2026-12-31T16:40:30Z"
           }
         },
         {

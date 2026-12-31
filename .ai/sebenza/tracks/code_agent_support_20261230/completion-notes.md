@@ -44,3 +44,18 @@
   features so we can see how it works". Building went ahead on that answer. No `plan_approved` event was
   recorded, so the standards review has no approved file limits for this track until the operator runs
   `sebenza-cli track approve-plan code_agent_support_20261230`. The other conditions still apply.
+
+## Scope decision: follow-on track (request `01MB6F4FGA0APVGYWWSEJ8S524`, 2026-12-31)
+
+- OpenCode as reviewer and in the solution roles, and agy as a built-in work agent, go in a follow-on
+  track with its own scope, design and plan approval. Nothing of it is built here.
+- That scope is sent after this track is complete. The full conditions are in the request's answer. No agy
+  in a release until T-010 is fixed. The ban on headless agy stays.
+
+## Manual steps still unproven (request `01MB6E2RX51DNAMM51MZHESJZN`, 2026-12-31)
+
+- The operator reported that nothing could be tested. The steps named port 5131 while the test server
+  ran on 5112, no worktree was prepared, and web chat can only be turned on in the browser console.
+- Checked again on 5112 without model calls: creating an OpenCode worktree in the dashboard, its terminal,
+  idle status, and the empty chat panel with its session name all work.
+- Not proven: a chat reply, interrupt, fork, running and permission status, and auto-naming.

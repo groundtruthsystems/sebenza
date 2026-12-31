@@ -85,9 +85,9 @@
         "percentage": 86
       },
       "request": {
-        "request_id": "01MB69FQF32Y101HCWWVTE9XTH",
+        "request_id": "01MB6F4FGA0APVGYWWSEJ8S524",
         "status": "resolved",
-        "raised_at": "2026-12-31T14:53:54Z"
+        "raised_at": "2026-12-31T16:32:37Z"
       },
       "spec_path": "./tracks/code_agent_support_20261230/spec.md",
       "plan_path": "./tracks/code_agent_support_20261230/plan.json",
