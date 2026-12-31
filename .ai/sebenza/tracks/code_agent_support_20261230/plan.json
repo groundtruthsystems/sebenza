@@ -80,7 +80,8 @@
           },
           "commit_sha": "c26e6ad"
         }
-      ]
+      ],
+      "checkpoint_sha": "e8a0b52"
     },
     {
       "id": "phase-2",
@@ -232,31 +233,33 @@
           "status": "done",
           "commit_sha": "c26e6ad"
         }
-      ]
+      ],
+      "checkpoint_sha": "c26e6ad"
     },
     {
       "id": "phase-3",
       "name": "OpenCode service client",
-      "status": "backlog",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-3-task-1",
           "name": "Build the stub OpenCode service and stub CLIs",
           "description": "Provide a loopback stub that replays fixtures, refuses, redirects, stalls, floods and dies, and CLIs that record arguments, stdin and environment.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/sebenza-server/src/opencode_e2e_tests.rs",
             "crates/sebenza-server/src/opencode_test_support.rs",
             "crates/sebenza-server/src/opencode_test_support/",
             "crates/sebenza-server/src/main.rs"
-          ]
+          ],
+          "commit_sha": "a756afe"
         },
         {
           "id": "phase-3-task-2",
           "name": "Write tests for service discovery, requests and events",
           "description": "Cover untrustworthy service.json files, redirects, proxies, refused passwords, oversized lines, stalls and rising retry delays.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/opencode_service.rs",
             "crates/common/src/services/mod.rs",
@@ -269,13 +272,14 @@
             "crates/sebenza-server/src/main.rs",
             "crates/sebenza-server/Cargo.toml",
             "Cargo.lock"
-          ]
+          ],
+          "commit_sha": "a756afe"
         },
         {
           "id": "phase-3-task-3",
           "name": "Implement the OpenCode service client",
           "description": "Add the common interface and the HTTP client with a redacted password type, loopback and owner checks, output caps, and an event loop that reconnects.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/opencode_service.rs",
             "crates/common/src/services/mod.rs",
@@ -296,13 +300,14 @@
           ],
           "depends_on": [
             "phase-3-task-2"
-          ]
+          ],
+          "commit_sha": "a756afe"
         },
         {
           "id": "phase-3-task-4",
           "name": "Execute test scenarios TS-23, TS-32",
           "description": "Run these scenarios as written in test-plan.md and fix what fails within this phase's files.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/opencode_service.rs",
             "crates/common/src/services/mod.rs",
@@ -322,15 +327,18 @@
           ],
           "depends_on": [
             "phase-3-task-3"
-          ]
+          ],
+          "commit_sha": "a756afe"
         },
         {
           "id": "phase-3-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "a756afe"
         }
-      ]
+      ],
+      "checkpoint_sha": "a756afe"
     },
     {
       "id": "phase-4",
