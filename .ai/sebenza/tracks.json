@@ -27,7 +27,7 @@
       "track_id": "code_agent_support_20261230",
       "type": "feature",
       "description": "Make OpenCode in-app chat, interrupt, fork, status and history work on OpenCode 2.7.0 and later through its shared local service. agy is detected by init but is not a built-in agent, because gate V0 showed it editing outside the repository without asking. Claude, Codex and Grok unchanged.",
-      "status": "doing",
+      "status": "done",
       "origin": {
         "inbox_item_id": "01MB44A9R3DSQ20AD9TKK9BM12",
         "worktree": "sebenza-9cb828",
