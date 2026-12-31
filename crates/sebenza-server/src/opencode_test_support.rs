@@ -1,6 +1,8 @@
 //! Shared set-up for the OpenCode end-to-end tests: a real git project with worktrees
 //! whose metadata Sebenza would have written. No tmux, no real CLI, no network.
 
+pub(crate) mod stub;
+
 use crate::operator_e2e_tests::Daemon;
 use crate::services::project_manager::ProjectApp;
 use common::adapters::fs::{read_worktree_meta, write_worktree_meta};

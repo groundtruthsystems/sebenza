@@ -15,6 +15,7 @@ pub mod diagram_chat;
 pub mod inbox_graph;
 pub mod inbox_jobs;
 pub mod notice_dispatcher;
+pub mod opencode_service;
 pub mod oneshot_watcher_service;
 pub mod pane_delivery;
 pub mod project_init_service;

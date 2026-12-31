@@ -21,6 +21,7 @@ pub mod init_authoring;
 pub mod lifecycle_service;
 pub mod llm_spawn;
 pub mod opencode_conversation_service;
+pub mod opencode_service;
 pub mod portfolio_service;
 pub mod pr_service;
 pub mod project_runtime;
