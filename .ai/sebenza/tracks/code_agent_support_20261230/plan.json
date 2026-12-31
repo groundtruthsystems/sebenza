@@ -22,19 +22,20 @@
           "id": "phase-1-task-2",
           "name": "Write tests for version parsing and tool detection",
           "description": "Cover readable, unreadable and missing versions, the 2.7.0 minimum, and agy found on PATH, only in ~/.local/bin, or absent.",
-          "status": "doing",
+          "status": "done",
           "files": [
             "crates/common/src/util/cli_version.rs",
             "crates/common/src/util/mod.rs",
             "crates/sebenza-cli/src/init.rs",
             "crates/sebenza-server/src/services/diagram_chat/provider.rs"
-          ]
+          ],
+          "commit_sha": "3eb328e"
         },
         {
           "id": "phase-1-task-3",
           "name": "Implement the shared version helpers and init detection",
           "description": "Move tool_version and parse_version to common, add the 2.7.0 rule, and report agy and OpenCode in init.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/util/cli_version.rs",
             "crates/common/src/util/mod.rs",
@@ -43,13 +44,14 @@
           ],
           "depends_on": [
             "phase-1-task-2"
-          ]
+          ],
+          "commit_sha": "3eb328e"
         },
         {
           "id": "phase-1-task-4",
           "name": "Execute test scenarios TS-02",
           "description": "Run these scenarios as written in test-plan.md and fix what fails within this phase's files.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/util/cli_version.rs",
             "crates/common/src/util/mod.rs",
@@ -61,13 +63,20 @@
           ],
           "depends_on": [
             "phase-1-task-3"
-          ]
+          ],
+          "commit_sha": "3eb328e"
         },
         {
           "id": "phase-1-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
-          "status": "backlog"
+          "status": "blocked",
+          "blocked_reason": "Waiting for the operator to confirm the phase 1 manual check",
+          "request": {
+            "request_id": "01MB6A6N1PRTD5H6WSM2Z0FSVP",
+            "status": "open",
+            "raised_at": "2026-12-31T15:06:25Z"
+          }
         }
       ]
     },
