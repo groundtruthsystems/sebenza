@@ -71,11 +71,11 @@
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
           "status": "blocked",
-          "blocked_reason": "Waiting for the operator to confirm the phase 1 manual check",
+          "blocked_reason": "Phase 1 is confirmed; waiting for the plan approval, which is not recorded",
           "request": {
-            "request_id": "01MB6A6N1PRTD5H6WSM2Z0FSVP",
+            "request_id": "01MB6AAQB353D5E9J9HJZXGPPX",
             "status": "open",
-            "raised_at": "2026-12-31T15:06:25Z"
+            "raised_at": "2026-12-31T15:08:39Z"
           }
         }
       ]
