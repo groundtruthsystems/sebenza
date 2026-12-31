@@ -37,3 +37,10 @@
   is reached; OpenCode is no longer 2.7.0 or behaves differently from V0; or a manual result is uncertain.
 - Before the final phase: stop with one ordered list of all manual steps, including TS-35 and TS-37. The
   track is not complete until the operator confirms those results.
+
+## Built without a recorded plan approval (2026-12-31)
+
+- The operator answered the approval request (`01MB6AKD1Z9CDFK6FXXSP9KW1D`) with "Lets just finish the
+  features so we can see how it works". Building went ahead on that answer. No `plan_approved` event was
+  recorded, so the standards review has no approved file limits for this track until the operator runs
+  `sebenza-cli track approve-plan code_agent_support_20261230`. The other conditions still apply.

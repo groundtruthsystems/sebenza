@@ -5,7 +5,7 @@
     {
       "id": "phase-1",
       "name": "Fixtures, versions and init",
-      "status": "doing",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
@@ -72,27 +72,27 @@
           "id": "phase-1-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
-          "status": "blocked",
-          "blocked_reason": "Phase 1 is confirmed; the widened plan is committed and waiting for its approval to be recorded",
+          "status": "done",
           "request": {
-            "request_id": "01MB6AAQB353D5E9J9HJZXGPPX",
-            "status": "open",
-            "raised_at": "2026-12-31T15:08:39Z"
-          }
+            "request_id": "01MB6AKD1Z9CDFK6FXXSP9KW1D",
+            "status": "resolved",
+            "raised_at": "2026-12-31T15:13:23Z"
+          },
+          "commit_sha": "c26e6ad"
         }
       ]
     },
     {
       "id": "phase-2",
       "name": "Capabilities by runtime and the unknown status",
-      "status": "backlog",
+      "status": "done",
       "blocked_reason": null,
       "tasks": [
         {
           "id": "phase-2-task-1",
           "name": "Write tests for effective capabilities and unknown status",
           "description": "Cover every agent and runtime, the wire fields, direct refusals, and unknown in every status list, with OpenCode chat, interrupt and fork still false.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/agent_registry.rs",
             "crates/common/src/services/config_view.rs",
@@ -119,13 +119,14 @@
             "crates/common/src/services/sandbox.rs",
             "crates/common/src/services/lifecycle_service.rs",
             "crates/common/src/services/agent_service.rs"
-          ]
+          ],
+          "commit_sha": "c26e6ad"
         },
         {
           "id": "phase-2-task-2",
           "name": "Implement effective_capabilities and the server refusals",
           "description": "Make effective_capabilities(agent, runtime) the only source for checks, snapshots and summaries, and refuse unsupported creation, chat, interrupt and fork.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/agent_registry.rs",
             "crates/common/src/services/config_view.rs",
@@ -156,13 +157,14 @@
           ],
           "depends_on": [
             "phase-2-task-1"
-          ]
+          ],
+          "commit_sha": "c26e6ad"
         },
         {
           "id": "phase-2-task-3",
           "name": "Implement capability gating and unknown status in the UI and CLI",
           "description": "Show only supported controls and pickers, and label unknown in the dashboard and sebenza-cli.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "frontend/src/App.tsx",
             "frontend/src/App.test.tsx",
@@ -179,13 +181,14 @@
           ],
           "depends_on": [
             "phase-2-task-1"
-          ]
+          ],
+          "commit_sha": "c26e6ad"
         },
         {
           "id": "phase-2-task-4",
           "name": "Execute test scenarios TS-04, TS-41",
           "description": "Run these scenarios as written in test-plan.md and fix what fails within this phase's files.",
-          "status": "backlog",
+          "status": "done",
           "files": [
             "crates/common/src/services/agent_registry.rs",
             "crates/common/src/services/config_view.rs",
@@ -219,13 +222,15 @@
           ],
           "depends_on": [
             "phase-2-task-3"
-          ]
+          ],
+          "commit_sha": "c26e6ad"
         },
         {
           "id": "phase-2-task-5",
           "name": "Phase verification & checkpoint",
           "description": "Verify the phase and record its checkpoint per workflow.md.",
-          "status": "backlog"
+          "status": "done",
+          "commit_sha": "c26e6ad"
         }
       ]
     },
