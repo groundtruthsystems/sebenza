@@ -52,6 +52,10 @@
 - That scope is sent after this track is complete. The full conditions are in the request's answer. No agy
   in a release until T-010 is fixed. The ban on headless agy stays.
 
+- Added by the operator in chat (2026-12-31): Grok and agy should also be offered as reviewers. This
+  changes the earlier answer, which kept agy out of the factory roles. Whether it also lifts the ban on
+  headless agy is still to be answered. Nothing is changed for it in this track.
+
 ## Manual steps still unproven (request `01MB6E2RX51DNAMM51MZHESJZN`, 2026-12-31)
 
 - The operator reported that nothing could be tested. The steps named port 5131 while the test server
